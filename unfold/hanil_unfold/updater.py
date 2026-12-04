@@ -104,17 +104,21 @@ def app_exe() -> str:
     return sys.executable if getattr(sys, "frozen", False) else ""
 
 
-def install_command(setup_exe: str, relaunch: str = "") -> list[str]:
-    """Inno Setup 설치 파일을 조용히 (/SILENT) 돌리고 끝나면 프로그램을 다시 켜는 명령 (cmd 한 줄)."""
-    cmd = f'start "" /wait "{setup_exe}" /SILENT /SP- /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS'
+def install_command(setup_exe: str, relaunch: str = "") -> str:
+    """Inno Setup 설치 파일을 조용히 (/SILENT) 돌리고 끝나면 프로그램을 다시 켜는 명령 (cmd 한 줄, 글 그대로).
+    목록 (["cmd", "/c", …]) 으로 넘기면 파이썬이 따옴표를 \\" 로 바꿔 cmd 가 `\\` 를 찾는다는 오류를 내므로 글 하나로 넘긴다."""
+    cmd = f'cmd.exe /c start "" /wait "{setup_exe}" /SILENT /SP- /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS'
     if relaunch:
         cmd += f' & start "" "{relaunch}"'
-    return ["cmd", "/c", cmd]
+    return cmd
 
 
 def install(setup_exe: str, relaunch: str = "") -> None:
     """설치를 따로 띄운다 (이 프로그램은 바로 끝내야 파일을 바꿀 수 있음). 윈도우에서만."""
     if not sys.platform.startswith("win"):
         raise OSError("자동 설치는 윈도우에서만 됩니다 — 받은 파일을 직접 실행해 주세요: " + setup_exe)
+    if not os.path.isfile(setup_exe):
+        raise FileNotFoundError("설치 파일이 없습니다: " + setup_exe)
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    subprocess.Popen(install_command(setup_exe, relaunch), creationflags=flags, close_fds=True)
+    subprocess.Popen(install_command(setup_exe, relaunch), creationflags=flags, close_fds=True,
+                     cwd=os.path.dirname(setup_exe) or None)
