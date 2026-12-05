@@ -47,14 +47,14 @@ def test_download_verifies_sha256(tmp_path):
 
 
 def test_install_command():
+    import os
+    os.environ["ProgramFiles"] = r"C:\Program Files"
     cmd = updater.install_command(r"C:\Temp\HanilUnfold-Setup.exe", r"C:\Program Files\HanilUnfold\HanilUnfold.exe")
     # 글 하나 (목록이면 파이썬이 따옴표를 \" 로 바꿔 cmd 가 '\\' 를 못 찾는다는 오류) — start "" 의 빈 제목, 경로는 따옴표로
     assert isinstance(cmd, str) and cmd.startswith('cmd.exe /c start "" /wait "C:\\Temp\\HanilUnfold-Setup.exe" /SILENT')
     assert "/CLOSEAPPLICATIONS" in cmd and '& start "" "C:\\Program Files\\HanilUnfold\\HanilUnfold.exe"' in cmd
     assert "\\\"" not in cmd
     # 깔린 자리에 맞춰: Program Files 밑이면 모든 사용자 + 같은 폴더, 아니면 내 계정
-    import os
-    os.environ["ProgramFiles"] = r"C:\Program Files"
     assert updater.install_scope(r"C:\Program Files\HanilUnfold\HanilUnfold.exe") == ["/ALLUSERS", '/DIR="C:\\Program Files\\HanilUnfold"']
     assert updater.install_scope(r"C:\Users\me\AppData\Local\Programs\HanilUnfold\HanilUnfold.exe")[0] == "/CURRENTUSER"
     assert updater.install_scope("") == [] and "/ALLUSERS" in cmd and '/DIR="C:\\Program Files\\HanilUnfold"' in cmd
