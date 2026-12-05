@@ -52,6 +52,12 @@ def test_install_command():
     assert isinstance(cmd, str) and cmd.startswith('cmd.exe /c start "" /wait "C:\\Temp\\HanilUnfold-Setup.exe" /SILENT')
     assert "/CLOSEAPPLICATIONS" in cmd and '& start "" "C:\\Program Files\\HanilUnfold\\HanilUnfold.exe"' in cmd
     assert "\\\"" not in cmd
+    # 깔린 자리에 맞춰: Program Files 밑이면 모든 사용자 + 같은 폴더, 아니면 내 계정
+    import os
+    os.environ["ProgramFiles"] = r"C:\Program Files"
+    assert updater.install_scope(r"C:\Program Files\HanilUnfold\HanilUnfold.exe") == ["/ALLUSERS", '/DIR="C:\\Program Files\\HanilUnfold"']
+    assert updater.install_scope(r"C:\Users\me\AppData\Local\Programs\HanilUnfold\HanilUnfold.exe")[0] == "/CURRENTUSER"
+    assert updater.install_scope("") == [] and "/ALLUSERS" in cmd and '/DIR="C:\\Program Files\\HanilUnfold"' in cmd
     assert updater.app_exe() == "" or updater.app_exe().endswith(".exe")
 
 

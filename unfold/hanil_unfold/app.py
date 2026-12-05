@@ -1538,13 +1538,18 @@ class MainWindow(QMainWindow):
         from . import updater
         if err:
             if manual:
-                QMessageBox.warning(self, "업데이트 확인", f"서버에 연결하지 못했습니다.\n{err}\n\n주소: {self.update_url()}")
+                QMessageBox.warning(self, "업데이트 확인", f"서버에 연결하지 못했습니다.\n{err}\n\n주소: {self.update_url()}\n"
+                                    f"기록: {updater.log_path()}")
+            else:
+                self.statusBar().showMessage(f"업데이트 확인 못 함 ({err})", 8000)
             return
         newer = updater.is_newer(info)
         skipped = str(self.settings.value("update_skip", "")) == updater.label(info)
         if not newer or (skipped and not manual):
             if manual:
                 self._update_dialog(info, newer=False)
+            elif skipped:
+                self.statusBar().showMessage(f"새 버전 {updater.label(info)} 은 건너뛰기로 해 두었습니다 — [설정·도움말 → 업데이트 확인]", 10000)
             return
         self._update_dialog(info, newer=True)
 
@@ -1559,7 +1564,8 @@ class MainWindow(QMainWindow):
             head = (f"<b style='font-size:14px'>새 버전 {updater.label(info)} 이 있습니다</b> "
                     f"<span style='color:#888'>(지금 {version_text()})</span><br>{info.get('date', '')}")
         else:
-            head = f"<b style='font-size:14px'>최신 버전을 쓰고 있습니다</b> <span style='color:#888'>({version_text()})</span>"
+            head = (f"<b style='font-size:14px'>최신 버전을 쓰고 있습니다</b> <span style='color:#888'>(지금 {version_text()} · "
+                    f"서버 {updater.label(info)})</span>")
         lab = QLabel(head)
         lab.setTextFormat(Qt.RichText)
         lay.addWidget(lab)
@@ -1623,7 +1629,8 @@ class MainWindow(QMainWindow):
             if "그만" not in worker.error:
                 QMessageBox.warning(self, "업데이트", f"설치 파일을 받지 못했습니다.\n{worker.error}")
             return
-        if QMessageBox.question(self, "업데이트", f"받았습니다. 지금 설치하고 프로그램을 다시 켤까요?\n({worker.path})",
+        if QMessageBox.question(self, "업데이트", f"받았습니다. 지금 설치하고 프로그램을 다시 켤까요?\n({worker.path})\n\n"
+                                "모든 사용자용으로 깔린 프로그램이면 관리자 확인 창이 한 번 뜹니다.",
                                 QMessageBox.Yes | QMessageBox.No) != QMessageBox.Yes:
             return
         try:
