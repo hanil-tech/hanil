@@ -68,3 +68,19 @@ def test_dialog(tmp_path):
     d.inc.setChecked(False)
     assert all(r.material_won == 0 for r in d.rows)
     d.close()
+
+
+def test_material_table_and_part_dialog():
+    """재질마다: 스테인리스 · 알루미늄은 절단 속도 비로 레이저 시간이 길고, 밀도 · 원/kg 으로 재료비가 다름. 부품 창."""
+    from hanil_unfold.laser_dialog import LaserPartDialog
+    r = unfold(models.tray(), settings=ST)
+    rows = lp.material_table(r, ["SPCC", "SUS304", "AL5052"], lp.load(None), name="tray")
+    by = {c: (p, sp) for c, m, p, sp in rows}
+    assert by["SUS304"][1] == pytest.approx(by["SPCC"][1] * 0.7) and by["AL5052"][1] == pytest.approx(by["SPCC"][1] * 0.8)
+    assert by["SUS304"][0].laser_sec > by["SPCC"][0].laser_sec and by["SUS304"][0].material_won > by["SPCC"][0].material_won
+    assert by["AL5052"][0].weight_kg < by["SPCC"][0].weight_kg / 2                      # 밀도 2.68 / 7.85
+    d = LaserPartDialog(r, "tray", "SPCC")
+    assert d.table.rowCount() == len(lp.TABLE_CODES) and d.table.item(0, 0).text().startswith("SPCC") and "개당" in d.head.text()
+    d.inc.setChecked(False)
+    assert all(p.material_won == 0 for _, _, p, _ in d.rows)
+    d.close()

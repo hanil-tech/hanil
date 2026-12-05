@@ -929,6 +929,11 @@ class MainWindow(QMainWindow):
         self.t_spin.editingFinished.connect(self.run_unfold)
         tb.addWidget(self.t_spin)
 
+        self.laser_btn = QPushButton("레이저 원가 계산")
+        self.laser_btn.setToolTip("지금 전개한 부품의 레이저 절단 · 절곡 · 재료 원가 (재질마다 표) — 단가 기준은 [레이저·절곡·용접 견적] 창")
+        self.laser_btn.setEnabled(False)
+        self.laser_btn.clicked.connect(self.show_laser_part)
+        tb.addWidget(self.laser_btn)
         self.notes_box = QCheckBox("DXF 에 절곡 글씨 넣기")
         self.notes_box.setChecked(self.settings.value("notes", "true") == "true")
         self.dims_box = QCheckBox("치수")
@@ -1073,6 +1078,18 @@ class MainWindow(QMainWindow):
     def _update_actions(self):
         for act in (self.act_save, self.act_pdf, self.act_xlsx):
             act.setEnabled(self.result is not None)
+        self.laser_btn.setEnabled(self.result is not None)
+        if self.result is not None:
+            try:                                           # 전개하자마자 레이저 원가 어림을 상태줄에
+                from . import laserprice as lp
+                from . import metrics as mt
+                st = self.bend_panel.settings()
+                rates = lp.load(self.settings.value("laser_rates", ""))
+                p = lp.price_one(0, "", 1, self.result, mt.compute(self.result, st.mat.density), st.mat.code, rates)
+                self.statusBar().showMessage(f"레이저 원가 어림 {p.unit:,.0f} 원/개 ({st.mat.code} · 레이저 {p.laser_won:,.0f} · 절곡 {p.bend_won:,.0f}"
+                                             f" · 재료 {p.material_won:,.0f}, 로트 {rates.get('lot', 1)}) — [레이저 원가 계산] 으로 재질별 표", 12000)
+            except Exception:  # noqa: BLE001
+                pass
         self.act_assy.setEnabled(self.model is not None)
         self.act_nest.setEnabled(self.model is not None)
         self.act_bom.setEnabled(self.model is not None)
@@ -1376,6 +1393,16 @@ class MainWindow(QMainWindow):
                 self.open_file(path)
             self.show_quote(item_id=rid)
         ItemsDialog(self.history, self, quote_item, self.model.path if self.model else "").exec()
+
+    def show_laser_part(self):
+        """지금 전개한 부품 하나의 레이저 원가 (재질별 표)."""
+        if self.result is None:
+            QMessageBox.information(self, "레이저 원가", "먼저 부품을 전개하세요.")
+            return
+        from .laser_dialog import LaserPartDialog
+        idx = max(0, self.solid_box.currentIndex())
+        name = self.model.names[idx] if self.model is not None and self.model.names else os.path.basename(self.model.path if self.model else "부품")
+        LaserPartDialog(self.result, name, self.bend_panel.settings().mat.code, self).exec()
 
     def show_laser_price(self):
         """레이저 · 절곡 · 용접 견적 창. [전체 계산] 을 안 했으면 먼저 한다."""

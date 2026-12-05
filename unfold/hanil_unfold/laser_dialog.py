@@ -360,3 +360,111 @@ class LaserPriceDialog(QDialog):
         from PySide6.QtCore import QUrl
         from PySide6.QtGui import QDesktopServices
         QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
+
+
+PART_HEAD = ["재질", "밀도", "재료 원/kg", "절단 m/분", "레이저 초", "레이저 원", "절곡 원", "재료 원", "개당 단가"]
+
+
+class LaserPartDialog(QDialog):
+    """[레이저 원가 계산] — 지금 전개한 부품 하나: 고른 재질의 내역과 재질별 (연강 · SUS · 알루미늄 …) 개당 단가 표."""
+
+    def __init__(self, result, name, code, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"레이저 원가 — {name}")
+        self.resize(980, 560)
+        self.result, self.name, self.code = result, name, code
+        self.st = QSettings("Hanil", "SheetUnfold")
+        self.rates = lp.load(self.st.value("laser_rates", ""))
+        lay = QVBoxLayout(self)
+        top = QHBoxLayout()
+        top.addWidget(QLabel("로트 (개)"))
+        self.lot = QSpinBox()
+        self.lot.setRange(1, 1_000_000)
+        self.lot.setValue(int(self.rates.get("lot", 100)))
+        self.lot.valueChanged.connect(self.recalc)
+        top.addWidget(self.lot)
+        self.inc = QCheckBox("재료비 포함")
+        self.inc.setChecked(bool(self.rates["material"].get("include", True)))
+        self.inc.toggled.connect(self.recalc)
+        top.addWidget(self.inc)
+        top.addWidget(QLabel("<span style='color:#888'>임률 · 속도 · 절곡 단가는 [레이저·절곡·용접 견적] 창의 단가 기준을 씁니다</span>"))
+        top.addStretch(1)
+        lay.addLayout(top)
+        self.head = QLabel()
+        self.head.setTextFormat(Qt.RichText)
+        self.head.setWordWrap(True)
+        lay.addWidget(self.head)
+        self.table = QTableWidget(0, len(PART_HEAD))
+        self.table.setHorizontalHeaderLabels(PART_HEAD)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        lay.addWidget(self.table, 1)
+        bb = QHBoxLayout()
+        bb.addStretch(1)
+        xl = QPushButton("엑셀 저장…")
+        xl.clicked.connect(self.save)
+        bb.addWidget(xl)
+        cl = QPushButton("닫기")
+        cl.clicked.connect(self.accept)
+        bb.addWidget(cl)
+        lay.addLayout(bb)
+        self.rows = []
+        self.recalc()
+
+    def recalc(self, *_):
+        self.rates["lot"] = int(self.lot.value())
+        self.rates["material"]["include"] = self.inc.isChecked()
+        self.st.setValue("laser_rates", lp.dump(self.rates))
+        codes = [self.code] + [c for c in lp.TABLE_CODES if c != self.code]
+        self.rows = lp.material_table(self.result, codes, self.rates, name=self.name)
+        cur = self.rows[0][2] if self.rows and self.rows[0][0] == self.code else None
+        r = self.result
+        if cur is not None:
+            self.head.setText(
+                f"<b style='font-size:14px'>{self.name}</b> — {self.code} t{r.thickness:g} · 절단 {cur.cut_m:.2f} m · 피어싱 {cur.pierce} · "
+                f"절곡 {cur.bends} 회 ({cur.bend_m:.2f} m) · 블랭크 {cur.weight_kg:.3f} kg (사각 {cur.rect_kg:.3f})<br>"
+                f"레이저 <b>{cur.laser_won:,.0f}</b> 원 ({cur.laser_sec:.0f} 초, {self.rows[0][3]:.1f} m/분) · 절곡 <b>{cur.bend_won:,.0f}</b> 원 · "
+                f"재료 <b>{cur.material_won:,.0f}</b> 원 → <b style='font-size:15px'>개당 {cur.unit:,.0f} 원</b> "
+                f"<span style='color:#888'>(관리비 {self.rates.get('overhead_pct', 0):g} % · 이윤 {self.rates.get('profit_pct', 0):g} % 포함, "
+                f"로트 {self.rates['lot']} 개)</span>")
+        self.table.setRowCount(len(self.rows))
+        for i, (code, m, p, sp) in enumerate(self.rows):
+            vals = [code + ("  ◀ 지금" if code == self.code else ""), f"{m.density:g}", f"{lp.material_price(code, self.rates):,.0f}",
+                    f"{sp:.1f}", f"{p.laser_sec:,.0f}", f"{p.laser_won:,.0f}", f"{p.bend_won:,.0f}", f"{p.material_won:,.0f}", f"{p.unit:,.0f}"]
+            for j, v in enumerate(vals):
+                it = QTableWidgetItem(v)
+                if j:
+                    it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                if code == self.code:
+                    f = it.font()
+                    f.setBold(True)
+                    it.setFont(f)
+                self.table.setItem(i, j, it)
+
+    def save(self):
+        path, _ = QFileDialog.getSaveFileName(self, "레이저 원가 엑셀", f"{self.name}_레이저원가.xlsx", "엑셀 (*.xlsx)")
+        if not path:
+            return
+        try:
+            from openpyxl import Workbook
+            from openpyxl.styles import Font
+            wb = Workbook()
+            ws = wb.active
+            ws.title = "레이저 원가"
+            ws["A1"] = f"레이저 원가 — {self.name} ({self.code} t{self.result.thickness:g}, 로트 {self.rates['lot']} 개)"
+            ws["A1"].font = Font(bold=True, size=13)
+            for j, h in enumerate(PART_HEAD, 1):
+                ws.cell(3, j, h).font = Font(bold=True)
+            for i, (code, m, p, sp) in enumerate(self.rows, 4):
+                for j, v in enumerate([code, m.density, lp.material_price(code, self.rates), round(sp, 1), round(p.laser_sec),
+                                       round(p.laser_won), round(p.bend_won), round(p.material_won), round(p.unit)], 1):
+                    ws.cell(i, j, v)
+            for col, wd in zip("ABCDEFGHI", (12, 8, 11, 10, 10, 11, 11, 11, 12)):
+                ws.column_dimensions[col].width = wd
+            wb.save(path)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "저장 실패", str(e))
+            return
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))

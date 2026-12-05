@@ -36,6 +36,15 @@ NAMES = {
     ("overhead_pct",): "일반관리비 (%)", ("profit_pct",): "이윤 (%)",
 }
 BEND_MODES = [("time", "시간 × 임률"), ("table", "회당 단가표")]
+# 재질별 레이저 절단 속도 비 (연강 산소 · 질소 절단 = 1): 스테인리스 · 알루미늄은 질소 절단으로 느리고, 동은 반사 때문에 더 느림
+SPEED_K = {"steel": 1.0, "sus": 0.75, "sus_aus": 0.7, "al": 0.8, "cu": 0.5}
+# [레이저 원가] 재질별 표에 넣는 재질 (판금에 흔한 것)
+TABLE_CODES = ["SPCC", "SPHC", "SECC", "SGCC", "SS275", "SAPH440", "SUS304", "SUS430", "AL5052", "AL6061"]
+
+
+def speed_k(code: str) -> float:
+    from .diecalc import _family
+    return SPEED_K.get(_family(code or ""), 1.0)
 
 
 def load(text: str | None) -> dict:
@@ -100,7 +109,7 @@ def price_one(no, name, qty, result, metrics, code, rates, lot=None) -> PartPric
     t = float(result.thickness)
     notes = []
     # 레이저
-    sp = cs.laser_speed({"speed_1mm": float(L.get("speed_1mm", 35.0))}, t)
+    sp = cs.laser_speed({"speed_1mm": float(L.get("speed_1mm", 35.0))}, t) * speed_k(code)
     cut_m = metrics.cut_length / 1000.0
     pierce = int(metrics.pierce)
     laser_sec = cut_m / sp * 60.0 + pierce * (float(L.get("pierce_sec", 0.5)) + float(L.get("pierce_per_mm", 0.1)) * t) \
@@ -131,6 +140,23 @@ def price_one(no, name, qty, result, metrics, code, rates, lot=None) -> PartPric
     unit = (sub + oh) * (1 + float(rates.get("profit_pct", 0.0)) / 100.0)
     return PartPrice(no, name, int(qty), t, cut_m, pierce, laser_sec, laser_won, n_b, bend_m, bend_sec, bend_won,
                      material_won, metrics.weight_kg, metrics.rect_weight_kg, sub, unit, notes)
+
+
+def material_table(result, codes=None, rates=None, lot=None, name="부품"):
+    """한 부품을 재질마다 (밀도 · 원/kg · 절단 속도 비 다름) 개당 단가로 — [(재질 코드, Material, PartPrice, 속도 m/분)]."""
+    from . import bendcalc as bc
+    from . import metrics as mt
+    rates = rates or copy.deepcopy(DEFAULTS)
+    out = []
+    for code in (codes or TABLE_CODES):
+        m = bc.MATERIAL_BY_CODE.get(code)
+        if m is None:
+            continue
+        met = mt.compute(result, m.density)
+        p = price_one(0, name, 1, result, met, code, rates, lot)
+        sp = cs.laser_speed({"speed_1mm": float(rates.get("laser", {}).get("speed_1mm", 35.0))}, float(result.thickness)) * speed_k(code)
+        out.append((code, m, p, sp))
+    return out
 
 
 def price_parts(model, parts, settings, excluded=(), rates=None, lot=None):
