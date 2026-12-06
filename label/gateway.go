@@ -206,6 +206,12 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 		}
 		return
+	case "/__label/diag":
+		//  🩺 화면이 인쇄 때 몇 장이 그려졌는지 등을 기록에 남긴다(묶음 라벨이 여러 장 나오던 것 확인용)
+		b, _ := io.ReadAll(io.LimitReader(r.Body, 8<<10))
+		logf("진단: %s", string(b))
+		fmt.Fprint(w, "ok")
+		return
 	case "/__label/updstate":
 		w.Header().Set("Cache-Control", "no-store")
 		fmt.Fprint(w, updReadyVer())

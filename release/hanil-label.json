@@ -1,7 +1,7 @@
 {
- "version": "2.13.0",
- "file": "hanil-label-v2.13.0.exe",
- "size": 7423488,
- "sha256": "2ddf71a64d5f6e6b8a9856643eaebfee3ed64edb2e8666e9de660279834adebf",
- "notes": "새 판입니다."
+ "version": "2.14.0",
+ "file": "hanil-label-v2.14.0.exe",
+ "size": 7427072,
+ "sha256": "e6764b3abe047044ea09dd07e2caaa14be876439cbb17f4dbf5417d53936ab62",
+ "notes": "라벨 날짜가 켠 날에서 안 바뀌던 것 · 묶음 라벨이 여러 장 나오던 것 고침"
 }

@@ -484,6 +484,31 @@ async function api(u){
 //  라벨 엔진(숨은 라벨 화면)
 function W(){ try{ var w=$('engine').contentWindow; return (w && typeof w.preview==='function' && typeof w.printHere==='function') ? w : null; }catch(e){ return null; } }
 function engReady(){ var w=W(); return !!(w && w.SHEETS && w.SHEETS.length && w.document.getElementById('form') && w.document.getElementById('form').options.length); }
+//  📅 사용자 「날짜가 12월 3일 이후로 안 바뀜」 — 숨은 라벨 화면(엔진)은 켤 때 한 번 불러오고, 그 화면의 날짜는
+//   **불러온 날**로 정해진다. 키오스크를 며칠 켜 두면 그날에 멈춘다 → 날짜가 바뀌면 엔진을 다시 불러온다
+//   (1분마다 살펴 쉬고 있을 때 · 발행하기 직전에도 한 번 더).
+function todayStr(){ var d=new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+var engDay=todayStr();
+$('engine').addEventListener('load', function(){ engDay=todayStr(); });
+async function engFresh(){
+  if(engDay===todayStr() && engReady()) return;
+  engDay='';
+  try{ $('engine').contentWindow.location.reload(); }catch(e){ $('engine').src='/kiosk/label'; }
+  for(var i=0;i<80;i++){                           //  20초까지 기다린다
+    await new Promise(function(r){ setTimeout(r, 250); });
+    if(engDay && engReady()){ fillSel(); return; }
+  }
+}
+setInterval(function(){
+  if(!busy && engDay && engDay!==todayStr() && !document.body.classList.contains('pick')) engFresh();
+}, 60000);
+//  🩺 인쇄 진단 — 몇 장이 만들어졌는지 기록(hanil-label.log)에 남긴다
+function diag(o){ try{ fetch('/__label/diag',{method:'POST', body:JSON.stringify(o)}).catch(function(){}); }catch(e){} }
+function pageCount(html){
+  html=String(html||'');
+  var n=(html.match(/page-break-after\s*:\s*always|break-after\s*:\s*page/gi)||[]).length;
+  return {len:html.length, breaks:n, pl:(html.match(/HANIL-PL/g)||[]).length, hanil:(html.match(/HANIL\|/g)||[]).length};
+}
 var engTries=0;
 function engWatch(){
   if(engReady()){ $('eng').textContent='● '+t('ready'); $('eng').style.color='var(--good)'; fillSel(); return; }
@@ -644,7 +669,8 @@ function pickPallet(no, pl, items){
   if(pl.form) setOpt('form', pl.form);
   if(pl.sheet) setOpt('paper', pl.sheet);
   kindInit(pref, !!pl.sheet);
-  $('cnt').value=Math.max(1, Math.floor(Number(pl.copies)||1));
+  //  ⚠ 사용자 「품명 3장 모아놓은 라벨을 출력하면 3장씩 나와」 — 장수는 늘 1장부터(필요하면 사람이 올린다)
+  $('cnt').value=1;
   [].forEach.call($('plist').querySelectorAll('.pq'), function(e){
     e.addEventListener('keydown', function(ev){
       if(ev.key!=='Enter') return;
@@ -806,6 +832,7 @@ async function issue(){
   var qty=String($('qty').value||'').replace(/[^0-9.]/g,'');
   if(!qty || !(Number(qty)>0)){ toast(t('needqty'), 'bad'); $('qty').focus(); return; }
   var n=Math.max(1, Math.min(200, Math.floor(Number($('cnt').value)||1)));
+  if(engDay!==todayStr()){ $('go').textContent=t('making'); await engFresh(); }
   var w=W();
   if(!w || !engReady()){ toast(t('notready'), 'bad'); return; }
   busy=true; $('go').disabled=true; $('go').textContent=t('making');
@@ -957,6 +984,7 @@ async function issuePallet(){
   if(!pc.cart){ toast(t('needqty')+' — '+pc.part, 'bad'); var L=$('plist').querySelectorAll('.pq'); L[pc.bad].focus(); return; }
   var cart=pc.cart;
   var n=Math.max(1, Math.min(200, Math.floor(Number($('cnt').value)||1)));
+  if(engDay!==todayStr()){ $('go').textContent=t('making'); await engFresh(); }
   var w=W();
   if(!w || !engReady()){ toast(t('notready'), 'bad'); return; }
   var doc=w.document, bc=doc.getElementById('bundleChk');
@@ -971,6 +999,9 @@ async function issuePallet(){
         w.__lastHtml='';
         await w.preview();
         if(!w.__lastHtml) throw new Error(t('makefail'));
+        var cpi=engCopies(w.document);
+        diag(Object.assign({what:'pallet', pallet:CUR.pallet, items:cart.length, n:n, copiesField:cpi?(cpi.id||cpi.name||'(이름없음)')+'='+cpi.value:'못 찾음',
+          cartN:(w.CART||[]).map(function(x){ return x.n; }), bundle:!!(w.document.getElementById('bundleChk')||{}).checked}, pageCount(w.__lastHtml)));
         usedPr=await doPrint(w);
       }finally{ try{ engSet(bc, false); }catch(e){} }
     });
