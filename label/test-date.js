@@ -31,6 +31,7 @@ const portal = http.createServer((q, s) => {
   if (u.pathname === '/kiosk/label' && broken) { s.setHeader('Content-Type', 'text/html; charset=utf-8'); return s.end(BROKEN); }
   if (u.pathname === '/login' && q.method === 'POST') { s.writeHead(302, { Location: '/label', 'Set-Cookie': 'sid=1; Path=/' }); return s.end(); }
   if (u.pathname === '/api/version') return s.end('{"version":"1"}');
+  if (u.pathname === '/labels') { s.setHeader('Content-Type', 'text/html; charset=utf-8'); return s.end(ENGINE); }
   if (u.pathname === '/kiosk/label') { s.setHeader('Content-Type', 'text/html; charset=utf-8'); return s.end(ENGINE); }
   if (u.pathname.startsWith('/api/labels/')) { s.setHeader('Content-Type', 'application/json'); return s.end('{"ok":true,"rows":[],"langs":[]}'); }
   if (u.pathname === '/') { s.setHeader('Content-Type', 'text/html'); return s.end('<form method="post" action="/login"></form>'); }
@@ -76,7 +77,7 @@ const portal = http.createServer((q, s) => {
   for (const [to, want] of [['/kiosk/blocked', '이 키오스크를 막음(/kiosk/blocked)'], ['https://work.example.com/kiosk/label', '다른 주소로 보냄: https://work.example.com/kiosk/label']]) {
     await fetch('http://127.0.0.1:' + PP + '/__ctl?redir=' + encodeURIComponent(to));
     await pg.evaluate(() => { engDay = ''; });
-    await pg.evaluate(() => { try { document.getElementById('engine').contentWindow.location.reload(); } catch (e) {} });
+    await pg.evaluate(() => engGo()); await sleep(1500);
     await pg.clock.runFor(3000);
     await pg.evaluate(() => { engWatchStart(); });
     await pg.clock.runFor(12000);
@@ -84,6 +85,13 @@ const portal = http.createServer((q, s) => {
     const t2 = await pg.textContent('#eng');
     ok(t2.includes(want), '포털이 ' + to + ' 로 돌려보내면 화면에 그대로: ' + t2);
   }
+  //  ⭐ 포털이 /kiosk/label 을 사무실 라벨 화면 /labels 로 돌려보내면 — 그 화면을 엔진으로 쓴다(2.15.0)
+  await fetch('http://127.0.0.1:' + PP + '/__ctl?redir=' + encodeURIComponent('/labels'));
+  await pg.evaluate(() => engGo()); await sleep(1500);
+  for (let i = 0; i < 20 && !(await pg.evaluate(() => engReady())); i++) await pg.clock.runFor(500);
+  await pg.clock.runFor(1000);
+  const p3 = await pg.evaluate(() => document.getElementById('engine').contentWindow.location.pathname);
+  ok(await pg.evaluate(() => engReady()) && p3 === '/labels' && /준비됨/.test(await pg.textContent('#eng')), '포털이 /labels 로 보내면 그 화면으로 준비됨 (' + p3 + ' · ' + (await pg.textContent('#eng')) + ')');
   const log2 = fs.readFileSync(path.join(tmp, 'local', 'HanilLabel', 'hanil-label.log'), 'utf8');
   ok(/포털이 라벨 화면을 돌려보냄: 302 → \/kiosk\/blocked/.test(log2), '기록에도 돌려보낸 곳이 남는다');
   await br.close(); gw.kill(); portal.close();

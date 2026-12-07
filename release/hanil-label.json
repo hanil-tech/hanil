@@ -1,7 +1,7 @@
 {
- "version": "2.14.2",
- "file": "hanil-label-v2.14.2.exe",
- "size": 7435264,
- "sha256": "3457686339d990ef47931ba546a205df94858a89cffa9681591e5efbcf07afea",
- "notes": "라벨 화면이 안 열릴 때 포털이 어디로 보냈는지 보여 줌"
+ "version": "2.15.0",
+ "file": "hanil-label-v2.15.0.exe",
+ "size": 7435776,
+ "sha256": "2deb360a3bfa56e1d4e7bf188f9da483f2e33844317c94d4c6da7d2301ec019c",
+ "notes": "라벨 화면이 안 열리던 것 고침(포털이 /labels 로 옮김)"
 }

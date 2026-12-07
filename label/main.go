@@ -39,7 +39,7 @@ import (
 	"time"
 )
 
-const VERSION = "2.14.2"
+const VERSION = "2.15.0"
 
 // 바탕화면·시작 메뉴 아이콘 이름
 const shortcutName = "한일 라벨 발행기"
@@ -49,6 +49,14 @@ const startPath = "/label"
 
 // 포털의 키오스크 라벨 화면 — 라벨을 그리고 인쇄하는 곳(간편 화면이 숨겨 두고 쓴다)
 const portalLabel = "/kiosk/label"
+
+// ⭐ 2026-12-07 — 포털이 키오스크 라벨 화면(/kiosk/label)을 사무실 라벨 화면(/labels)으로 돌려보내기 시작했다
+//
+//	(사용자 화면: 「포털이 라벨 화면 대신 /labels (으)로 보냄」 — 라벨 화면·미리보기가 안 나옴).
+//	두 주소 모두 «라벨 화면»으로 받는다. 쓰기(설정 바꾸기)는 여전히 막는다.
+const officeLabel = "/labels"
+
+func isLabelPage(p string) bool { return p == portalLabel || p == officeLabel }
 
 // ⚠ 차례가 뜻이 있다: 사내 주소를 먼저 본다(더 빠르고, 바깥 인터넷이 끊겨도 된다).
 //
