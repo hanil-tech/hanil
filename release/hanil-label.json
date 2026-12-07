@@ -1,7 +1,7 @@
 {
- "version": "2.14.1",
- "file": "hanil-label-v2.14.1.exe",
- "size": 7430144,
- "sha256": "4530ae51d8cd2b91400f414fd052a4bb646e7889049cb12af59d60eda0a706a0",
- "notes": "「라벨 화면이 준비되지 않았습니다」 가 계속 나오던 것 — 스스로 다시 불러옴"
+ "version": "2.14.2",
+ "file": "hanil-label-v2.14.2.exe",
+ "size": 7435264,
+ "sha256": "3457686339d990ef47931ba546a205df94858a89cffa9681591e5efbcf07afea",
+ "notes": "라벨 화면이 안 열릴 때 포털이 어디로 보냈는지 보여 줌"
 }

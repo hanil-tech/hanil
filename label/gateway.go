@@ -57,6 +57,11 @@ type gateway struct {
 	lastLogin time.Time
 	acctErr   string //  로그인이 실패한 까닭 — 있으면 다시 두드리지 않고 계정 화면을 띄운다
 	tr        map[string]*http.Transport
+	//  🩺 라벨 화면(/kiosk/label)을 달라 했을 때 포털이 돌려보낸 곳 — 사용자 「라벨 화면 대신 /label 이(가) 열림」
+	engLoc    string //  포털이 준 Location 그대로
+	engMapped string //  관문이 바꾼 주소
+	engCode   int    //  답 코드
+	engAt     time.Time
 }
 
 func newGateway() *gateway {
@@ -205,6 +210,15 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			http.NotFound(w, r)
 		}
+		return
+	case "/__label/engredir":
+		//  🩺 라벨 화면을 달라 했을 때 포털의 마지막 답(돌려보낸 곳)
+		g.mu.Lock()
+		o := map[string]any{"loc": g.engLoc, "mapped": g.engMapped, "code": g.engCode, "at": g.engAt.UnixMilli(), "acct": g.acctErr}
+		g.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(o)
 		return
 	case "/__label/diag":
 		//  🩺 화면이 인쇄 때 몇 장이 그려졌는지 등을 기록에 남긴다(묶음 라벨이 여러 장 나오던 것 확인용)
@@ -358,6 +372,17 @@ func (g *gateway) fixResponse(res *http.Response, up *url.URL) error {
 	if res.StatusCode == http.StatusUnauthorized {
 		g.loggedOut()
 	}
+	//  🩺 라벨 화면 요청의 답을 적어 둔다(돌려보냈으면 어디로)
+	if req.URL.Path == portalLabel {
+		g.mu.Lock()
+		g.engLoc, g.engMapped, g.engCode, g.engAt = res.Header.Get("Location"), "", res.StatusCode, time.Now()
+		g.mu.Unlock()
+		if loc := res.Header.Get("Location"); loc != "" {
+			logf("포털이 라벨 화면을 돌려보냄: %d → %s", res.StatusCode, loc)
+		} else if res.StatusCode != http.StatusOK {
+			logf("포털이 라벨 화면에 %d 으로 답함", res.StatusCode)
+		}
+	}
 	if loc := res.Header.Get("Location"); loc != "" {
 		if lu, err := url.Parse(loc); err == nil && (strings.HasPrefix(lu.Path, "/kiosk/login") ||
 			((lu.Path == "/" || lu.Path == "") && lu.Query().Get("err") == "" && req.URL.Path != "/")) {
@@ -372,7 +397,13 @@ func (g *gateway) fixResponse(res *http.Response, up *url.URL) error {
 	}
 	//  ② 옮겨 가는 주소 — 포털 주소를 관문 주소로, 라벨 밖으로 가는 곳은 라벨 화면으로
 	if loc := res.Header.Get("Location"); loc != "" {
-		res.Header.Set("Location", g.fixLocation(loc, up))
+		m := g.fixLocation(loc, up)
+		res.Header.Set("Location", m)
+		if req.URL.Path == portalLabel {
+			g.mu.Lock()
+			g.engMapped = m
+			g.mu.Unlock()
+		}
 	}
 	//  ③ 라벨 화면 — 예전 판이 깔아 둔 서비스 워커를 지운다(한 번 지우면 다시 안 깔린다)
 	if req.URL.Path == portalLabel && req.Method == http.MethodGet && res.StatusCode == http.StatusOK {

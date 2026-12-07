@@ -22,11 +22,12 @@ window.SHEETS=[{key:'a4-8',label:'A4 8칸'}]; window.CART=[];
 window.preview=async function(){ window.__lastHtml='<div class=label>'+document.getElementById('labelDate').value+'</div>'; };
 window.printHere=function(){ (window.top.__printed=window.top.__printed||[]).push(window.__lastHtml); };
 </script>`;
-let broken = false;   //  참이면 라벨 화면이 고장(새 주소를 부르다 막히고 preview 가 없음)
+let broken = false, redir = '';   //  참이면 라벨 화면이 고장(새 주소를 부르다 막히고 preview 가 없음)
 const BROKEN = '<!doctype html><meta charset=utf-8><title>라벨</title><body>불러오는 중<script>fetch("/api/new-thing",{method:"POST"});</script>';
 const portal = http.createServer((q, s) => {
   const u = new URL(q.url, 'http://x');
-  if (u.pathname === '/__ctl') { broken = u.searchParams.get('broken') === '1'; return s.end('ok'); }
+  if (u.pathname === '/__ctl') { broken = u.searchParams.get('broken') === '1'; redir = u.searchParams.get('redir') || ''; return s.end('ok'); }
+  if (u.pathname === '/kiosk/label' && redir) { s.writeHead(302, { Location: redir }); return s.end(); }
   if (u.pathname === '/kiosk/label' && broken) { s.setHeader('Content-Type', 'text/html; charset=utf-8'); return s.end(BROKEN); }
   if (u.pathname === '/login' && q.method === 'POST') { s.writeHead(302, { Location: '/label', 'Set-Cookie': 'sid=1; Path=/' }); return s.end(); }
   if (u.pathname === '/api/version') return s.end('{"version":"1"}');
@@ -71,6 +72,20 @@ const portal = http.createServer((q, s) => {
   await sleep(300);
   const log = fs.readFileSync(path.join(tmp, 'local', 'HanilLabel', 'hanil-label.log'), 'utf8');
   ok(/관문이 막음: POST \/api\/new-thing/.test(log) && /engine-not-ready/.test(log), '막은 주소와 준비 안 된 까닭이 기록에 남는다');
+  //  포털이 라벨 화면을 다른 곳으로 돌려보내면 — 어디로 보냈는지 그대로 보인다
+  for (const [to, want] of [['/kiosk/blocked', '이 키오스크를 막음(/kiosk/blocked)'], ['https://work.example.com/kiosk/label', '다른 주소로 보냄: https://work.example.com/kiosk/label']]) {
+    await fetch('http://127.0.0.1:' + PP + '/__ctl?redir=' + encodeURIComponent(to));
+    await pg.evaluate(() => { engDay = ''; });
+    await pg.evaluate(() => { try { document.getElementById('engine').contentWindow.location.reload(); } catch (e) {} });
+    await pg.clock.runFor(3000);
+    await pg.evaluate(() => { engWatchStart(); });
+    await pg.clock.runFor(12000);
+    await pg.clock.runFor(1000);
+    const t2 = await pg.textContent('#eng');
+    ok(t2.includes(want), '포털이 ' + to + ' 로 돌려보내면 화면에 그대로: ' + t2);
+  }
+  const log2 = fs.readFileSync(path.join(tmp, 'local', 'HanilLabel', 'hanil-label.log'), 'utf8');
+  ok(/포털이 라벨 화면을 돌려보냄: 302 → \/kiosk\/blocked/.test(log2), '기록에도 돌려보낸 곳이 남는다');
   await br.close(); gw.kill(); portal.close();
   console.log(`\n✅ ${pass} · ❌ ${fail}`);
   process.exit(fail ? 1 : 0);

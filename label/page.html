@@ -520,7 +520,20 @@ function engState(){
       preview:typeof w.preview, sheets:w.SHEETS?w.SHEETS.length:-1, forms:fo?fo.options.length:-1, errs:ENGERR.slice(-5)};
   }catch(e){ return {err:String(e.message||e)}; }
 }
+//  포털이 돌려보낸 곳을 사람 말로
+var ENGRD=null;
+function redirReason(rd){
+  if(!rd) return '';
+  if(rd.acct) return '로그인 실패 — '+rd.acct;
+  var loc=String(rd.loc||'');
+  if(!loc) return rd.code && rd.code!==200 ? ('포털이 라벨 화면에 '+rd.code+' 으로 답함') : '';
+  if(/\/kiosk\/blocked/.test(loc)) return '포털이 이 키오스크를 막음('+loc+') — 포털의 키오스크·라벨 권한 확인';
+  if(/\/kiosk\/login/.test(loc)) return '포털이 키오스크 로그인으로 보냄('+loc+') — 이 계정은 라벨 화면에 못 들어감';
+  if(/^https?:\/\//i.test(loc)) return '포털이 다른 주소로 보냄: '+loc;
+  return '포털이 라벨 화면 대신 '+loc+' (으)로 보냄';
+}
 function engReason(st){
+  var rr=redirReason(ENGRD); if(rr) return rr;
   if(st.err) return '라벨 화면을 열지 못했습니다';
   if(st.path && st.path!=='/kiosk/label') return '라벨 화면 대신 '+st.path+' 이(가) 열림 — 로그인·권한 확인';
   if(/로그인|login/i.test(st.title+st.text) && st.preview!=='function') return '로그인이 필요합니다';
@@ -543,7 +556,12 @@ function engWatch(){
   if(engTries===40 || (engTries>40 && engTries%80===0)){
     var st=engState(), why=engReason(st);
     $('eng').textContent='● '+t('waitlong')+(why?(' — '+why):''); $('eng').style.color='var(--bad)'; $('eng').title=JSON.stringify(st);
-    diag(Object.assign({what:'engine-not-ready', tries:engTries, reloads:engReloads}, st));
+    //  🩺 포털이 라벨 화면을 어디로 돌려보냈는지 — 관문이 적어 둔 것을 묻는다
+    fetch('/__label/engredir',{cache:'no-store'}).then(function(r){ return r.json(); }).then(function(rd){
+      ENGRD=rd; var w2=redirReason(rd);
+      if(w2 && !engReady()){ $('eng').textContent='● '+t('waitlong')+' — '+w2; }
+      diag(Object.assign({what:'engine-not-ready', tries:engTries, reloads:engReloads, redirect:rd}, st));
+    }).catch(function(){ diag(Object.assign({what:'engine-not-ready', tries:engTries, reloads:engReloads}, st)); });
     if(engTries>40 && engReloads<30){ engReloads++; ENGERR=[]; try{ $('engine').contentWindow.location.reload(); }catch(e){ $('engine').src='/kiosk/label'; } }
   }
   setTimeout(engWatch, 250);
@@ -868,7 +886,7 @@ async function issue(){
   var n=Math.max(1, Math.min(200, Math.floor(Number($('cnt').value)||1)));
   if(engDay!==todayStr() || !engReady()){ $('go').disabled=true; $('go').textContent=t('making'); await engFresh(); $('go').disabled=false; $('go').innerHTML='🏷 '+esc(t('issue')); }
   var w=W();
-  if(!w || !engReady()){ var why=engReason(engState()); toast(t('notready')+(why?(' ('+why+')'):''), 'bad'); return; }
+  if(!w || !engReady()){ try{ ENGRD=await (await fetch('/__label/engredir',{cache:'no-store'})).json(); }catch(e){} var why=engReason(engState()); toast(t('notready')+(why?(' ('+why+')'):''), 'bad'); return; }
   busy=true; $('go').disabled=true; $('go').textContent=t('making');
   try{
     var doc=w.document;
@@ -1020,7 +1038,7 @@ async function issuePallet(){
   var n=Math.max(1, Math.min(200, Math.floor(Number($('cnt').value)||1)));
   if(engDay!==todayStr() || !engReady()){ $('go').disabled=true; $('go').textContent=t('making'); await engFresh(); $('go').disabled=false; $('go').innerHTML='🏷 '+esc(t('issue')); }
   var w=W();
-  if(!w || !engReady()){ var why=engReason(engState()); toast(t('notready')+(why?(' ('+why+')'):''), 'bad'); return; }
+  if(!w || !engReady()){ try{ ENGRD=await (await fetch('/__label/engredir',{cache:'no-store'})).json(); }catch(e){} var why=engReason(engState()); toast(t('notready')+(why?(' ('+why+')'):''), 'bad'); return; }
   var doc=w.document, bc=doc.getElementById('bundleChk');
   if(!bc){ toast(t('palNoBundle'), 'bad'); return; }
   busy=true; $('go').disabled=true; $('go').textContent=t('making');
