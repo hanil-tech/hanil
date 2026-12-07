@@ -280,6 +280,8 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	case deny:
+		//  🩺 포털 라벨 화면이 새로 부르기 시작한 주소를 막고 있으면 라벨 화면이 준비되지 않는다 — 기록에 남긴다
+		logf("관문이 막음: %s %s", r.Method, p)
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusForbidden)
 		fmt.Fprint(w, `{"ok":false,"error":"라벨 발행기에서는 쓸 수 없는 기능입니다. 사무실 포털에서 해 주세요."}`)

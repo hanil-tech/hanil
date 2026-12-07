@@ -22,8 +22,12 @@ window.SHEETS=[{key:'a4-8',label:'A4 8칸'}]; window.CART=[];
 window.preview=async function(){ window.__lastHtml='<div class=label>'+document.getElementById('labelDate').value+'</div>'; };
 window.printHere=function(){ (window.top.__printed=window.top.__printed||[]).push(window.__lastHtml); };
 </script>`;
+let broken = false;   //  참이면 라벨 화면이 고장(새 주소를 부르다 막히고 preview 가 없음)
+const BROKEN = '<!doctype html><meta charset=utf-8><title>라벨</title><body>불러오는 중<script>fetch("/api/new-thing",{method:"POST"});</script>';
 const portal = http.createServer((q, s) => {
   const u = new URL(q.url, 'http://x');
+  if (u.pathname === '/__ctl') { broken = u.searchParams.get('broken') === '1'; return s.end('ok'); }
+  if (u.pathname === '/kiosk/label' && broken) { s.setHeader('Content-Type', 'text/html; charset=utf-8'); return s.end(BROKEN); }
   if (u.pathname === '/login' && q.method === 'POST') { s.writeHead(302, { Location: '/label', 'Set-Cookie': 'sid=1; Path=/' }); return s.end(); }
   if (u.pathname === '/api/version') return s.end('{"version":"1"}');
   if (u.pathname === '/kiosk/label') { s.setHeader('Content-Type', 'text/html; charset=utf-8'); return s.end(ENGINE); }
@@ -53,6 +57,20 @@ const portal = http.createServer((q, s) => {
   await pg.clock.fastForward(24 * 3600000);
   const d = await pg.evaluate(async () => { await engFresh(); return document.getElementById('engine').contentWindow.document.getElementById('labelDate').value; });
   ok(d === '2026-12-07', '발행 직전에도 날짜를 확인해 다시 불러온다 → 12/07 (' + d + ')');
+  //  ⚠ 날짜가 바뀌어 다시 불러올 때 라벨 화면이 고장 → 멈추지 않고 계속 다시 시도 → 고쳐지면 준비됨
+  broken = true;
+  await pg.clock.fastForward(24 * 3600000);
+  await pg.clock.runFor(65000);
+  await pg.clock.runFor(25000);
+  const st = await pg.textContent('#eng');
+  ok(/기다리는 중 — /.test(st), '준비가 안 되면 까닭을 보인다: ' + st);
+  broken = false;
+  for (let i = 0; i < 12 && !(await pg.evaluate(() => engReady())); i++) await pg.clock.runFor(5000);
+  await pg.clock.runFor(1000);
+  ok(await pg.evaluate(() => engReady()) && (await engDate()) === '2026-12-08' && /준비됨/.test(await pg.textContent('#eng')), '고쳐지면 스스로 다시 불러와 준비됨 → 12/08 (' + (await pg.textContent('#eng')) + ')');
+  await sleep(300);
+  const log = fs.readFileSync(path.join(tmp, 'local', 'HanilLabel', 'hanil-label.log'), 'utf8');
+  ok(/관문이 막음: POST \/api\/new-thing/.test(log) && /engine-not-ready/.test(log), '막은 주소와 준비 안 된 까닭이 기록에 남는다');
   await br.close(); gw.kill(); portal.close();
   console.log(`\n✅ ${pass} · ❌ ${fail}`);
   process.exit(fail ? 1 : 0);

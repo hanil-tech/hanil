@@ -1,7 +1,7 @@
 {
- "version": "2.14.0",
- "file": "hanil-label-v2.14.0.exe",
- "size": 7427072,
- "sha256": "e6764b3abe047044ea09dd07e2caaa14be876439cbb17f4dbf5417d53936ab62",
- "notes": "라벨 날짜가 켠 날에서 안 바뀌던 것 · 묶음 라벨이 여러 장 나오던 것 고침"
+ "version": "2.14.1",
+ "file": "hanil-label-v2.14.1.exe",
+ "size": 7430144,
+ "sha256": "4530ae51d8cd2b91400f414fd052a4bb646e7889049cb12af59d60eda0a706a0",
+ "notes": "「라벨 화면이 준비되지 않았습니다」 가 계속 나오던 것 — 스스로 다시 불러옴"
 }

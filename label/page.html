@@ -498,6 +498,8 @@ async function engFresh(){
     await new Promise(function(r){ setTimeout(r, 250); });
     if(engDay && engReady()){ fillSel(); return; }
   }
+  //  ⚠ 다시 불러오기가 실패해도 그대로 멈추지 않는다 — 감시가 계속 다시 시도한다
+  engWatchStart();
 }
 setInterval(function(){
   if(!busy && engDay && engDay!==todayStr() && !document.body.classList.contains('pick')) engFresh();
@@ -509,13 +511,45 @@ function pageCount(html){
   var n=(html.match(/page-break-after\s*:\s*always|break-after\s*:\s*page/gi)||[]).length;
   return {len:html.length, breaks:n, pl:(html.match(/HANIL-PL/g)||[]).length, hanil:(html.match(/HANIL\|/g)||[]).length};
 }
-var engTries=0;
+//  🩺 숨은 라벨 화면이 왜 준비가 안 됐나 — 어느 주소가 열렸는지 · 제목 · 첫 글 · 라벨지 수
+//   사용자 「라벨 화면이 아직 준비되지 않았습니다 메시지가 계속 나와」
+function engState(){
+  try{
+    var w=$('engine').contentWindow, d=w.document, fo=d.getElementById('form');
+    return {path:w.location.pathname, title:d.title||'', text:String((d.body&&d.body.innerText)||'').replace(/\s+/g,' ').slice(0,160),
+      preview:typeof w.preview, sheets:w.SHEETS?w.SHEETS.length:-1, forms:fo?fo.options.length:-1, errs:ENGERR.slice(-5)};
+  }catch(e){ return {err:String(e.message||e)}; }
+}
+function engReason(st){
+  if(st.err) return '라벨 화면을 열지 못했습니다';
+  if(st.path && st.path!=='/kiosk/label') return '라벨 화면 대신 '+st.path+' 이(가) 열림 — 로그인·권한 확인';
+  if(/로그인|login/i.test(st.title+st.text) && st.preview!=='function') return '로그인이 필요합니다';
+  if(st.errs.length) return '라벨 화면 오류: '+st.errs[st.errs.length-1];
+  if(st.preview!=='function') return '라벨 화면이 다 열리지 않았습니다';
+  if(st.sheets<=0) return '라벨지 목록을 받지 못했습니다';
+  if(st.forms<=0) return '양식 목록을 받지 못했습니다';
+  return '';
+}
+//  엔진 안의 스크립트 오류를 모은다(불러올 때마다 다시 단다)
+var ENGERR=[];
+$('engine').addEventListener('load', function(){
+  try{ $('engine').contentWindow.addEventListener('error', function(e){ ENGERR.push(String(e.message||'오류').slice(0,120)); }); }catch(e){}
+});
+//  ⭐ 준비가 안 되면 스스로 다시 불러온다 — 10초 뒤 첫 진단, 그 뒤 20초마다 다시(포털이 잠깐 멈췄거나 로그인이 풀렸을 때)
+var engTries=0, engReloads=0;
 function engWatch(){
-  if(engReady()){ $('eng').textContent='● '+t('ready'); $('eng').style.color='var(--good)'; fillSel(); return; }
+  if(engReady()){ $('eng').textContent='● '+t('ready'); $('eng').style.color='var(--good)'; $('eng').title=''; fillSel(); engTries=0; engWatching=false; return; }
   engTries++;
-  if(engTries===40){ $('eng').textContent='● '+t('waitlong'); $('eng').style.color='var(--bad)'; }
+  if(engTries===40 || (engTries>40 && engTries%80===0)){
+    var st=engState(), why=engReason(st);
+    $('eng').textContent='● '+t('waitlong')+(why?(' — '+why):''); $('eng').style.color='var(--bad)'; $('eng').title=JSON.stringify(st);
+    diag(Object.assign({what:'engine-not-ready', tries:engTries, reloads:engReloads}, st));
+    if(engTries>40 && engReloads<30){ engReloads++; ENGERR=[]; try{ $('engine').contentWindow.location.reload(); }catch(e){ $('engine').src='/kiosk/label'; } }
+  }
   setTimeout(engWatch, 250);
 }
+var engWatching=false;
+function engWatchStart(){ if(engWatching && !engReady()) return; engWatching=true; engTries=0; engWatch(); }
 function store(k,v){ try{ if(v==null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
 function load(k){ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } }
 function fillSel(){
@@ -832,9 +866,9 @@ async function issue(){
   var qty=String($('qty').value||'').replace(/[^0-9.]/g,'');
   if(!qty || !(Number(qty)>0)){ toast(t('needqty'), 'bad'); $('qty').focus(); return; }
   var n=Math.max(1, Math.min(200, Math.floor(Number($('cnt').value)||1)));
-  if(engDay!==todayStr()){ $('go').textContent=t('making'); await engFresh(); }
+  if(engDay!==todayStr() || !engReady()){ $('go').disabled=true; $('go').textContent=t('making'); await engFresh(); $('go').disabled=false; $('go').innerHTML='🏷 '+esc(t('issue')); }
   var w=W();
-  if(!w || !engReady()){ toast(t('notready'), 'bad'); return; }
+  if(!w || !engReady()){ var why=engReason(engState()); toast(t('notready')+(why?(' ('+why+')'):''), 'bad'); return; }
   busy=true; $('go').disabled=true; $('go').textContent=t('making');
   try{
     var doc=w.document;
@@ -984,9 +1018,9 @@ async function issuePallet(){
   if(!pc.cart){ toast(t('needqty')+' — '+pc.part, 'bad'); var L=$('plist').querySelectorAll('.pq'); L[pc.bad].focus(); return; }
   var cart=pc.cart;
   var n=Math.max(1, Math.min(200, Math.floor(Number($('cnt').value)||1)));
-  if(engDay!==todayStr()){ $('go').textContent=t('making'); await engFresh(); }
+  if(engDay!==todayStr() || !engReady()){ $('go').disabled=true; $('go').textContent=t('making'); await engFresh(); $('go').disabled=false; $('go').innerHTML='🏷 '+esc(t('issue')); }
   var w=W();
-  if(!w || !engReady()){ toast(t('notready'), 'bad'); return; }
+  if(!w || !engReady()){ var why=engReason(engState()); toast(t('notready')+(why?(' ('+why+')'):''), 'bad'); return; }
   var doc=w.document, bc=doc.getElementById('bundleChk');
   if(!bc){ toast(t('palNoBundle'), 'bad'); return; }
   busy=true; $('go').disabled=true; $('go').textContent=t('making');
@@ -1228,6 +1262,6 @@ api('/api/labels/forms').catch(function(){});
 drawLangs(); applyLang(); showLang(); idleReset(); loadStaffLangs(); prLoad();
 //  빈 창 지킴이에게 «그려졌다» 알림
 try{ fetch('/__label/alive',{cache:'no-store'}); }catch(e){}
-engWatch();
+engWatchStart();
 </script>
 </body></html>
