@@ -23,7 +23,9 @@ import (
 	"net/http/cookiejar"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -226,6 +228,19 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(io.LimitReader(r.Body, 8<<10))
 		logf("진단: %s", string(b))
 		fmt.Fprint(w, "ok")
+		return
+	case "/__label/logo":
+		//  🌙 화면보호기 로고 — 프로그램 옆(또는 프로필 폴더)의 logo.png/.jpg/.svg. 없으면 404(화면이 기본 로고를 그린다)
+		w.Header().Set("Cache-Control", "no-store")
+		for _, d := range []string{logoDir, profileDir()} {
+			for _, n := range []string{"logo.png", "logo.jpg", "logo.jpeg", "logo.svg", "logo.webp"} {
+				if fi, err := os.Stat(filepath.Join(d, n)); err == nil && !fi.IsDir() && fi.Size() < 8<<20 {
+					http.ServeFile(w, r, filepath.Join(d, n))
+					return
+				}
+			}
+		}
+		http.NotFound(w, r)
 		return
 	case "/__label/updstate":
 		w.Header().Set("Cache-Control", "no-store")

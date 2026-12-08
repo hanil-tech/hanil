@@ -1,4 +1,4 @@
-//  🌙 화면보호기 점검(2.17.0)
+//  🌙 화면보호기 점검(2.17.0 · 로고가 떠다님 2.17.1)
 //   cd label && go build -o /tmp/hanil-label . && node test-saver.js
 'use strict';
 const { spawn } = require('child_process');
@@ -35,8 +35,17 @@ const portal = http.createServer((q, s) => {
   ok(!(await on()), '4분에는 아직 안 뜬다');
   await pg.clock.runFor(61000);
   ok(await on(), '5분 동안 안 쓰면 화면보호기가 뜬다');
-  ok(/^\d\d:\d\d$/.test(await pg.textContent('#ssTime')) && (await pg.textContent('#ssHint')).length > 3, '시계·안내 글: ' + (await pg.textContent('#ssTime')) + ' · ' + (await pg.textContent('#ssHint')));
-  await pg.clock.runFor(1500); await sleep(1000);
+  ok(/^\d\d:\d\d/.test(await pg.textContent('#ssTime')) && (await pg.textContent('#ssHint')).length > 3, '시계·안내 글: ' + (await pg.textContent('#ssTime')) + ' · ' + (await pg.textContent('#ssHint')));
+  ok((await pg.textContent('#ssLogo')).includes('한일특장'), '회사 로고(한일특장)가 나온다');
+  const pos = () => pg.evaluate(() => document.getElementById('ssBox').style.transform);
+  await pg.clock.runFor(1000); const p1 = await pos();
+  await pg.clock.runFor(3000); const p2 = await pos();
+  ok(p1 && p2 && p1 !== p2, '로고가 계속 움직인다: ' + p1 + ' → ' + p2);
+  //  오래 두어도 화면 밖으로 안 나간다(벽에 튕김)
+  await pg.clock.runFor(60000);
+  const inside = await pg.evaluate(() => { const r = document.getElementById('ssBox').getBoundingClientRect(); return r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; });
+  ok(inside, '1분 뒤에도 화면 안에 있다(벽에서 튕김)');
+  await sleep(900);
   await pg.screenshot({ path: path.join(process.env.SHOT || tmp, 'saver.png') });
   //  누르면 닫히기만 — 뒤의 것이 눌리지 않는다
   await pg.evaluate(() => { window.__clicked = 0; document.addEventListener('click', () => window.__clicked++); });

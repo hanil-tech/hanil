@@ -158,15 +158,17 @@ body.lang #hero,body.lang #sbox,body.lang #tip,body.lang #msg,body.lang #results
 #ver{display:inline-block;background:var(--ink);color:#fff;border-radius:8px;padding:3px 10px;font-size:14px;font-weight:700;letter-spacing:.3px}
 #lgVer{margin-top:28px}
 /* 🌙 화면보호기 — 아무도 안 쓸 때 시계 화면. 글자 덩어리가 천천히 옮겨 다녀 화면이 타지 않는다 */
-#saver{display:none;position:fixed;inset:0;z-index:100;background:radial-gradient(ellipse at 30% 20%,#14213d 0%,#070b16 70%);color:#fff;cursor:none;overflow:hidden;user-select:none}
+#saver{display:none;position:fixed;inset:0;z-index:100;background:#000;color:#fff;cursor:none;overflow:hidden;user-select:none}
 #saver.on{display:block;animation:ssIn .8s ease}
 @keyframes ssIn{from{opacity:0}to{opacity:1}}
-#ssBox{position:absolute;text-align:center;transition:left 3s ease,top 3s ease;white-space:nowrap}
-#ssTime{font-size:min(22vw,200px);font-weight:800;letter-spacing:-4px;line-height:1;font-variant-numeric:tabular-nums}
-#ssDate{font-size:min(4.4vw,38px);color:#aeb9d1;margin-top:14px}
-#ssBrand{font-size:min(3.4vw,28px);color:#6f86b8;margin-top:34px;font-weight:700;letter-spacing:2px}
-#ssHint{font-size:min(3.2vw,26px);color:#ffd54a;margin-top:20px;animation:ssBlink 2.4s ease-in-out infinite}
-@keyframes ssBlink{0%,100%{opacity:.35}50%{opacity:1}}
+#ssBox{position:absolute;left:0;top:0;text-align:center;white-space:nowrap;will-change:transform}
+#ssLogo{display:flex;align-items:center;gap:18px;justify-content:center}
+#ssLogo svg{width:min(14vw,120px);height:min(14vw,120px);color:#fff}
+#ssLogo b{font-size:min(9vw,84px);font-weight:800;letter-spacing:-1px;color:#fff}
+#ssLogo img{max-width:min(46vw,460px);max-height:min(26vh,200px);display:block}
+#ssTime{font-size:min(4.4vw,34px);color:#8d97ad;margin-top:20px;font-variant-numeric:tabular-nums}
+#ssHint{font-size:min(3vw,22px);color:#ffb38f;margin-top:10px;animation:ssBlink 2.4s ease-in-out infinite}
+@keyframes ssBlink{0%,100%{opacity:.3}50%{opacity:.9}}
 #toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:16px 26px;border-radius:14px;
   font-size:19px;box-shadow:0 6px 30px rgba(0,0,0,.25);display:none;z-index:9;max-width:92vw;text-align:center}
 #toast.ok{background:var(--good)}
@@ -243,7 +245,7 @@ body.lang #hero,body.lang #sbox,body.lang #tip,body.lang #msg,body.lang #results
 </main>
 <div id="toast"></div>
 <!-- 🌙 화면보호기 -->
-<div id="saver"><div id="ssBox"><div id="ssTime"></div><div id="ssDate"></div><div id="ssBrand">🏷 HANIL</div><div id="ssHint"></div></div></div>
+<div id="saver"><div id="ssBox"><div id="ssLogo"><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7 20V8l7 7 7-7v12" fill="none" stroke="#ff5a1f" stroke-width="2.2" stroke-linejoin="round"/></svg><b>한일특장</b></div><div id="ssTime"></div><div id="ssHint"></div></div></div></div>
 <!-- 🖨 프린터 지정 — 이 PC 에서 A4 는 어느 프린터, 라벨은 어느 프린터 -->
 <div id="prDlg" onclick="if(event.target===this)prSetClose()">
   <div class="box">
@@ -1336,31 +1338,47 @@ drawLangs(); applyLang(); showLang(); idleReset(); loadStaffLangs(); prLoad();
 //   · 화면을 누르면 닫히기만 한다(뒤의 단추가 눌리지 않게)
 //   · 리더기로 라벨을 찍으면 닫히고 **찍은 글자는 그대로 찾기로** 간다(첫 글자를 잃지 않게 막지 않는다)
 var SAVER_MIN=Number('{{SAVER}}'); if(!(SAVER_MIN>=0)) SAVER_MIN=5;
-var ssT=null, ssClock=null, ssMove=null, ssHidAt=0;
+var ssT=null, ssClock=null, ssRaf=0, ssHidAt=0, ssP={x:0,y:0,dx:1,dy:1,t:0};
 function ssOn(){ return $('saver').className==='on'; }
 function ssTick(){
-  var d=new Date(), L=(LG||'ko');
-  $('ssTime').textContent=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
-  var ds; try{ ds=d.toLocaleDateString(L, {year:'numeric', month:'long', day:'numeric', weekday:'long'}); }
-  catch(e){ ds=d.toLocaleDateString('ko', {year:'numeric', month:'long', day:'numeric', weekday:'long'}); }
-  $('ssDate').textContent=ds;
+  var d=new Date(), L=(LG||'ko'), ds;
+  try{ ds=d.toLocaleDateString(L, {month:'long', day:'numeric', weekday:'short'}); }
+  catch(e){ ds=d.toLocaleDateString('ko', {month:'long', day:'numeric', weekday:'short'}); }
+  $('ssTime').textContent=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)+'  ·  '+ds;
 }
-function ssPlace(){
-  var b=$('ssBox'), W=window.innerWidth, H=window.innerHeight;
-  var x=Math.max(0, W-b.offsetWidth), y=Math.max(0, H-b.offsetHeight);
-  b.style.left=Math.round(x*(0.1+Math.random()*0.8))+'px'; b.style.top=Math.round(y*(0.1+Math.random()*0.8))+'px';
+//  🏢 회사 로고가 화면 안을 천천히 떠다니며 벽에 닿으면 튕긴다(같은 자리에 오래 머물지 않게 — 모니터 잔상 방지)
+var SS_SPEED=70;   //  1초에 70px
+function ssFrame(ts){
+  if(!ssOn()) return;
+  var b=$('ssBox'), W=window.innerWidth-b.offsetWidth, H=window.innerHeight-b.offsetHeight;
+  var dt=ssP.t ? Math.min(0.1, (ts-ssP.t)/1000) : 0; ssP.t=ts;
+  ssP.x+=ssP.dx*SS_SPEED*dt; ssP.y+=ssP.dy*SS_SPEED*dt;
+  if(ssP.x<=0){ ssP.x=0; ssP.dx=1; } else if(ssP.x>=W){ ssP.x=Math.max(0,W); ssP.dx=-1; }
+  if(ssP.y<=0){ ssP.y=0; ssP.dy=1; } else if(ssP.y>=H){ ssP.y=Math.max(0,H); ssP.dy=-1; }
+  b.style.transform='translate('+Math.round(ssP.x)+'px,'+Math.round(ssP.y)+'px)';
+  ssRaf=requestAnimationFrame(ssFrame);
+}
+//  회사가 준 로고 그림(프로그램 옆 logo.png 등)이 있으면 그것으로
+var ssLogoTried=false;
+function ssLogoLoad(){
+  if(ssLogoTried) return; ssLogoTried=true;
+  var im=new Image();
+  im.onload=function(){ if(im.naturalWidth>0){ var L=$('ssLogo'); L.innerHTML=''; L.appendChild(im); } };
+  im.src='/__label/logo';
 }
 function ssShow(){
   if(ssOn() || busy) return;
+  ssLogoLoad();
   $('ssHint').textContent=t('ssHint');
   ssTick(); $('saver').className='on';
-  var b=$('ssBox'); b.style.transition='none'; b.style.left=Math.max(0,(window.innerWidth-b.offsetWidth)/2)+'px'; b.style.top=Math.max(0,(window.innerHeight-b.offsetHeight)/2)+'px';
-  void b.offsetWidth; b.style.transition='';
-  ssClock=setInterval(ssTick, 1000); ssMove=setInterval(ssPlace, 20000);
+  var b=$('ssBox');
+  ssP.x=Math.random()*Math.max(0, window.innerWidth-b.offsetWidth); ssP.y=Math.random()*Math.max(0, window.innerHeight-b.offsetHeight);
+  ssP.dx=Math.random()<.5?-1:1; ssP.dy=Math.random()<.5?-1:1; ssP.t=0;
+  ssClock=setInterval(ssTick, 1000); ssRaf=requestAnimationFrame(ssFrame);
 }
 function ssHide(){
   if(!ssOn()) return;
-  $('saver').className=''; clearInterval(ssClock); clearInterval(ssMove); ssHidAt=Date.now();
+  $('saver').className=''; clearInterval(ssClock); cancelAnimationFrame(ssRaf); ssHidAt=Date.now();
   try{ if(!document.body.classList.contains('pick') && !document.body.classList.contains('lang')) $('q').focus(); }catch(e){}
 }
 function ssArm(){

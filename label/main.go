@@ -39,7 +39,7 @@ import (
 	"time"
 )
 
-const VERSION = "2.17.0"
+const VERSION = "2.17.1"
 
 // 바탕화면·시작 메뉴 아이콘 이름
 const shortcutName = "한일 라벨 발행기"
@@ -89,6 +89,9 @@ var conf = Conf{Print: "dialog", Port: 18830, Width: 1280, Height: 900, Probe: 3
 
 const iniName = "hanil-label.ini"
 
+// 🌙 화면보호기 로고 — 프로그램 옆에 logo.png(또는 .jpg·.svg)를 두면 그 그림이 떠다닌다
+var logoDir = "."
+
 func main() {
 	exeDir, exePath := ".", ""
 	if p, err := os.Executable(); err == nil {
@@ -103,6 +106,7 @@ func main() {
 		return
 	}
 	conf.URLs = append([]string{}, defaultURLs...)
+	logoDir = exeDir
 	ini := filepath.Join(exeDir, iniName)
 	if _, err := os.Stat(ini); os.IsNotExist(err) {
 		_ = os.WriteFile(ini, []byte(strings.ReplaceAll(SAMPLE_INI, "\n", "\r\n")), 0o644)
