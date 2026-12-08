@@ -39,7 +39,7 @@ import (
 	"time"
 )
 
-const VERSION = "2.16.1"
+const VERSION = "2.17.0"
 
 // 바탕화면·시작 메뉴 아이콘 이름
 const shortcutName = "한일 라벨 발행기"
@@ -81,9 +81,11 @@ type Conf struct {
 	//  🔄 자동 업데이트(update.go) — 끄려면 AUTOUPDATE=0
 	AutoUpdate bool
 	UpdateURL  string
+	//  🌙 화면보호기 — 아무도 안 쓰면 몇 분 뒤에 띄울까(0 이면 끔)
+	Saver int
 }
 
-var conf = Conf{Print: "dialog", Port: 18830, Width: 1280, Height: 900, Probe: 3, Shortcut: true, Autostart: true, AutoUpdate: true}
+var conf = Conf{Print: "dialog", Port: 18830, Width: 1280, Height: 900, Probe: 3, Shortcut: true, Autostart: true, AutoUpdate: true, Saver: 5}
 
 const iniName = "hanil-label.ini"
 
@@ -649,6 +651,10 @@ func setConf(k, v string) {
 		conf.Autostart = yes(v)
 	case "AUTOUPDATE":
 		conf.AutoUpdate = yes(v)
+	case "SCREENSAVER", "SAVER":
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 && n <= 240 {
+			conf.Saver = n
+		}
 	case "UPDATEURL":
 		conf.UpdateURL = v
 	case "FULLSCREEN", "KIOSK":
@@ -702,6 +708,10 @@ AUTOSTART=1
 
 # 새 판이 나오면 저절로 받아, 키오스크가 3분 동안 쉴 때 바꿉니다 — 0 이면 끕니다
 AUTOUPDATE=1
+
+# 화면보호기 — 아무도 안 쓰면 몇 분 뒤에 시계 화면을 띄웁니다(0 이면 끔)
+#   화면을 누르거나 라벨을 찍으면 바로 돌아옵니다.
+SCREENSAVER=5
 `
 
 // 🚀 «윈도우가 켜지면 저절로» 를 기본으로(사용자 「윈도우가 실행하면 자동으로 실행되게」)
