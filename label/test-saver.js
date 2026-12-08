@@ -36,7 +36,7 @@ const portal = http.createServer((q, s) => {
   await pg.clock.runFor(61000);
   ok(await on(), '5분 동안 안 쓰면 화면보호기가 뜬다');
   ok(/^\d\d:\d\d/.test(await pg.textContent('#ssTime')) && (await pg.textContent('#ssHint')).length > 3, '시계·안내 글: ' + (await pg.textContent('#ssTime')) + ' · ' + (await pg.textContent('#ssHint')));
-  ok((await pg.textContent('#ssLogo')).includes('한일특장'), '회사 로고(한일특장)가 나온다');
+  ok((await pg.textContent('#ssLogo')).includes('한일특장'), '회사 로고(한일특장(주))가 나온다');
   const pos = () => pg.evaluate(() => document.getElementById('ssBox').style.transform);
   await pg.clock.runFor(1000); const p1 = await pos();
   await pg.clock.runFor(3000); const p2 = await pos();

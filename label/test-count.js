@@ -1,6 +1,6 @@
-//  🧮 장수 점검 — 수량 11 · 장수 3 이면 수량 11 라벨 3장(2.16.1)
+//  🧮 장수 점검 — 수량 11 · 장수 3 이면 수량 11 라벨 3장(2.17.2: 한 장씩 따로 만들어 인쇄)
 //   cd label && go build -o /tmp/hanil-label . && node test-count.js
-//   가짜 포털 라벨 화면은 진짜처럼 한 줄의 n 을 수량에 곱한다 → 예전 키오스크는 라벨에 33개.
+//   가짜 포털 라벨 화면은 진짜 /labels 처럼 같은 품번 줄을 한 장으로 합쳐 수량을 더한다.
 'use strict';
 const { spawn } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
@@ -33,13 +33,13 @@ const portal = http.createServer((q, s) => {
     let b = ''; q.on('data', (c) => b += c); q.on('end', () => {
       const j = JSON.parse(b), out = [];
       const real = u.pathname === '/api/labels/make'; if (real) makes++; else dry++;
-      for (const row of j.cart) {
-        const n = Number(row.n);
-        //  진짜 포털처럼: 한 줄의 n 을 수량에 곱해 찍는다(사용자 「수량 11 · 장수 3 → 라벨에 33개」)
-        let qty = Number(row.qty) * n;
-        if (mode === 'always') qty = Number(row.qty) * 3;   //  키오스크가 막지 못하는 포털
-        const per = Number(j.perBox) || qty;
-        for (let k = 0; k < n * Math.ceil(qty / Math.max(per, qty)); k++) out.push('HANIL|' + row.part_no + '|' + qty + '|20261208|L1|' + (real ? 'S' + (1000 + out.length) : ''));
+      //  진짜 /labels 화면처럼: 같은 품번 줄을 한 장으로 합치고 수량은 (수량 × n) 을 더한다
+      //   (사용자 「수량 11 · 장수 3 → 33개」 · 「수량 11 · 2장 → 22개 1장」)
+      const by = {};
+      for (const row of j.cart) { const k = row.part_no; by[k] = (by[k] || 0) + Number(row.qty) * Number(row.n); }
+      for (const k of Object.keys(by)) {
+        const qty = mode === 'always' ? by[k] * 3 : by[k];
+        out.push('HANIL|' + k + '|' + qty + '|20261208|L1|' + (real ? 'S' + (1000 + makes) : ''));
       }
       s.setHeader('Content-Type', 'application/json'); s.end(JSON.stringify({ ok: true, labels: out }));
     }); return;
@@ -59,26 +59,31 @@ const portal = http.createServer((q, s) => {
   pg.on('dialog', async (d) => { dlg = d.message(); answer ? await d.accept() : await d.dismiss(); });
   await pg.goto(G + '/label');
   for (let i = 0; i < 40 && !(await pg.evaluate(() => engReady())); i++) await sleep(250);
-  const run = async () => {
+  const run = async (c) => {
     await pg.evaluate(() => { window.__printed = []; CUR = { part_no: 'AB-100', part_name: '브래킷' }; $('qty').value = '11'; $('cnt').value = '3'; });
+    if (c) await pg.evaluate((c) => { $('cnt').value = String(c); }, c);
     await pg.evaluate(() => issue());
     await sleep(300);
     return pg.evaluate(() => (window.__printed || []).map((h) => (h.match(/class=label/g) || []).length + ':' + [...new Set((h.match(/HANIL\|[^"]*/g) || []).map((x) => x.split('|')[2]))].join('/')));
   };
   let p = await run();
-  ok(JSON.stringify(p) === '["3:11"]', '수량 11 · 장수 3 → 수량 11 라벨 3장 인쇄 (' + JSON.stringify(p) + ')');
+  ok(JSON.stringify(p) === '["1:11","1:11","1:11"]', '수량 11 · 장수 3 → 수량 11 라벨 3장 인쇄 (' + JSON.stringify(p) + ')');
   ok(dlg === null, '맞게 나올 때는 묻지 않는다');
-  ok(makes === 1 && dry === 1, '번호를 매기는 make 는 한 번만, 세기는 make-preview 로 (make ' + makes + ' · preview ' + dry + ')');
+  ok(makes === 3 && dry === 1, '라벨마다 make 한 번(고유번호 따로) · 미리 확인은 make-preview 한 번 (make ' + makes + ' · preview ' + dry + ')');
+  p = await run(2);
+  ok(JSON.stringify(p) === '["1:11","1:11"]', '수량 11 · 장수 2 → 수량 11 라벨 2장 (예전: 22개 1장) (' + JSON.stringify(p) + ')');
+  makes = 3; dry = 1;
   mode = 'always'; dlg = null;
   p = await run();
   ok(dlg && dlg.includes('11') && dlg.includes('33'), '라벨에 33개로 찍히려 하면 인쇄 전에 묻는다: ' + JSON.stringify(dlg));
-  ok(JSON.stringify(p) === '[]' && makes === 1, '「취소」 하면 인쇄하지 않고 번호도 안 쓴다');
+  ok(JSON.stringify(p) === '[]' && makes === 3, '「취소」 하면 인쇄하지 않고 번호도 안 쓴다');
   answer = true; dlg = null;
   p = await run();
-  ok(JSON.stringify(p) === '["3:33"]', '「확인」 하면 그대로 인쇄 (' + JSON.stringify(p) + ')');
+  ok(JSON.stringify(p) === '["1:33","1:33","1:33"]', '「확인」 하면 그대로 인쇄 (' + JSON.stringify(p) + ')');
   await sleep(300);
   const log = fs.readFileSync(path.join(tmp, 'local', 'HanilLabel', 'hanil-label.log'), 'utf8');
   ok(/single/.test(log) && /"qtys":\["33"\]/.test(log), '만든 장수가 기록(hanil-label.log)에 남는다');
+  ok(/single-real/.test(log) && /"req":".*AB-100/.test(log), '포털에 보낸 것·받은 것도 기록에 남는다');
   await br.close(); gw.kill(); portal.close();
   console.log(`\n✅ ${pass} · ❌ ${fail}`);
   process.exit(fail ? 1 : 0);

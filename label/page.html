@@ -162,10 +162,9 @@ body.lang #hero,body.lang #sbox,body.lang #tip,body.lang #msg,body.lang #results
 #saver.on{display:block;animation:ssIn .8s ease}
 @keyframes ssIn{from{opacity:0}to{opacity:1}}
 #ssBox{position:absolute;left:0;top:0;text-align:center;white-space:nowrap;will-change:transform}
-#ssLogo{display:flex;align-items:center;gap:18px;justify-content:center}
-#ssLogo svg{width:min(14vw,120px);height:min(14vw,120px);color:#fff}
-#ssLogo b{font-size:min(9vw,84px);font-weight:800;letter-spacing:-1px;color:#fff}
-#ssLogo img{max-width:min(46vw,460px);max-height:min(26vh,200px);display:block}
+#ssLogo{display:inline-block;background:#fff;border-radius:20px;padding:22px 30px;box-shadow:0 0 0 1px rgba(255,255,255,.08)}
+#ssLogo svg{display:block;width:min(56vw,520px);height:auto}
+#ssLogo img{display:block;max-width:min(56vw,520px);max-height:min(26vh,200px)}
 #ssTime{font-size:min(4.4vw,34px);color:#8d97ad;margin-top:20px;font-variant-numeric:tabular-nums}
 #ssHint{font-size:min(3vw,22px);color:#ffb38f;margin-top:10px;animation:ssBlink 2.4s ease-in-out infinite}
 @keyframes ssBlink{0%,100%{opacity:.3}50%{opacity:.9}}
@@ -245,7 +244,7 @@ body.lang #hero,body.lang #sbox,body.lang #tip,body.lang #msg,body.lang #results
 </main>
 <div id="toast"></div>
 <!-- 🌙 화면보호기 -->
-<div id="saver"><div id="ssBox"><div id="ssLogo"><svg viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7 20V8l7 7 7-7v12" fill="none" stroke="#ff5a1f" stroke-width="2.2" stroke-linejoin="round"/></svg><b>한일특장</b></div><div id="ssTime"></div><div id="ssHint"></div></div></div></div>
+<div id="saver"><div id="ssBox"><div id="ssLogo"><svg viewBox="0 0 2000 490" role="img" aria-label="한일특장(주)"><defs><linearGradient id="hg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f63a6"/><stop offset=".5" stop-color="#5f74a8"/><stop offset="1" stop-color="#0d4a8c"/></linearGradient></defs><path fill="url(#hg)" fill-rule="evenodd" d="M176.5,67.6 L206.8,57.9 L213.7,15.9 L286.3,15.9 L293.2,57.9 L323.5,67.6 L351.7,82.2 L386.4,57.3 L437.7,108.6 L412.8,143.3 L427.4,171.5 L437.1,201.8 L479.1,208.7 L479.1,281.3 L437.1,288.2 L427.4,318.5 L412.8,346.7 L437.7,381.4 L386.4,432.7 L351.7,407.8 L323.5,422.4 L293.2,432.1 L286.3,474.1 L213.7,474.1 L206.8,432.1 L176.5,422.4 L148.3,407.8 L113.6,432.7 L62.3,381.4 L87.2,346.7 L72.6,318.5 L62.9,288.2 L20.9,281.3 L20.9,208.7 L62.9,201.8 L72.6,171.5 L87.2,143.3 L62.3,108.6 L113.6,57.3 L148.3,82.2Z M398,245 A148,148 0 1,0 102,245 A148,148 0 1,0 398,245Z"/><rect x="310" y="175" width="120" height="140" fill="#fff"/><path fill="url(#hg)" d="M185,120 L240,104 L205,250 L275,250 L300,155 C325,170 340,190 345,215 L355,218 L495,218 C510,218 520,230 516,245 L485,365 L470,365 C470,330 445,305 410,305 C385,305 365,320 355,340 L250,340 L268,258 L205,258 L175,372 L130,330 Z"/><circle cx="420" cy="368" r="36" fill="#0d4a8c"/><text x="600" y="368" font-family="'Malgun Gothic','맑은 고딕','Noto Sans KR','Apple SD Gothic Neo',sans-serif" font-weight="900" font-size="292" fill="#0f1a45" textLength="1370" lengthAdjust="spacingAndGlyphs">한일특장(주)</text></svg></div><div id="ssTime"></div><div id="ssHint"></div></div></div></div>
 <!-- 🖨 프린터 지정 — 이 PC 에서 A4 는 어느 프린터, 라벨은 어느 프린터 -->
 <div id="prDlg" onclick="if(event.target===this)prSetClose()">
   <div class="box">
@@ -907,18 +906,28 @@ async function issue(){
   busy=true; $('go').disabled=true; $('go').textContent=t('making');
   try{
     var doc=w.document;
-    //  🧮 사용자 「수량 11개 장수 3장을 하면 프린터가 33장이 인쇄가 돼」 — 먼저 저장 안 하는 미리 만들기로 몇 장이 나올지 센다
-    var cnt=await dryCount(w, function(){ engFillOne(w, qty, n); });
+    //  🧮 사용자 「제품수량 11개 · 라벨 2장 → 수량 22개 라벨이 1장만 나와」 — 포털 라벨 화면(/labels)이 같은 품번 줄을
+    //   한 장으로 합쳐 수량을 더한다(장수 n 을 줄에 넣어도, 같은 줄을 여러 개 넣어도). 그래서 **한 장짜리(수량 11 · 1장)를
+    //   장수만큼 따로 만들고, 만들 때마다 한 장씩 인쇄**한다 — 라벨마다 고유번호는 포털이 따로 매긴다.
+    //   먼저 저장 안 하는 미리 만들기로 한 장이 제대로(1장 · 수량 그대로) 나오는지 본다.
+    var cnt=await dryCount(w, function(){ engFillOne(w, qty); });
     diag({what:'single', part:CUR.part_no, qty:qty, n:n, form:$('form').value, sheet:$('paper').value, dry:cnt});
-    if(cnt && cnt.est>n && !confirm(t('tooMany').replace('{n}', n).replace('{m}', cnt.est))){ toast(t('tooManyStop'), 'bad'); return; }
+    if(cnt && cnt.est>1 && !confirm(t('tooMany').replace('{n}', 1).replace('{m}', cnt.est))){ toast(t('tooManyStop'), 'bad'); return; }
     var badQ=cnt ? cnt.qtys.filter(function(x){ return Number(x)!==Number(qty); }) : [];
     if(badQ.length && !confirm(t('qtyOff').replace('{q}', Number(qty)).replace('{m}', badQ.join(', ')))){ toast(t('tooManyStop'), 'bad'); return; }
-    engFillOne(w, qty, n);
-    w.__lastHtml='';
-    await w.preview();
-    if(!w.__lastHtml) throw new Error(t('makefail'));
-    diag(Object.assign({what:'single-real', part:CUR.part_no, qty:qty, n:n}, pageCount(w.__lastHtml), {est:labelCount(w.__lastHtml).est}));
-    var usedPr=await doPrint(w);
+    var usedPr='';
+    for(var k=0;k<n;k++){
+      if(n>1) $('go').textContent=t('making')+' '+(k+1)+'/'+n;
+      engFillOne(w, qty);
+      w.__lastHtml='';
+      var spy=makeSpy(w);
+      try{ await w.preview(); }finally{ spy.off(); }
+      if(!w.__lastHtml) throw new Error(t('makefail')+(k?(' ('+k+'/'+n+')'):''));
+      var lc=labelCount(w.__lastHtml);
+      diag(Object.assign({what:'single-real', part:CUR.part_no, qty:qty, k:k+1, n:n, est:lc.est, qtys:lc.qtys, kinds:lc.kinds,
+        bundle:!!(doc.getElementById('bundleChk')||{}).checked}, pageCount(w.__lastHtml), {req:spy.req, res:spy.res}));
+      usedPr=await doPrint(w);
+    }
     var info=(doc.getElementById('msg')||{}).textContent||'';
     var lot=(info.match(/로트\s+([0-9A-Za-z\-·\s]+)/)||[])[1]||'';
     //  다음에 같은 품번을 찍으면 같은 라벨지·양식으로
@@ -935,7 +944,7 @@ async function issue(){
 
 //  🏷 낱장 — 숨은 라벨 화면에 양식·라벨지·한 줄 장바구니를 넣는다
 //   ⚠ 「박스당 수량」 은 예전처럼 비워 둔다(2.16.0 에서 수량을 넣었더니 라벨 수량이 33개로 찍혔다)
-function engFillOne(w, qty, n){
+function engFillOne(w, qty){
   var doc=w.document;
   //  라벨지·양식 — 사무실에서 맞춰 둔 모양(여백·글자·QR)은 라벨 화면이 양식별로 불러온다
   var fo=doc.getElementById('form'), sh=doc.getElementById('sheet');
@@ -948,12 +957,25 @@ function engFillOne(w, qty, n){
   if($('paper').value) sh.value=$('paper').value;
   engSet(doc.getElementById('bundleChk'), false);
   engSet(doc.getElementById('perBox'), '');
-  //  ⚠ 사용자 「제품수량 11개 · 장수 3장이면 라벨에 제품 수량이 33개로 나온다」 — 포털은 한 줄의 n 을 수량에 곱한다.
-  //   그래서 n 을 쓰지 않고 **한 장짜리 줄(n:1)을 장수만큼** 넣는다 → 수량 11 라벨 3장(각자 고유번호)
-  var cart=[];
-  for(var i=0;i<n;i++) cart.push({img_id:CUR.img_id||0, customer:CUR.customer||'', part_no:CUR.part_no||'', part_name:CUR.part_name||'',
-    model:CUR.model||'', spec:CUR.spec||'', due:'', qty:qty, unit:'EA', n:1});
-  w.CART=cart;
+  //  ⚠ 한 줄 · 한 장(n:1). 장수는 issue() 가 이것을 여러 번 만들어 채운다
+  w.CART=[{img_id:CUR.img_id||0, customer:CUR.customer||'', part_no:CUR.part_no||'', part_name:CUR.part_name||'',
+    model:CUR.model||'', spec:CUR.spec||'', due:'', qty:qty, unit:'EA', n:1}];
+  var cp=engCopies(doc); if(cp) engSet(cp, 1);
+}
+//  🩺 진짜 make 에 포털로 무엇을 보내고 무엇을 받았는지(앞부분만) 기록용으로 엿본다 — 바꾸지는 않는다
+function makeSpy(w){
+  var o={req:'', res:''}, of=w.fetch, MK=/\/api\/labels\/make(?=[?#]|$)/;
+  w.fetch=function(u, op){
+    var s=(typeof u==='string') ? u : (u && u.url) || '';
+    var p=of.apply(w, arguments);
+    if(MK.test(s.split('?')[0])){
+      try{ o.req=String(op && op.body || '').slice(0, 1500); }catch(e){}
+      p=p.then(function(r){ try{ r.clone().text().then(function(t){ o.res=t.slice(0, 1500); }); }catch(e){} return r; });
+    }
+    return p;
+  };
+  o.off=function(){ w.fetch=of; };
+  return o;
 }
 //  라벨 HTML 안의 라벨 수 — QR 글(HANIL|…)로 센다. 같은 글이 한 라벨에 두 번 있을 수 있어 서로 다른 글을 먼저 본다
 function labelCount(html){
@@ -963,7 +985,8 @@ function labelCount(html){
   //  서로 다른 QR 이 여럿이면 그것이 장수, 모두 같으면(미리 만들기라 번호가 비어서) 한 라벨에 몇 번 나오는지 몰라 반으로 본다
   //  QR 의 셋째 칸이 라벨에 찍힌 수량 — 넣은 수량과 다른 것이 있는지 본다
   var qs={}; m.forEach(function(x){ var f=x.split('|'); if(f[0]==='HANIL' && f[2]) qs[f[2]]=1; });
-  return {raw:r, uniq:d, est: d>1 ? d : (r>1 ? Math.ceil(r/2) : r), qtys:Object.keys(qs)};
+  var kinds=(String(html||'').match(/HANIL-[A-Z]+/g)||[]).filter(function(x, i, a){ return a.indexOf(x)===i; });
+  return {raw:r, uniq:d, est: d>1 ? d : (r>1 ? Math.ceil(r/2) : r), qtys:Object.keys(qs), kinds:kinds};
 }
 //  저장 안 하는 미리 만들기(make-preview)로 몇 장이 나올지 센다 — 포털에 그 주소가 없으면 null(그냥 뽑는다)
 async function dryCount(w, fill){
