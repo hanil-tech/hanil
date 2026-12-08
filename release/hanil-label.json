@@ -1,7 +1,7 @@
 {
- "version": "2.15.0",
- "file": "hanil-label-v2.15.0.exe",
- "size": 7435776,
- "sha256": "2deb360a3bfa56e1d4e7bf188f9da483f2e33844317c94d4c6da7d2301ec019c",
- "notes": "라벨 화면이 안 열리던 것 고침(포털이 /labels 로 옮김)"
+ "version": "2.16.0",
+ "file": "hanil-label-v2.16.0.exe",
+ "size": 7438336,
+ "sha256": "b56fec15568fac90c9aaedf86aa8a458cd21a9129ff9083308df49dcad076d79",
+ "notes": "새 판입니다."
 }
