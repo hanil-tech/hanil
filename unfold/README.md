@@ -1347,6 +1347,7 @@ Windows [앱 및 기능]·DXF 의 NOTE 글씨·PDF/엑셀 보고서·전개 기�
 
 | 버전 | 바뀐 것 |
 |---|---|
+| 1.62.0 | [원가 계산하기]: 레이저+절곡 / 프레스 금형 자동 판정과 원가 (손익 분기); 전개도 선·구멍 한 번 눌러 치수; 부품 목록 오른쪽 단추 제외 (여럿); 도면 용접 기호 (ISO 2553 · AWS A2.4) 읽어 용접 견적 — 참고: [koyda 용접 기호](https://koyda.com/guides/welding-symbols), [weld symbol chart](https://steelcalculator.app/reference/weld-symbol-chart), [spawacz 기호](https://spawacz.waw.pl/en/welding-symbols), [필릿 용착량](https://weldfabworld.com/fillet-weld-consumable-calculation), [wrenze 기호](https://wrenze.com/blog/welding-symbols) |
 | 1.61.0 | AI 기능 (AI BOM · AI 도면 검토, API 키) 모두 뺌 — 배포본에 넣지 않음; BOM 에 각파이프 · 강관 인식 |
 | 1.60.0 | [레이저 원가 계산] 단추 — 전개한 부품의 레이저 · 절곡 · 재료 원가를 재질별 표로 바로 |
 | 1.59.0 | 용접 견적 (조립품의 맞닿은 선 자동 찾기 → 아크 시간 × 임률), 세트 견적 = 부품 + 용접 |

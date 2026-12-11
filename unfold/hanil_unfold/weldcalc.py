@@ -15,10 +15,12 @@ import numpy as np
 SPEED = [(1.0, 800.0), (1.6, 700.0), (2.3, 550.0), (3.2, 450.0), (4.5, 350.0), (6.0, 280.0), (9.0, 200.0), (12.0, 150.0),
          (16.0, 110.0)]
 DEFAULTS = {"rate": 40_000.0, "arc_ratio": 0.4, "intermittent": 1.0, "consumable_per_m": 300.0, "grind_sec_per_m": 60.0,
-            "setup_min": 10.0, "gap": 0.5, "tack_sec": 15.0, "both_sides": False}
+            "setup_min": 10.0, "gap": 0.5, "tack_sec": 15.0, "both_sides": False,
+            "dep_rate": 2.5, "wire_won_kg": 3_500.0, "dep_eff": 0.93}
 NAMES = {"rate": "용접 임률 (원/h)", "arc_ratio": "아크 타임 비율 (0~1)", "intermittent": "단속률 (1 = 연속)",
          "consumable_per_m": "소모품 와이어 · 가스 (원/m)", "grind_sec_per_m": "사상 · 그라인딩 (초/m)",
-         "setup_min": "준비 (분/로트)", "gap": "맞닿음 틈 허용 (mm)", "tack_sec": "가접 (초/용접선)"}
+         "setup_min": "준비 (분/로트)", "gap": "맞닿음 틈 허용 (mm)", "tack_sec": "가접 (초/용접선)",
+         "dep_rate": "용착 속도 (kg/h, 기호에 다리 크기 있을 때)", "wire_won_kg": "와이어 (원/kg)", "dep_eff": "용착 효율 (0~1)"}
 KINDS = ["필릿", "맞대기", "플러그", "겹치기"]
 
 
@@ -39,6 +41,7 @@ class Seam:
     kind: str = "필릿"
     sides: int = 1
     note: str = ""
+    leg: float = 0.0            # 다리 길이 z (도면 기호에서) — 있으면 용접 금속 무게 ÷ 용착 속도로 시간
 
     @property
     def label(self):
@@ -159,12 +162,39 @@ def cost(seams, rates=None, lot=None):
     out = []
     for s in seams:
         L_m = s.length / 1000.0 * s.sides * float(r.get("intermittent", 1.0))
-        arc_min = (s.length * s.sides * float(r.get("intermittent", 1.0))) / speed(s.thickness)
+        leg = float(getattr(s, "leg", 0.0) or 0.0)
+        if leg > 0:                                   # 기호의 다리 크기: 용접 금속 kg ÷ 용착 속도 kg/h
+            from .weldsym import deposit_kg_per_m
+            kg = deposit_kg_per_m(leg) * L_m
+            arc_min = kg / max(float(r.get("dep_rate", 2.5)), 0.1) * 60.0
+            consum = kg / max(float(r.get("dep_eff", 0.93)), 0.3) * float(r.get("wire_won_kg", 0.0))
+        else:
+            arc_min = (s.length * s.sides * float(r.get("intermittent", 1.0))) / speed(s.thickness)
+            consum = L_m * float(r.get("consumable_per_m", 0.0))
         work_sec = arc_min * 60.0 / max(float(r.get("arc_ratio", 0.4)), 0.05) + float(r.get("tack_sec", 0.0)) \
             + L_m * float(r.get("grind_sec_per_m", 0.0))
-        won = work_sec * float(r.get("rate", 0.0)) / 3600.0 + L_m * float(r.get("consumable_per_m", 0.0))
+        won = work_sec * float(r.get("rate", 0.0)) / 3600.0 + consum
         out.append(WeldCost(s, arc_min * 60.0, work_sec, won))
     setup = float(r.get("setup_min", 0.0)) * float(r.get("rate", 0.0)) / 60.0 / lot if seams else 0.0
     tot = {"length_m": sum(s.length * s.sides for s in seams) / 1000.0, "arc_sec": sum(c.arc_sec for c in out),
            "sec": sum(c.total_sec for c in out), "won": sum(c.won for c in out) + setup, "setup": setup, "n": len(seams)}
     return out, tot
+
+
+def seams_from_symbols(specs, default_t=3.0, seam_length=0.0):
+    """도면 기호 → 용접선 줄. 길이가 기호에 없으면 seam_length (자동으로 잰 용접선 길이 합) 를, 그것도 없으면 0 (표에서 적음).
+    AWS 길이-피치 (50-150) 는 이음 길이 ÷ 피치 × 한 개 길이."""
+    out = []
+    for sp in specs:
+        L = sp.length
+        if not L and sp.pitch and sp.seg and seam_length:
+            L = max(1, round(seam_length / sp.pitch)) * sp.seg
+        elif not L:
+            L = seam_length
+        kind = sp.kind if sp.kind in KINDS or "맞대기" in sp.kind else "필릿"
+        if "맞대기" in kind:
+            kind = "맞대기"
+        sm = Seam(-1, -1, "도면 기호", sp.text, float(L), float(default_t), kind, sp.sides,
+                  note=sp.label() + (f" ({sp.source})" if sp.source else ""), leg=float(sp.leg))
+        out.append(sm)
+    return out

@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QF
 from . import laserprice as lp
 from . import weldcalc as wc
 
-WELD_HEAD = ["부품 A", "부품 B", "종류", "길이 mm", "면", "t", "아크 초", "전체 초", "원", "비고"]
+WELD_HEAD = ["부품 A", "부품 B", "종류", "길이 mm", "면", "t", "다리 z", "아크 초", "전체 초", "원", "비고"]
 
 
 class LaserPriceDialog(QDialog):
@@ -145,11 +145,12 @@ class LaserPriceDialog(QDialog):
         g = QGroupBox("용접 단가 기준 (CO2 · MAG 수동)")
         f = QFormLayout(g)
         self.wspins = {}
-        for key in ("rate", "arc_ratio", "intermittent", "consumable_per_m", "grind_sec_per_m", "setup_min", "tack_sec", "gap"):
+        for key in ("rate", "arc_ratio", "intermittent", "consumable_per_m", "grind_sec_per_m", "setup_min", "tack_sec", "gap",
+                    "dep_rate", "wire_won_kg", "dep_eff"):
             w = QDoubleSpinBox()
             w.setRange(0, 1e8)
-            w.setDecimals(2 if key in ("arc_ratio", "intermittent", "gap") else 0)
-            w.setSingleStep(0.05 if key in ("arc_ratio", "intermittent") else 0.1 if key == "gap" else 10)
+            w.setDecimals(2 if key in ("arc_ratio", "intermittent", "gap", "dep_eff") else 1 if key == "dep_rate" else 0)
+            w.setSingleStep(0.05 if key in ("arc_ratio", "intermittent", "dep_eff") else 0.1 if key in ("gap", "dep_rate") else 10)
             w.setGroupSeparatorShown(True)
             w.setValue(float(self.wrates.get(key, wc.DEFAULTS[key])))
             w.valueChanged.connect(self.recalc_weld if key != "gap" else lambda *_: None)
@@ -173,6 +174,11 @@ class LaserPriceDialog(QDialog):
         db.clicked.connect(self.del_seam)
         rb.addWidget(db)
         ll.addLayout(rb)
+        sb = QPushButton("도면에서 용접 기호 읽기…")
+        sb.setToolTip("DXF · DWG · PDF (글자가 있는 것) 의 용접 기호 — a5 · z6 · 6△ 크기, 3×50(100) · 50-150 단속, 양면 · 전둘레 · 현장, "
+                      "용접법 (135 MAG …) 을 읽어 용접선 줄로 넣습니다 (ISO 2553 · AWS A2.4)")
+        sb.clicked.connect(self.read_symbols)
+        ll.addWidget(sb)
         hint = QLabel("<span style='color:#888'>용접선 = 판 끝이 다른 판 면에 닿는 선 (닿는 둘레의 반). 길이 · 종류 · 면 (1 / 2) 은 "
                       "표에서 바로 고칩니다.<br>아크 시간 = 길이 ÷ 두께별 속도 (1.6 t 700 · 3.2 t 450 · 6 t 280 mm/분) ÷ 아크 타임 비율, "
                       "+ 가접 · 사상 · 소모품 · 준비 ÷ 로트.</span>")
@@ -246,12 +252,13 @@ class LaserPriceDialog(QDialog):
         self.wtable.blockSignals(True)
         self.wtable.setRowCount(len(self.seams))
         for i, sm in enumerate(self.seams):
-            vals = [sm.name_a, sm.name_b, sm.kind, f"{sm.length:.0f}", str(sm.sides), f"{sm.thickness:g}", "", "", "", sm.note]
+            vals = [sm.name_a, sm.name_b, sm.kind, f"{sm.length:.0f}", str(sm.sides), f"{sm.thickness:g}",
+                    f"{sm.leg:g}" if sm.leg else "", "", "", "", sm.note]
             for j, v in enumerate(vals):
                 it = QTableWidgetItem(v)
-                if j in (6, 7, 8):
+                if j in (7, 8, 9):
                     it.setFlags(it.flags() & ~Qt.ItemIsEditable)
-                if j in (3, 4, 5, 6, 7, 8):
+                if j in (3, 4, 5, 6, 7, 8, 9):
                     it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 self.wtable.setItem(i, j, it)
         self.wtable.blockSignals(False)
@@ -275,11 +282,39 @@ class LaserPriceDialog(QDialog):
                 sm.sides = 2 if txt.startswith("2") else 1
             elif c == 5:
                 sm.thickness = max(float(txt), 0.1)
-            elif c == 9:
+            elif c == 6:
+                sm.leg = max(float(txt), 0.0) if txt else 0.0
+            elif c == 10:
                 sm.note = txt
         except ValueError:
             pass
         self.recalc_weld()
+
+    def read_symbols(self):
+        """도면 (DXF · DWG · PDF) 의 용접 기호를 읽어 용접선 줄로."""
+        from . import dxf2d, weldsym
+        start = str(self.st.value("last_dir", "") or "")
+        path, _ = QFileDialog.getOpenFileName(self, "용접 기호가 있는 도면", start, "도면 (*.dxf *.dwg *.pdf);;모든 파일 (*.*)")
+        if not path:
+            return
+        try:
+            specs = weldsym.read(path, dxf2d.USER_CONVERTER)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "용접 기호 읽기", str(e))
+            return
+        if not specs:
+            QMessageBox.information(self, "용접 기호 읽기", "용접 기호로 볼 글자 (a5 · z6 · 3×50(100) · 용접 …) 나 삼각형 기호를 못 찾았습니다.\n"
+                                    "스캔한 PDF (그림) 는 글자를 읽을 수 없습니다.")
+            return
+        ts = self._thicknesses()
+        t = min(ts.values()) if ts else 3.0
+        auto_len = sum(sm.length for sm in self.seams if sm.a >= 0)
+        new = weldsym.seams_from_symbols(specs, default_t=float(t), seam_length=float(auto_len))
+        self.seams.extend(new)
+        self._fill_weld_table()
+        self.recalc_weld()
+        QMessageBox.information(self, "용접 기호 읽기", f"{len(new)} 줄을 넣었습니다:\n" + "\n".join("· " + sp.label() for sp in specs[:12])
+                                + ("\n…" if len(specs) > 12 else "") + "\n\n길이가 0 인 줄은 표에서 길이를 적어 주세요 (기호에 길이가 없으면 이음 전체).")
 
     def recalc_weld(self, *_):
         import json
@@ -290,7 +325,7 @@ class LaserPriceDialog(QDialog):
         self.weld_costs, self.weld_tot = wc.cost(self.seams, self.wrates, self.rates.get("lot", 1))
         self.wtable.blockSignals(True)
         for i, c in enumerate(self.weld_costs):
-            for j, v in ((6, c.arc_sec), (7, c.total_sec), (8, c.won)):
+            for j, v in ((7, c.arc_sec), (8, c.total_sec), (9, c.won)):
                 it = self.wtable.item(i, j)
                 if it is not None:
                     it.setText(f"{v:,.0f}")

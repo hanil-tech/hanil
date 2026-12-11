@@ -311,6 +311,7 @@ class FlatView(QWidget):
         self.measure = on
         self._m_first = None
         self._hover = None
+        self._hover_ent = None
         self.setMouseTracking(on or bool(self.user_dims))
         self.setCursor(Qt.CrossCursor if on else Qt.ArrowCursor)
         if self.measure_btn.isChecked() != on:
@@ -340,9 +341,25 @@ class FlatView(QWidget):
             return b
         return (b[0], a[1]) if abs(b[0] - a[0]) >= abs(b[1] - a[1]) else (a[0], b[1])
 
+    def _pick(self, pos):
+        """커서 아래 선·구멍·호 (붙는 점이 아닐 때) → 바로 찍을 치수."""
+        from .drawing import pick_entity
+        if self.result is None or self.scale <= 0:
+            return None
+        return pick_entity(self.result, self._to_flat(pos), self.SNAP_PX / self.scale)
+
     def _measure_click(self, pos, shift):
-        pt, _ = self._snap(pos)
+        pt, snapped = self._snap(pos)
         if self._m_first is None:
+            if not snapped:
+                ent = self._pick(pos)
+                if ent is not None:                  # 선 한 번 누르면 그 선 길이 · 구멍은 Ø · 호는 R
+                    self.user_dims.append(ent)
+                    self._hover_ent = None
+                    self.setMouseTracking(True)
+                    self._place_buttons()
+                    self.update()
+                    return
             self._m_first = pt
         else:
             b = self._constrained(self._m_first, pt, shift)
@@ -378,7 +395,8 @@ class FlatView(QWidget):
     def _dim_at(self, pos, tol=7):
         """커서 아래 찍은 치수 번호 (선에서 tol 픽셀 안이거나 길이 글씨 위), 없으면 None."""
         best, bd = None, tol
-        for k, (a, b) in enumerate(self.user_dims):
+        for k, d in enumerate(self.user_dims):
+            a, b = d[0], d[1]
             A, B = self._pt(a), self._pt(b)
             ax, ay, bx, by = A.x(), A.y(), B.x(), B.y()
             dx, dy = bx - ax, by - ay
@@ -491,7 +509,7 @@ class FlatView(QWidget):
         hot = self._dim_at(QPointF(ev.pos()))
         if hot is not None:
             from .drawing import dim_text
-            a_, b_ = self.user_dims[hot]
+            a_, b_ = self.user_dims[hot][0], self.user_dims[hot][1]
             m.addAction(f"이 치수 지우기  ({dim_text(a_, b_).split('  ')[0]})", lambda: self.delete_dim(hot))
             m.addSeparator()
         a = m.addAction("색칠")
@@ -609,6 +627,8 @@ class FlatView(QWidget):
             prev = None
             if self.measure and self._m_first is not None and self._hover is not None:
                 prev = (self._m_first, self._constrained(self._m_first, self._hover[0], self._shift))
+            elif self.measure and self._m_first is None and getattr(self, "_hover_ent", None) is not None:
+                prev = self._hover_ent                 # 커서 아래 선 · 구멍 미리 보기 (누르면 찍힘)
             paint_user_dims(p, self.user_dims, tf, DARK, preview=prev, hot=self._hot_dim)
             if self.measure and self._hover is not None:
                 q = tf.pt(self._hover[0])
@@ -622,8 +642,8 @@ class FlatView(QWidget):
             if self.measure:
                 p.setPen(QColor(255, 150, 210))
                 p.drawText(self.rect().adjusted(0, 0, -8, -24), Qt.AlignRight | Qt.AlignBottom,
-                           "치수 찍기: 두 점을 누르세요 (노란 네모 = 끝점·중심에 붙음) · Shift 수평/수직 · "
-                           "Esc 취소 · Ctrl+Z 지우기")
+                           "치수 찍기: 선·구멍을 누르면 바로 길이·Ø, 두 점을 누르면 거리 (노란 네모 = 끝점·중심에 붙음) · "
+                           "Shift 수평/수직 · Esc 취소 · Ctrl+Z 지우기")
         if self.holes_auto_hidden and self.dims is not None:
             p.setPen(QColor(220, 170, 80))
             p.drawText(self.rect().adjusted(0, 34, -8, 0), Qt.AlignRight | Qt.AlignTop,
@@ -644,6 +664,7 @@ class FlatView(QWidget):
                 self.update()
         if self.measure and self.result is not None:
             self._hover = self._snap(ev.position())
+            self._hover_ent = None if (self._hover[1] or self._m_first is not None) else self._pick(ev.position())
             self.update()
         if self._drag is None:
             return
@@ -708,9 +729,13 @@ class MainWindow(QMainWindow):
         self.part_list = QListWidget()
         self.part_list.currentRowChanged.connect(
             lambda row: row >= 0 and row != self.solid_box.currentIndex() and self.select_part(row))
+        from PySide6.QtWidgets import QAbstractItemView
+        self.part_list.setSelectionMode(QAbstractItemView.ExtendedSelection)      # Ctrl · Shift 로 여럿 골라 한꺼번에 제외
         self.part_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.part_list.customContextMenuRequested.connect(self._part_menu)
-        self.part_list.setToolTip("오른쪽 단추: 숨기기 · 보이기 · 이것만 보기 · 제외")
+        # 오른쪽 단추는 부품을 바꾸지 않고 (전개가 돌아 메뉴가 묻히지 않게) 메뉴만 띄운다
+        self.part_list.viewport().installEventFilter(self)
+        self.part_list.setToolTip("오른쪽 단추: 제외 · 다시 포함 · 숨기기 · 이것만 보기 (Ctrl · Shift 로 여럿 고름)")
         if hasattr(self.assembly_view, "hide_part"):
             self.assembly_view.hiddenChanged.connect(self._mark_hidden)
             self.assembly_view.exportRequested.connect(self.export_part_step)
@@ -927,10 +952,11 @@ class MainWindow(QMainWindow):
         self.t_spin.editingFinished.connect(self.run_unfold)
         tb.addWidget(self.t_spin)
 
-        self.laser_btn = QPushButton("레이저 원가 계산")
-        self.laser_btn.setToolTip("지금 전개한 부품의 레이저 절단 · 절곡 · 재료 원가 (재질마다 표) — 단가 기준은 [레이저·절곡·용접 견적] 창")
+        self.laser_btn = QPushButton("원가 계산하기")
+        self.laser_btn.setToolTip("지금 전개한 부품 하나: 레이저 + 절곡기로 만들지, 프레스 금형으로 만들지 자동 판정 (성형면 · 수량 · 크기) 하고 "
+                                  "그 원가 — 레이저 절단 · 절곡 · 재료 또는 프레스 공정 · 재료 · 금형비 (두 공법 비교, 손익 분기 수량)")
         self.laser_btn.setEnabled(False)
-        self.laser_btn.clicked.connect(self.show_laser_part)
+        self.laser_btn.clicked.connect(self.show_auto_cost)
         tb.addWidget(self.laser_btn)
         self.notes_box = QCheckBox("DXF 에 절곡 글씨 넣기")
         self.notes_box.setChecked(self.settings.value("notes", "true") == "true")
@@ -1391,6 +1417,27 @@ class MainWindow(QMainWindow):
             self.show_quote(item_id=rid)
         ItemsDialog(self.history, self, quote_item, self.model.path if self.model else "").exec()
 
+    def show_auto_cost(self):
+        """[원가 계산하기]: 지금 전개한 부품 — 레이저 + 절곡기 / 프레스 금형 자동 판정과 원가."""
+        if self.result is None:
+            QMessageBox.information(self, "원가 계산", "먼저 부품을 전개하세요.")
+            return
+        from .auto_cost_dialog import AutoCostDialog
+        idx = max(0, self.solid_box.currentIndex())
+        name = self.model.names[idx] if self.model is not None and self.model.names else os.path.basename(self.model.path if self.model else "부품")
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            dlg = AutoCostDialog(self.result, self.bend_panel.settings(), name, self,
+                                 history=self.history if self.history_box.isChecked() else None,
+                                 source_path=self.model.path if self.model else "")
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            QMessageBox.warning(self, "원가 계산", str(e))
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        dlg.exec()
+
     def show_laser_part(self):
         """지금 전개한 부품 하나의 레이저 원가 (재질별 표)."""
         if self.result is None:
@@ -1838,6 +1885,19 @@ class MainWindow(QMainWindow):
         if self.assy_parts_result:
             self._fill_summary()
 
+    def set_excluded_many(self, rows, on):
+        for r in rows:
+            if on:
+                self.excluded.add(r)
+            else:
+                self.excluded.discard(r)
+        cur = max(0, self.solid_box.currentIndex())
+        self.flat_view.set_excluded(cur in self.excluded)
+        self._mark_excluded()
+        if self.assy_parts_result:
+            self._fill_summary()
+        self.statusBar().showMessage(f"{len(rows)} 개 부품을 {'제외' if on else '다시 포함'}했습니다", 6000)
+
     def _exclude_current(self, on):
         if self.model is not None:
             self.set_excluded(max(0, self.solid_box.currentIndex()), on)
@@ -1866,14 +1926,47 @@ class MainWindow(QMainWindow):
         if self.assy_parts_result:
             self._fill_summary()
 
+    def eventFilter(self, obj, ev):
+        from PySide6.QtCore import QEvent
+        if obj is self.part_list.viewport() and ev.type() == QEvent.MouseButtonPress and ev.button() == Qt.RightButton:
+            it = self.part_list.itemAt(ev.position().toPoint())
+            if it is not None and not it.isSelected():
+                self.part_list.blockSignals(True)
+                self.part_list.clearSelection()
+                it.setSelected(True)
+                self.part_list.blockSignals(False)
+            self._part_menu(ev.position().toPoint())
+            return True
+        return super().eventFilter(obj, ev)
+
+    def _selected_rows(self):
+        rows = sorted({self.part_list.row(i) for i in self.part_list.selectedItems()})
+        return rows
+
     def _part_menu(self, pos):
         from PySide6.QtWidgets import QMenu
         item = self.part_list.itemAt(pos)
         v = self.assembly_view
         m = QMenu(self)
         can_hide = hasattr(v, "hide_part")
+        rows = self._selected_rows()
+        if item is not None and self.part_list.row(item) not in rows:
+            rows = [self.part_list.row(item)]
+        if len(rows) > 1:                                 # 여럿 골랐을 때: 한꺼번에
+            n = len(rows)
+            m.addAction(f"선택한 {n}개 제외 (전체 계산·철판 배치에서 뺌)", lambda: self.set_excluded_many(rows, True))
+            m.addAction(f"선택한 {n}개 다시 포함", lambda: self.set_excluded_many(rows, False))
+            if can_hide:
+                m.addAction(f"선택한 {n}개 숨기기", lambda: [v.hide_part(r) for r in rows])
+            m.addSeparator()
         if item is not None:
             idx = self.part_list.row(item)
+            if idx in self.excluded:
+                m.addAction("다시 포함 (전체 계산·철판 배치)", lambda: self.set_excluded(idx, False))
+            else:
+                m.addAction("제외 (전체 계산·철판 배치에서 뺌)", lambda: self.set_excluded(idx, True))
+            m.addAction("이 부품 전개 (고르기)", lambda: self.select_part(idx))
+            m.addSeparator()
             if can_hide:
                 if idx in v.hidden:
                     m.addAction("보이기", lambda: v.show_part(idx))
@@ -1882,10 +1975,6 @@ class MainWindow(QMainWindow):
                 m.addAction("이것만 보기", lambda: v.isolate(idx))
                 m.addSeparator()
             m.addAction("이 부품만 STEP 으로 저장…", lambda: self.export_part_step(idx))
-            if idx in self.excluded:
-                m.addAction("다시 포함 (전체 계산·철판 배치)", lambda: self.set_excluded(idx, False))
-            else:
-                m.addAction("제외 (전체 계산·철판 배치에서 뺌)", lambda: self.set_excluded(idx, True))
         m.addSeparator()
         ah = m.addAction("볼트·너트·와셔 자동 제외")
         ah.setCheckable(True)

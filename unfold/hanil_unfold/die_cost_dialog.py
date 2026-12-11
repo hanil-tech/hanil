@@ -17,14 +17,7 @@ from . import costing as cs
 from . import quote as qt_
 
 
-def part_item(result, name, density):
-    from . import metrics as mt
-    from .bom import BomItem
-    m = mt.compute(result, density)
-    w, h = result.size
-    return BomItem(no=1, name=name or "부품", indices=[0], kind="판금", thickness=result.thickness,
-                   flat_w=w, flat_h=h, blank_area=m.blank_area, weight=m.weight_kg,
-                   bends=len(result.bends), result=result, category="자작 부품(판금)", procure="자작")
+from .autocost import part_item  # noqa: E402  (견적 · 금형비 · 원가 판정이 같은 BomItem 을 씀)
 
 
 class DieCostDialog(QDialog):

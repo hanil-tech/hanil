@@ -603,7 +603,56 @@ def snap_points(result):
     return np.array(pts, float) if pts else np.zeros((0, 2))
 
 
-def dim_text(p1, p2):
+def _seg_dist(q, a, b):
+    ax, ay = a
+    bx, by = b
+    dx, dy = bx - ax, by - ay
+    L2 = dx * dx + dy * dy
+    t = 0.0 if L2 < 1e-12 else max(0.0, min(1.0, ((q[0] - ax) * dx + (q[1] - ay) * dy) / L2))
+    return math.hypot(q[0] - (ax + t * dx), q[1] - (ay + t * dy))
+
+
+def pick_entity(result, q, tol):
+    """전개도 점 q (mm) 에서 tol (mm) 안에 있는 선·호·원을 골라 바로 치수로 — (점1, 점2, 글) 또는 None.
+
+    선 → 그 선 길이, 원 (구멍) → 지름 Ø, 호 → 반지름 R 과 호 길이, 곡선 (여러 점 선) → 곡선 길이.
+    한 번 누르면 바로 치수가 찍혀, 두 점을 고르지 않아도 된다."""
+    best, bd = None, tol
+    for e in result.entities:
+        if isinstance(e, Line):
+            d = _seg_dist(q, e.p1, e.p2)
+            if d < bd:
+                best, bd = (tuple(e.p1), tuple(e.p2), ""), d
+        elif isinstance(e, Polyline):
+            pts = e.points
+            if len(pts) < 2:
+                continue
+            d = min(_seg_dist(q, pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+            if d < bd:
+                L = sum(math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+                best, bd = (tuple(pts[0]), tuple(pts[-1]), f"곡선 길이 {L:.2f}"), d
+        elif isinstance(e, Arc):
+            cx, cy = e.center
+            r = e.radius
+            dr = abs(math.hypot(q[0] - cx, q[1] - cy) - r)
+            if dr >= bd:
+                continue
+            if e.full:
+                best, bd = ((cx - r, cy), (cx + r, cy), f"Ø{2 * r:.2f}"), dr
+            else:
+                ang = math.degrees(math.atan2(q[1] - cy, q[0] - cx))
+                sweep = (e.end_deg - e.start_deg) % 360 or 360
+                if (ang - e.start_deg) % 360 > sweep:
+                    continue
+                a0, a1 = math.radians(e.start_deg), math.radians(e.end_deg)
+                best, bd = ((cx + r * math.cos(a0), cy + r * math.sin(a0)), (cx + r * math.cos(a1), cy + r * math.sin(a1)),
+                            f"R{r:.2f} 호 {math.radians(sweep) * r:.2f}"), dr
+    return best
+
+
+def dim_text(p1, p2, label=""):
+    if label:
+        return label
     dx, dy = abs(p2[0] - p1[0]), abs(p2[1] - p1[1])
     L = math.hypot(dx, dy)
     if dx < 1e-6 or dy < 1e-6:
@@ -617,7 +666,9 @@ def paint_user_dims(p: QPainter, dims, tf: FlatTransform, theme: Theme, preview=
     base_col = color or QColor(255, 120, 200)
     items = list(dims) + ([preview] if preview else [])
     fm = p.fontMetrics()
-    for k, (a, b) in enumerate(items):
+    for k, d in enumerate(items):
+        a, b = d[0], d[1]
+        label = d[2] if len(d) > 2 else ""
         A, B = tf.pt(a), tf.pt(b)
         is_prev = preview is not None and k == len(items) - 1
         col = QColor(255, 220, 60) if k == hot else base_col
@@ -626,7 +677,7 @@ def paint_user_dims(p: QPainter, dims, tf: FlatTransform, theme: Theme, preview=
         _arrow_line(p, A, B, 7 * line_width)          # 선 + 양 끝 화살표
         for c in (A, B):
             p.drawEllipse(c, 2.5, 2.5)
-        txt = dim_text(a, b) + ("   [Delete 지우기]" if k == hot else "")
+        txt = dim_text(a, b, label) + ("   [Delete 지우기]" if k == hot else "")
         m = QPointF((A.x() + B.x()) / 2, (A.y() + B.y()) / 2)
         w, h = fm.horizontalAdvance(txt) + 8, fm.height() + 2
         box = QRectF(m.x() - w / 2, m.y() - h - 4, w, h)
