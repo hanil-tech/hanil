@@ -7,7 +7,6 @@ sys.path.insert(0, os.path.dirname(__file__))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import models  # noqa: E402
-from test_bom import FakeClient  # noqa: E402
 
 from hanil_unfold import bendcalc as bc  # noqa: E402
 from hanil_unfold import loader  # noqa: E402
@@ -70,19 +69,6 @@ def test_strip_follows_rules(channel):
     assert sorted(pierced) == list(range(len(plan.holes)))      # 모든 구멍을 한 번씩
 
 
-def test_ai_review_uses_draft_and_pdf(channel, tmp_path):
-    rt = pp.route(channel, bc.BendSettings(), 300_000)
-    answer = {"die_type": "순차 금형", "die_reason": "R1", "steps": [{"op": "피어싱", "detail": "H1", "reason": "R2"}],
-              "drawing_notes": ["위치도 0.1"], "warnings": []}
-    fc = FakeClient(answer)
-    pdf = tmp_path / "d.pdf"
-    pdf.write_bytes(b"%PDF-1.4 test")
-    out = pp.ai_review(rt, str(pdf), 300_000, client=fc)
-    assert out == answer and rt.ai == answer
-    content = fc.kw["messages"][0]["content"]
-    assert content[0]["type"] == "document"
-    assert "캠 피어싱" in content[-1]["text"] and "R4" in content[-1]["text"]
-    assert fc.kw["output_config"]["format"]["schema"] == pp.AI_SCHEMA
 
 
 def test_route_page_in_pdf(channel, tmp_path):

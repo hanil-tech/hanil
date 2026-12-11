@@ -693,7 +693,7 @@ SolidCraft 의 reference tests 처럼, 손으로 계산한 정답 (해석식) �
 | 파일 | 열기 · **부품 한 번에 분석** · **전체 분석** · 여러 파일 한꺼번에 · ZIP 만들기 | Ctrl+O · Ctrl+Shift+P · Ctrl+Shift+A |
 | 전개 | DXF 저장 · 보고서 PDF · 보고서 엑셀 · **성형 해석** · 조립도 PDF · [DXF 에 절곡 글씨 넣기] | Ctrl+S · Ctrl+M |
 | 네스팅 | 철판 배치 | Ctrl+N |
-| BOM | BOM · AI BOM | Ctrl+B |
+| BOM | BOM | Ctrl+B |
 | 금형 | 성형 해석 · 금형 검토 · 금형 공정 (자동 공정 설계·공정도) · **금형비 계산** | Ctrl+M · Ctrl+K · Ctrl+J · Ctrl+Shift+K |
 | 견적 | **아이템 대장** · 전체 분석 · 견적 · **생산 견적** · **원가계산서** · 금형비 계산 · 견적·금형 기록 | Ctrl+I · Ctrl+E · Ctrl+Shift+K |
 | 품질 | 성형 해석 · **품질 문서** (공정 흐름도 · PFMEA · 관리계획서) | Ctrl+M |
@@ -1067,23 +1067,6 @@ DXF 를 화면에 놓고 위에서 본다고 할 때
 [판금 BOM 의 블랭크 크기 (SolidWorks 포럼)](https://forum.solidworks.com/thread/100589),
 [SAP PP BOM (Guru99, 한국어)](https://www.guru99.com/ko/bill-material-bom-sap-pp.html)
 
-## AI BOM (도면 PDF + 3D)
-
-툴바 **[AI BOM]**: 2D 조립 도면 PDF(부품표·표제란)를 고르면, 도면과 3D 부품 목록을 **Claude (claude-opus-5-5)** 에
-보내 도면의 품번·도번·부품명·재질·규격·수량을 읽고 3D 부품과 짝지어 BOM 엑셀을 만듭니다.
-
-- **도면 PDF 가 없어도 됩니다**: 비워 두면 3D 부품 목록과 부품마다의 3D 그림을 보내, AI 가 모양·크기·두께를 보고
-  부품명(브래킷·보강판·부싱·너트…)·구분(제작품/구매품/표준품)·규격(예: `PL t3.2 × 834 × 222`)·재질을 추정합니다
-  (모두 추정이므로 신뢰도 칸 확인). [부품 그림도 보내기] 를 끄면 숫자만 보냅니다 (요금이 조금 적음).
-- 시트: **AI BOM** (도면 값 + 3D 두께·전개 크기·무게·그림, 도면 수량 ≠ 3D 수량이면 빨간 칸, 짝지은 신뢰도·근거),
-  **3D 에만 있음** (도면에 없는 3D 부품), **도면 정보** (표제란과 AI 참고)
-- 필요한 것: 인터넷 연결(api.anthropic.com)과 **Anthropic API 키** (https://console.anthropic.com 에서 발급).
-  창에 넣고 [이 PC 에 키 저장] 을 켜면 다음부터 자동으로 들어갑니다 (윈도우 사용자 설정에 저장).
-  환경 변수 `ANTHROPIC_API_KEY` 가 있으면 그것을 씁니다.
-- 요금은 API 사용량대로 나갑니다 (도면 몇 쪽 + 부품 수십 개면 한 번에 대략 수백 원 안팎).
-- AI 가 읽은 값이므로 도면과 한 번 맞춰 보세요 (못 읽은 것은 빈 칸, 지어내지 않도록 지시).
-- 명령줄: `HanilUnfold.exe ai-bom 조립품.stp [도면.pdf] -o AI_BOM.xlsx` (도면 없이도)
-
 ## 견적 (생산 견적서 · 금형 견적서 초안)
 
 툴바 **[견적]** (Ctrl+E). [전체 계산] 과 BOM 묶음을 써서 세트(완제품) 1 대 기준으로 계산합니다.
@@ -1222,9 +1205,6 @@ DXF 를 화면에 놓고 위에서 본다고 할 때
 | 자유곡면 성형품, 성형 한계·주름 | DR → TR/PI → FL → RST → CAM PI, 한계 넘으면 예비 성형 (R9~R11) |
 | 크기·성형·**연간 생산량** | 순차 / 트랜스퍼 / 탠덤 / 복합 / 금형 없이 레이저 + 절곡기 (T1~T3, 어림 기준) |
 
-**AI 도면 검토** (선택): 도면 PDF 를 주면 Claude 가 공차(위치도·동축도), 버링·탭·엠보·헤밍 표시, 버 방향,
-재질·표면처리 주기를 읽고 규칙 초안을 바로잡습니다 (근거는 규칙 번호 또는 "도면:"). PDF 없이 특징만으로도 됩니다.
-PDF 저장 시 2 쪽에 자동 공정 설계·AI 검토·규칙 목록이 들어갑니다.
 
 규칙 출처: Naranje & Kumar 2013 (순차 금형 스트립 설계 KBS), Vosniakos 외 2005 (U 형 부품 순차 금형 공정 계획),
 Qattawi 외 2014 (판금 프레스 지식 기반 시스템 조사), 절곡 근처 구멍 실무 지침 (MetalForming, eng-tips),
@@ -1367,6 +1347,7 @@ Windows [앱 및 기능]·DXF 의 NOTE 글씨·PDF/엑셀 보고서·전개 기�
 
 | 버전 | 바뀐 것 |
 |---|---|
+| 1.61.0 | AI 기능 (AI BOM · AI 도면 검토, API 키) 모두 뺌 — 배포본에 넣지 않음; BOM 에 각파이프 · 강관 인식 |
 | 1.60.0 | [레이저 원가 계산] 단추 — 전개한 부품의 레이저 · 절곡 · 재료 원가를 재질별 표로 바로 |
 | 1.59.0 | 용접 견적 (조립품의 맞닿은 선 자동 찾기 → 아크 시간 × 임률), 세트 견적 = 부품 + 용접 |
 | 1.58.0 | [레이저·절곡 단가] 메뉴 — 부품마다 레이저 절단 · 절곡 · 재료 개당 단가 (시간 × 임률 / 회당 단가표), 엑셀 |
@@ -1483,7 +1464,7 @@ HanilUnfold.exe convert 부품.step --method din -o 결과폴더
 | `hanil_unfold/package.py` | 전체 분석 (BOM·자재비·공정도·견적서 한 폴더) |
 | `hanil_unfold/doc_history_dialog.py` | 견적·금형 기록 창 |
 | `hanil_unfold/quote.py` · `quote_dialog.py` · `costing.py` | 견적 계산 (톤수·기계·임률·금형비), 생산·금형 견적서 엑셀·PDF |
-| `hanil_unfold/procplan.py` | 자동 공정 설계 (특징 읽기, 규칙 R1~R11·T1~T3, AI 도면 검토) |
+| `hanil_unfold/procplan.py` | 자동 공정 설계 (특징 읽기, 규칙 R1~R11·T1~T3) |
 | `hanil_unfold/process.py` | 금형 공정도 (순차 금형 스트립·드로잉 공정, PDF·DXF) |
 | `hanil_unfold/diecalc.py` · `die_dialog.py` | 금형 검토 (하중·클리어런스·스프링백·설계 규칙·스트립·드로잉) |
 | `hanil_unfold/forming.py` | 성형품 근사 전개 (메시, LSCM, ARAP, 원스텝 역해석, 두께 변화, 성형 한계 FLC) |
@@ -1502,7 +1483,7 @@ HanilUnfold.exe convert 부품.step --method din -o 결과폴더
 | `hanil_unfold/nesting.py` · `nest_dialog.py` | 철판 배치 (격자·FFT 바닥-왼쪽 채우기), 배치 창 |
 | `hanil_unfold/gl_view.py` | 그래픽 카드 3D 화면 (SolidCraft 방식 조명·단면·카메라) |
 | `hanil_unfold/company.py` | 제작사 이름·로고 |
-| `hanil_unfold/bom.py` · `ai_bom.py` · `ai_bom_dialog.py` | BOM (같은 부품 묶기), AI BOM (도면 PDF + 3D, Claude) |
+| `hanil_unfold/bom.py` | BOM (같은 부품 묶기, 계층 BOM, 각파이프 · 파이프 · 환봉 분류) |
 | `hanil_unfold/app.py` | 화면 |
 | `samples/` | 시험용 STEP (브래킷, 트레이, 파이프, 깔때기, 사선 브래킷, 120° 절곡, 구면 접시, 자유곡면 패널) |
 | `tests/` | 손 계산 값과 비교하는 시험 |

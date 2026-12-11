@@ -9,8 +9,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from models import profile_part, rotated, tray  # noqa: E402
 
-from hanil_unfold import ai_bom, assembly_calc, bom, loader  # noqa: E402
+from hanil_unfold import assembly_calc, bom, loader  # noqa: E402
 from hanil_unfold import bendcalc as bc  # noqa: E402
+
+
 
 
 class FakeModel:
@@ -52,121 +54,16 @@ def test_bom_excel_and_pdf(assy, tmp_path):
     assert (tmp_path / "b.pdf").stat().st_size > 2000
 
 
-class _Block:
-    def __init__(self, text):
-        self.type, self.text = "text", text
 
 
-class _Msg:
-    def __init__(self, text, stop="end_turn"):
-        self.content, self.stop_reason = [_Block(text)], stop
 
 
-class FakeClient:
-    """client.beta.messages.stream(...) 만 흉내 낸다 (네트워크 없이)."""
-
-    def __init__(self, answer):
-        self.answer, self.kw = answer, None
-        outer = self
-
-        class _Stream:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *a):
-                return False
-
-            def get_final_message(self):
-                return _Msg(json.dumps(outer.answer, ensure_ascii=False))
-
-        class _Messages:
-            def stream(self, **kw):
-                outer.kw = kw
-                return _Stream()
-
-        class _Beta:
-            messages = _Messages()
-
-        self.beta = _Beta()
 
 
-def test_ai_bom_request_and_merge(assy, tmp_path):
-    import openpyxl
-    m, parts = assy
-    items = bom.build(m, parts, 7.85)
-    pdf = tmp_path / "d.pdf"
-    pdf.write_bytes(b"%PDF-1.4\n%fake\n")
-    answer = {"drawing": {"drawing_no": "A-100", "title": "BRACKET ASSY", "revision": "B", "company": "",
-                          "date": "", "scale": "1:5"},
-              "items": [{"item_no": "1", "part_no": "A-101", "name": "TRAY", "material": "SPCC", "spec": "t1.6",
-                         "qty": 2, "kind": "제작품", "matched_3d": [1], "confidence": "높음", "remark": ""},
-                        {"item_no": "2", "part_no": "A-102", "name": "BRACKET", "material": "SPCC",
-                         "spec": "t2.0", "qty": 3, "kind": "제작품", "matched_3d": [2], "confidence": "보통",
-                         "remark": "수량 다름"},
-                        {"item_no": "3", "part_no": "", "name": "BOLT M8", "material": "", "spec": "M8x20",
-                         "qty": 4, "kind": "표준품", "matched_3d": [], "confidence": "낮음", "remark": ""}],
-              "notes": ["시험"]}
-    fc = FakeClient(answer)
-    ai = ai_bom.analyze(str(pdf), items, client=fc)
-    kw = fc.kw
-    assert kw["model"] == "claude-opus-5-5"
-    assert kw["output_config"]["format"]["type"] == "json_schema"
-    doc = kw["messages"][0]["content"][0]
-    assert doc["type"] == "document" and doc["source"]["media_type"] == "application/pdf"
-    summary = kw["messages"][0]["content"][1]["text"]
-    assert '"no": 1' in summary and '"qty": 2' in summary
-    rows, unmatched = ai_bom.merge(ai, items)
-    assert [r["qty_ok"] for r in rows] == [True, False, False]
-    assert unmatched == []
-    out = tmp_path / "ai.xlsx"
-    ai_bom.save_xlsx(ai, items, str(out), "t.stp", "d.pdf", "SPCC")
-    wb = openpyxl.load_workbook(out)
-    assert wb.sheetnames == ["AI BOM", "3D 에만 있음", "도면 정보"]
-    ws = wb["AI BOM"]
-    names = [ws.cell(r, 3).value for r in range(1, ws.max_row + 1)]
-    assert "TRAY" in names and "BOLT M8" in names
-    assert wb["도면 정보"].cell(1, 2).value == "A-100"
 
 
-def test_ai_bom_refusal_is_reported(assy, tmp_path):
-    m, parts = assy
-    items = bom.build(m, parts, 7.85)
-    pdf = tmp_path / "d.pdf"
-    pdf.write_bytes(b"%PDF-1.4\n")
-    fc = FakeClient({})
-    fc.beta.messages.stream = lambda **kw: type("S", (), {
-        "__enter__": lambda s: s, "__exit__": lambda s, *a: False,
-        "get_final_message": lambda s: _Msg("", "refusal")})()
-    with pytest.raises(RuntimeError):
-        ai_bom.analyze(str(pdf), items, client=fc)
 
 
-def test_ai_bom_without_pdf_sends_part_images(assy, tmp_path):
-    import openpyxl
-    m, parts = assy
-    items = bom.build(m, parts, 7.85)
-    answer = {"drawing": {"drawing_no": "", "title": "t", "revision": "", "company": "", "date": "", "scale": ""},
-              "items": [{"item_no": str(i), "part_no": "", "name": n, "material": "SPCC", "spec": "PL t2",
-                         "qty": q, "kind": "제작품", "matched_3d": [i], "confidence": "보통", "remark": ""}
-                        for i, n, q in ((1, "트레이", 2), (2, "브래킷", 2))],
-              "notes": []}
-    fc = FakeClient(answer)
-    ai = ai_bom.analyze(None, items, client=fc, source_name="t.stp", material="SPCC")
-    content = fc.kw["messages"][0]["content"]
-    assert not any(c["type"] == "document" for c in content)
-    imgs = [c for c in content if c["type"] == "image"]
-    assert len(imgs) == 2 and imgs[0]["source"]["media_type"] == "image/png"
-    assert "도면은 없습니다" in content[-1]["text"]
-    assert fc.kw["system"] == ai_bom.SYSTEM_3D
-    rows, unmatched = ai_bom.merge(ai, items)
-    assert all(r["qty_ok"] for r in rows) and not unmatched
-    out = tmp_path / "ai3d.xlsx"
-    ai_bom.save_xlsx(ai, items, str(out), "t.stp", "", "SPCC")
-    ws = openpyxl.load_workbook(out)["AI BOM"]
-    assert ws.cell(1, 1).value == "BOM (3D, AI 분석)"
-    fc2 = FakeClient(answer)
-    ai_bom.analyze(None, items, client=fc2, images=False)
-    assert not any(c["type"] == "image" for c in fc2.kw["messages"][0]["content"])
 
 
 def test_multilevel_bom_from_step_assembly(tmp_path):
@@ -221,3 +118,28 @@ def test_flat_file_bom_tree_has_root_and_parts(assy):
     assert rows[0].name == "flat" and rows[0].level == 0
     assert [r.level for r in rows if r.kind == "part"] == [1, 1]
     assert all(r.level == 2 for r in rows if r.kind == "rm")
+
+
+def test_tube_classification():
+    """사각 파이프 (□50×30×t2.3 L1000) 와 강관 (Ø48.6×t3.2 L800) 은 구매 자재 (각파이프 · 파이프) 로 — 환봉 · 가공품이 아님."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+    sq = BRepAlgoAPI_Cut(BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), 1000.0, 50.0, 30.0).Shape(),
+                         BRepPrimAPI_MakeBox(gp_Pnt(-1, 2.3, 2.3), 1002.0, 45.4, 25.4).Shape()).Shape()
+    info = bom.tube_section(sq)
+    assert info == {"kind": "각관", "w": 30.0, "h": 50.0, "t": 2.3, "L": 1000.0}          # 단면 치수는 작은 것부터
+    pipe = BRepAlgoAPI_Cut(BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 1, 0)), 24.3, 800.0).Shape(),
+                           BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, -1, 0), gp_Dir(0, 1, 0)), 21.1, 802.0).Shape()).Shape()
+    info2 = bom.tube_section(pipe)
+    assert info2["kind"] == "원형관" and info2["w"] == pytest.approx(48.6, abs=0.1) and info2["t"] == pytest.approx(3.2, abs=0.05)
+    assert bom.tube_section(BRepPrimAPI_MakeBox(100.0, 50.0, 3.0).Shape()) is None                 # 평판
+    assert bom.tube_section(BRepAlgoAPI_Cut(BRepPrimAPI_MakeCylinder(10.0, 6.0).Shape(),
+                                            BRepPrimAPI_MakeCylinder(4.0, 6.0).Shape()).Shape()) is None   # 너트 (짧음)
+    it = bom.BomItem(no=1, name="SQ PIPE", indices=[0], kind="기타", solid=sq, weight=5.0)
+    bom.classify(it, "SS275")
+    assert it.category == "구매 자재 (각파이프)" and it.procure == "구매" and it.size_text.startswith("□30 × 50 × t2.3")
+    assert it.rm["spec"] == "각파이프 □30 × 50 × t2.3" and "L1000" in it.process
+    it2 = bom.BomItem(no=2, name="PIPE", indices=[1], kind="기타", solid=pipe, weight=3.0)
+    bom.classify(it2, "SS275")
+    assert it2.category == "구매 자재 (파이프)" and it2.rm["code"].startswith("RM-SS275-P48.6")

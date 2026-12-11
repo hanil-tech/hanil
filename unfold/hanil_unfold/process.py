@@ -816,14 +816,6 @@ def _route_page(p, R, k, W, H, m, rt, name):
 
     for n in rt.notes:
         para("⚠ " + n, QColor(200, 100, 0))
-    if rt.ai:
-        a = rt.ai
-        para(f"AI 도면 검토: {a['die_type']}", QColor(31, 78, 140), 11, True)
-        para(a["die_reason"])
-        for i, s_ in enumerate(a["steps"], 1):
-            para(f"{i}. {s_['op']} — {s_['detail']}  ({s_['reason']})", size=8)
-        for n in a["drawing_notes"]:
-            para("· 도면: " + n, size=8)
         for n in a["warnings"]:
             para("⚠ " + n, QColor(200, 100, 0), 8)
         yy += 2

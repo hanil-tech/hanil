@@ -858,15 +858,13 @@ class MainWindow(QMainWindow):
         self.act_sim.setToolTip("제품 3D 위에 성형성 존(파단·위험·얇아짐·주름)·두께·변형률, 성형 한계도, "
                                 "절곡 균열·스프링백, 프레스 하중 — 엑셀·PDF")
         self.act_process = QAction("금형 공정", self, shortcut="Ctrl+J", triggered=lambda: self.show_die(4))
-        self.act_process.setToolTip("3D 를 보고 문헌 규칙으로 금형 형식·공정 순서를 자동으로 (AI 도면 검토 선택), "
+        self.act_process.setToolTip("3D 를 보고 문헌 규칙으로 금형 형식·공정 순서를 자동으로 "
                                     "순차 금형 스트립 공정도 — PDF·DXF")
         self.act_die.setToolTip("지금 부품의 전단·굽힘 하중, 클리어런스, 스프링백, 설계 규칙, "
                                 "스트립 배치, 원통 드로잉 공정 (프레스 금형 교재 계산)")
         self.act_bom.setToolTip("부품표: 같은 부품끼리 묶어 품번·수량·재질·두께·전개 크기·무게 (엑셀·PDF)")
         self.act_zip = QAction("ZIP 만들기", self, triggered=self.make_zip)
         self.act_zip.setToolTip("지금 연 3D 파일을 압축(.zip) 해서 보내기 쉽게 만듭니다")
-        self.act_ai_bom = QAction("AI BOM", self, triggered=self.show_ai_bom)
-        self.act_ai_bom.setToolTip("2D 도면 PDF 와 3D 를 AI(Claude)로 맞춰 보고 BOM 엑셀을 만듭니다")
         self.act_nest.setToolTip("전개한 부품을 1219 × 2438 같은 철판 위에 늘어놓아 필요한 장 수를 셉니다")
         self.act_part_pkg = QAction("부품 한 번에 분석", self, shortcut="Ctrl+Shift+P", triggered=self.show_part_package)
         self.act_part_pkg.setToolTip("도면에서 부품 하나를 골라 전개 · 성형 해석 · 금형 검토·공정 설계·공정도 · 금형 견적 · "
@@ -974,7 +972,7 @@ class MainWindow(QMainWindow):
             "파일": [self.act_open, self.act_part_pkg, self.act_package, self.act_batch, self.act_zip],
             "전개": [self.act_save, self.act_pdf, self.act_xlsx, self.act_laser, self.act_sim, self.act_assy],
             "네스팅": [self.act_nest],
-            "BOM": [self.act_bom, self.act_ai_bom],
+            "BOM": [self.act_bom],
             "금형": [self.act_part_pkg, self.act_sim, self.act_die, self.act_process, self.act_die_cost],
             "견적": [self.act_laser, self.act_items, self.act_part_pkg, self.act_package, self.act_quote, self.act_prod, self.act_costsheet,
                    self.act_die_cost, self.act_doc_log],
@@ -1102,7 +1100,6 @@ class MainWindow(QMainWindow):
         for a in (self.act_prod, self.act_costsheet, self.act_quality, self.act_part_pkg):
             a.setEnabled(self.model is not None)
         self.act_process.setEnabled(self.result is not None)
-        self.act_ai_bom.setEnabled(self.model is not None)
         self.act_zip.setEnabled(self.model is not None)
         self.solid_box.setEnabled(self.model is not None and len(self.model.solids) > 1)
 
@@ -1753,19 +1750,6 @@ class MainWindow(QMainWindow):
             QApplication.restoreOverrideCursor()
         self.statusBar().showMessage(f"BOM {len(items)} 품목을 저장했습니다: {path}", 8000)
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))
-
-    def show_ai_bom(self):
-        from . import bom
-        from .ai_bom_dialog import AiBomDialog
-        if self.model is None:
-            return
-        if not self.assy_parts_result:
-            self.calc_all()
-            if not self.assy_parts_result:
-                return
-        st = self.bend_panel.settings()
-        items = bom.build(self.model, self.assy_parts_result, st.mat.density, self.excluded, st.mat.code)
-        AiBomDialog(items, self.model.path, st.mat.code, st.mat.density, self).exec()
 
     def save_assembly_xlsx(self):
         if not self.assy_parts_result:

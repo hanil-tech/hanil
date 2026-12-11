@@ -172,6 +172,83 @@ def _bbox_dims(solid):
     return sorted([mx.X() - mn.X(), mx.Y() - mn.Y(), mx.Z() - mn.Z()])
 
 
+def tube_section(solid, min_ratio=4.0):
+    """사각 · 원형 파이프 (각관 · 강관): 가장 긴 축 가운데를 수직으로 자른 단면이 바깥 고리 하나 + 속 구멍 하나이고
+    벽 두께가 고르면 {"kind": "각관" | "원형관", "w", "h", "t", "L"} (원형관은 w = h = 바깥 지름). 아니면 None.
+    길이가 단면의 min_ratio 배 (4) 는 돼야 파이프로 본다 (짧으면 링 · 부시 · 와셔 — 선반 가공 쪽)."""
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCP.BRepBndLib import BRepBndLib
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.BRepTools import BRepTools
+    from OCP.GeomAbs import GeomAbs_Circle
+    from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_WIRE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+    try:
+        box = Bnd_Box()
+        BRepBndLib.AddOptimal_s(solid, box, False, False)
+        if box.IsVoid():
+            return None
+        lo, hi = box.CornerMin(), box.CornerMax()
+        ext = [hi.X() - lo.X(), hi.Y() - lo.Y(), hi.Z() - lo.Z()]
+        ax = int(np.argmax(ext))
+        L = ext[ax]
+        others = [ext[i] for i in range(3) if i != ax]
+        if L < min_ratio * max(others) or max(others) < 5:
+            return None
+        c = [0.5 * (lo.X() + hi.X()), 0.5 * (lo.Y() + hi.Y()), 0.5 * (lo.Z() + hi.Z())]
+        n = [0.0, 0.0, 0.0]
+        n[ax] = 1.0
+        big = 2 * max(ext) + 10
+        pln = gp_Pln(gp_Pnt(*c), gp_Dir(*n))
+        face = BRepBuilderAPI_MakeFace(pln, -big, big, -big, big).Face()
+        com = BRepAlgoAPI_Common(solid, face).Shape()
+        faces = []
+        ex = TopExp_Explorer(com, TopAbs_FACE)
+        while ex.More():
+            faces.append(TopoDS.Face(ex.Current()))
+            ex.Next()
+        if len(faces) != 1:
+            return None
+        f = faces[0]
+        outer_w = BRepTools.OuterWire_s(f)
+        wires = []
+        we = TopExp_Explorer(f, TopAbs_WIRE)
+        while we.More():
+            wires.append(TopoDS.Wire(we.Current()))
+            we.Next()
+        holes = [w for w in wires if not w.IsSame(outer_w)]
+        if len(holes) != 1:
+            return None
+
+        def dims2(w):
+            b = Bnd_Box()
+            BRepBndLib.AddOptimal_s(w, b, False, False)
+            lo_, hi_ = b.CornerMin(), b.CornerMax()
+            e = [hi_.X() - lo_.X(), hi_.Y() - lo_.Y(), hi_.Z() - lo_.Z()]
+            return sorted(e[i] for i in range(3) if i != ax)
+        (wi, hi_), (wo, ho) = dims2(holes[0]), dims2(outer_w)
+        t1, t2 = (wo - wi) / 2, (ho - hi_) / 2
+        if min(t1, t2) <= 0.2 or abs(t1 - t2) > 0.35 * max(t1, t2) + 0.2:
+            return None
+        t = 0.5 * (t1 + t2)
+        circles = 0
+        n_edges = 0
+        ee = TopExp_Explorer(outer_w, TopAbs_EDGE)
+        while ee.More():
+            n_edges += 1
+            if BRepAdaptor_Curve(TopoDS.Edge(ee.Current())).GetType() == GeomAbs_Circle:
+                circles += 1
+            ee.Next()
+        kind = "원형관" if circles and circles == n_edges and abs(wo - ho) < 0.05 * wo else "각관"
+        return {"kind": kind, "w": round(wo, 1), "h": round(ho, 1), "t": round(t, 2), "L": round(L, 1)}
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def classify(it, material="", density=7.85):
     """품목 유형·조달·공정·원자재를 정한다 (BOM 분류 규칙, 위 머리말 참고)."""
     name = it.name or ""
@@ -186,6 +263,21 @@ def classify(it, material="", density=7.85):
         it.size_text = f"Ø{d:.1f} × {L:.1f}"
     else:
         it.size_text = f"{c:.1f} × {b:.1f} × {a:.1f}"
+    tube = tube_section(it.solid) if it.kind != "성형품" else None
+    if tube and not (it.kind == "판금" and it.bends):
+        w, h, t, L = tube["w"], tube["h"], tube["t"], tube["L"]
+        it.procure = "구매"
+        if tube["kind"] == "원형관":
+            it.category = "구매 자재 (파이프)"
+            it.size_text = f"Ø{w:g} × t{t:g} × L{L:.0f}"
+            spec, code = f"강관 Ø{w:g} × t{t:g}", f"RM-{material or '관'}-P{w:g}x{t:g}"
+        else:
+            it.category = "구매 자재 (각파이프)"
+            it.size_text = f"□{w:g} × {h:g} × t{t:g} × L{L:.0f}"
+            spec, code = f"각파이프 □{w:g} × {h:g} × t{t:g}", f"RM-{material or '관'}-SQ{w:g}x{h:g}x{t:g}"
+        it.process = f"파이프 절단 L{L:.0f}"
+        it.rm = {"code": code, "spec": spec, "size": f"L {L:.0f}", "kg": it.weight, "net_kg": it.weight, "unit": "kg"}
+        return it
     if (it.kind == "판금" and not it.bends and round_ and c <= SMALL_STD_MM
             and not BUY_WORDS.search(name)):
         it.category, it.procure, it.process = "표준품 (추정: 와셔)", "구매", "구매 (규격품)"
@@ -440,6 +532,7 @@ CLASS_RULES = [
     ("자작 부품 (판금)", "두께가 일정하고 정확 전개된 부품, 절곡 있음 → 레이저 절단 → 절곡"),
     ("자작 부품 (판재)", "절곡 없는 평판 → 레이저 절단"),
     ("자작 부품 (프레스 성형)", "곡면이 있어 근사 전개한 부품 → 블랭킹 → 프레스 성형"),
+    ("구매 자재 (각파이프 · 파이프)", "긴 축 가운데 단면이 바깥 고리 + 속 구멍 하나 (벽 두께 고름) → 각관 □w×h×t · 강관 Øw×t, 길이만큼 절단"),
     ("자작 부품 (선반 가공)", "판금이 아니고 축대칭(원통 면이 대부분)이며 50 mm 보다 큼 → 환봉 → 선반"),
     ("자작 부품 (가공)", "판금도 축대칭도 아닌 덩어리 → 강판·각재 → 기계 가공"),
     ("표준품", "이름에 볼트·너트·와셔·나사·핀·리벳·M8 등, 또는 축대칭이고 50 mm 이하 (추정). "

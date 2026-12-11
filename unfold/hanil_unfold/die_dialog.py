@@ -171,7 +171,7 @@ class DieDialog(QDialog):
         # 4) 드로잉
         tabs.addTab(self._draw_tab(), "원통 드로잉 계산")
 
-        # 5) 자동 공정 설계 (문헌 규칙 + AI 도면 검토)
+        # 5) 자동 공정 설계 (문헌 규칙)
         self.route = None
         tabs.addTab(self._route_tab(), "자동 공정 설계")
         # 6) 금형 공정도
@@ -427,12 +427,8 @@ class DieDialog(QDialog):
         row.addWidget(QLabel("연간 생산량"))
         row.addWidget(self.r_qty)
         row.addStretch(1)
-        ai = QPushButton("AI 도면 검토…")
-        ai.setToolTip("도면 PDF(있으면)의 공차·주기를 Claude 가 읽고 공정 초안을 바로잡습니다")
-        ai.clicked.connect(self._ai_review)
         go = QPushButton("공정도 보기 →")
         go.clicked.connect(lambda: self.tabs.setCurrentIndex(5))
-        row.addWidget(ai)
         row.addWidget(go)
         lay.addLayout(row)
         self.r_head = QLabel()
@@ -486,41 +482,6 @@ class DieDialog(QDialog):
             + "".join(f"<br>⚠ {n}" for n in rt.notes))
         self._fill(self.r_steps, pp.route_rows(rt))
         self._fill(self.r_holes, pp.hole_rows(rt))
-
-    def _ai_review(self):
-        from PySide6.QtCore import QSettings
-        from PySide6.QtWidgets import QInputDialog, QLineEdit
-
-        from . import procplan as pp
-        if self.route is None:
-            return
-        st = QSettings("Hanil", "SheetUnfold")
-        start = st.value("last_dir", "") or ""
-        pdf, _ = QFileDialog.getOpenFileName(self, "도면 PDF (없으면 취소 → 3D 특징만)", start, "PDF (*.pdf)")
-        key = st.value("anthropic_api_key", "") or os.environ.get("ANTHROPIC_API_KEY", "")
-        if not key:
-            key, ok = QInputDialog.getText(self, "AI 도면 검토", "Anthropic API 키", QLineEdit.Password)
-            if not ok or not key:
-                return
-        from PySide6.QtWidgets import QApplication
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            ai = pp.ai_review(self.route, pdf or None, self.r_qty.value(), api_key=key)
-        except Exception as e:
-            from .ai_bom_dialog import _explain
-            QMessageBox.warning(self, "AI 도면 검토", _explain(e))
-            return
-        finally:
-            QApplication.restoreOverrideCursor()
-        from html import escape
-        steps = "".join(f"<tr><td>{i}</td><td>{escape(s_['op'])}</td><td>{escape(s_['detail'])}</td>"
-                        f"<td>{escape(s_['reason'])}</td></tr>" for i, s_ in enumerate(ai["steps"], 1))
-        self.r_ai.setText(
-            f"<h3>AI 검토 ({'도면 ' + escape(os.path.basename(pdf)) if pdf else '도면 없음'}): "
-            f"{escape(ai['die_type'])}</h3>{escape(ai['die_reason'])}<br>"
-            f"<table border=1 cellspacing=0 cellpadding=3>{steps}</table>"
-            + "".join(f"<br>· 도면: {escape(n)}" for n in ai["drawing_notes"])
-            + "".join(f"<br>⚠ {escape(n)}" for n in ai["warnings"]))
 
     def _process_tab(self):
         from PySide6.QtWidgets import QCheckBox, QScrollArea
@@ -780,14 +741,6 @@ def save_xlsx(rep, path, name="", strip_img=None, plan=None, route=None, process
         for i, (k_, v) in enumerate(pp.RULES.items()):
             ws5.cell(nxt + i, 1, k_)
             ws5.cell(nxt + i, 2, v)
-        if route.ai:
-            r0 = nxt + len(pp.RULES) + 1
-            ws5.cell(r0, 1, f"AI 도면 검토: {route.ai['die_type']} — {route.ai['die_reason']}")
-            for i, st_ in enumerate(route.ai["steps"], 1):
-                ws5.cell(r0 + i, 1, i)
-                ws5.cell(r0 + i, 2, st_["op"])
-                ws5.cell(r0 + i, 3, st_["detail"])
-                ws5.cell(r0 + i, 4, st_["reason"])
     if process_plan is not None:
         from . import process as pr
         ws6 = wb.create_sheet("금형 공정도")
