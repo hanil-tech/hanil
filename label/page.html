@@ -103,6 +103,14 @@ body.pick #detail{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1f
 #prDlg .bt .ok{background:var(--acc);border-color:var(--acc);color:#fff}
 #pin{margin-left:4px;color:var(--acc)}
 #prRow select{font-size:17px}
+#fitBtn{background:none;border:1px dashed var(--line);border-radius:10px;padding:6px 12px;color:var(--muted);cursor:pointer;font-size:15px}
+#fitBtn small{color:var(--acc);font-weight:700}
+#fitRow{display:none;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:8px;padding:10px 12px;background:#f7f9fc;border:1px solid var(--line);border-radius:12px}
+#fitWrap.open #fitRow{display:flex}
+#fitRow label{display:flex;align-items:center;gap:6px;font-size:15px;color:var(--ink)}
+#fitRow input{width:84px;font-size:18px;font-weight:700;text-align:right;border:2px solid var(--line);border-radius:8px;padding:4px 8px}
+#fitRow button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;cursor:pointer}
+.fitTip{flex-basis:100%;font-size:13px;color:var(--muted)}
 #prRow .act label{color:var(--acc)}
 #prRow .act select{border-color:var(--acc);box-shadow:0 0 0 3px rgba(41,84,165,.12)}
 #kind button{flex:1;border:2px solid var(--line);background:#fff;color:var(--ink);border-radius:14px;padding:14px 10px;font-size:21px;font-weight:800;cursor:pointer}
@@ -237,6 +245,13 @@ body.lang #hero,body.lang #sbox,body.lang #tip,body.lang #msg,body.lang #results
         <div id="pbA4"><label>📄 <span data-t="prA4l"></span></label><select id="selA4"></select></div>
         <div id="pbLB"><label>🏷 <span data-t="prLBl"></span></label><select id="selLB"></select></div>
       </div>
+      <!-- 📐 인쇄 맞춤 — 프린터로 바로 보낼 때 크기·위치를 이 키오스크에서 맞춘다(A4 · 라벨 프린터 따로) -->
+      <div id="fitWrap" style="display:none"><button type="button" id="fitBtn" onclick="fitToggle()">📐 <span data-t="fit"></span> <small id="fitNow"></small></button>
+        <div id="fitRow"><label><span data-t="fitS"></span><input id="fitS" type="number" step="1" min="50" max="150"> %</label>
+          <label><span data-t="fitX"></span><input id="fitX" type="number" step="0.5" min="-30" max="30"> mm</label>
+          <label><span data-t="fitY"></span><input id="fitY" type="number" step="0.5" min="-30" max="30"> mm</label>
+          <button type="button" onclick="fitReset()" data-t="fitReset"></button>
+          <div class="fitTip" data-t="fitTip"></div></div></div>
       <button id="go" onclick="issue()">🏷 <span data-t="issue"></span></button>
       <button id="back" onclick="backToList()">← <span data-t="back"></span></button>
     </div>
@@ -275,7 +290,7 @@ var LANG_LIST=[['ko','🇰🇷','한국어'],['en','🇬🇧','English'],['vi','
   //    (필리핀은 영어, 키르기스·카자흐는 러시아어 — 포털 키오스크와 같은 규칙)
   ['uz','🇺🇿','O‘zbekcha'],['ne','🇳🇵','नेपाली'],['km','🇰🇭','ខ្មែរ'],['id','🇮🇩','Bahasa Indonesia'],['si','🇱🇰','සිංහල']];
 var L={
- ko:{brand:'한일 라벨',ssHint:'화면을 누르거나 라벨을 찍으세요',sub:'품번·품명을 찾거나, 옆에 둔 라벨을 리더기로 찍으세요',ph:'품번 · 품명 검색, 또는 라벨 QR 스캔',find:'찾기',
+ ko:{brand:'한일 라벨',fit:'인쇄 맞춤',fitS:'크기',fitX:'오른쪽으로',fitY:'아래로',fitReset:'처음대로',fitTip:'프린터로 바로 보낼 때만 씁니다(A4 · 라벨 프린터 따로 저장). 잘리면 크기를 줄이고, 치우치면 위치를 옮기세요. 포털 인쇄 그대로 쓰려면 프린터를 「인쇄 창에서 고르기」로 두세요.',ssHint:'화면을 누르거나 라벨을 찍으세요',sub:'품번·품명을 찾거나, 옆에 둔 라벨을 리더기로 찍으세요',ph:'품번 · 품명 검색, 또는 라벨 QR 스캔',find:'찾기',
   tip:'라벨 샘플을 찍으면 그 라벨이 바로 열립니다 — 수량만 넣고 발행하세요',ready:'준비됨',wait:'준비 중…',waitlong:'라벨 화면을 기다리는 중',
   detail:'상세 화면',logout:'로그아웃',home:'처음으로',lang:'언어',searching:'찾는 중…',found:'{n}개 찾았습니다',many:'200개까지 보여 줍니다 — 더 자세히 적어 주세요',
   none:'찾은 품목이 없습니다',more:'외 {n}개 더 — Enter 를 누르면 모두 봅니다',qty:'수량 (라벨 한 장에)',cnt:'장수',paper:'라벨지',form:'양식',printer:'프린터',kindA4:'A4 용지',kindLabel:'라벨 프린터',prA4l:'A4 프린터',prLBl:'라벨 프린터',prSet:'프린터 지정',prSetTip:'이 키오스크에서 A4 용지로 뽑을 때와 라벨 프린터로 뽑을 때 쓸 프린터를 정합니다. 정하면 인쇄 창 없이 그 프린터로 바로 나갑니다.',prSave:'저장',prCancel:'닫기',prNone:'이 PC 에서 프린터를 찾지 못했습니다',prSetDone:'프린터를 지정했습니다',shSaved:'이 양식은 이제 이 라벨지로 뽑습니다',shPin:'지정됨',prDialog:'인쇄 창에서 고르기',prDefault:'기본 프린터로 바로',prSaved:'이 양식은 이제 이 프린터로 나갑니다',prFallback:'정한 프린터로 못 보냈습니다 — 인쇄 창으로',tooMany:'장수 {n}장을 넣었는데 라벨이 {m}장 만들어집니다.\n\n그래도 인쇄할까요?',tooManyStop:'인쇄하지 않았습니다 — 수량·장수를 확인해 주세요',qtyOff:'수량 {q}개를 넣었는데 라벨에는 {m}개로 찍힙니다.\n\n그래도 인쇄할까요?',
@@ -283,7 +298,7 @@ var L={
   readqr:'라벨을 읽었습니다',needqty:'수량을 넣어 주세요',notready:'라벨 화면이 아직 준비되지 않았습니다 — 잠시 뒤 다시 눌러 주세요',
   qtyS:'수량',cntS:'장수',lotS:'로트',printed:'발행했습니다',bundle:'파레트 라벨입니다 — 여러 품번을 묶는 라벨은 「상세 화면」에서 뽑아 주세요',palItems:'품번 {n}개를 한 파레트로',palPart:'품번',palName:'품명',palNone:'이 파레트에 담긴 품번이 없습니다',palNoBundle:'라벨 화면에 파레트 묶기가 없습니다 — 「상세 화면」에서 뽑아 주세요',pv:'미리보기',pvWait:'미리보기 그리는 중…',pvQty:'수량을 모두 넣으면 미리보기가 나옵니다',pvNone:'미리보기는 포털 업데이트 뒤에 보입니다',pvFail:'미리보기를 못 그렸습니다',pvNote:'번호·로트는 발행할 때 매겨집니다',
   notlabel:'이 코드는 라벨 QR 이 아닙니다',nopart:'품목에 없는 품번입니다',pick:'언어를 고르세요',makefail:'라벨을 만들지 못했습니다'},
- en:{brand:'HANIL Label',ssHint:'Touch the screen or scan a label',sub:'Search a part no. or name, or scan a sample label',ph:'Part no. · name, or scan label QR',find:'Search',
+ en:{brand:'HANIL Label',fit:'Print fit',fitS:'Size',fitX:'Right',fitY:'Down',fitReset:'Reset',fitTip:'Used only when printing straight to a printer (A4 and label printer saved separately). If cut off, reduce the size; if shifted, move it.',ssHint:'Touch the screen or scan a label',sub:'Search a part no. or name, or scan a sample label',ph:'Part no. · name, or scan label QR',find:'Search',
   tip:'Scan a sample label to open it — just enter the quantity and print',ready:'Ready',wait:'Loading…',waitlong:'Waiting for the label screen',
   detail:'Advanced',logout:'Log out',home:'Home',lang:'Language',searching:'Searching…',found:'{n} found',many:'Showing the first 200 — type more to narrow',
   none:'No items found',more:'{n} more — press Enter to see all',qty:'Quantity (per label)',cnt:'Labels',paper:'Label paper',form:'Format',printer:'Printer',kindA4:'A4 paper',kindLabel:'Label printer',prA4l:'A4 printer',prLBl:'Label printer',prSet:'Set printers',prSetTip:'Choose which printer this kiosk uses for A4 paper and for the label printer. Labels then print straight to it.',prSave:'Save',prCancel:'Close',prNone:'No printers found on this PC',prSetDone:'Printers saved',shSaved:'This format now uses this label paper',shPin:'set',prDialog:'Choose in print dialog',prDefault:'Default printer',prSaved:'This format now prints to this printer',prFallback:'Could not send to the set printer — using the print dialog',tooMany:'You asked for {n} labels but {m} would be made.\n\nPrint anyway?',tooManyStop:'Not printed — please check quantity and labels',qtyOff:'You entered {q} but the label would show {m}.\n\nPrint anyway?',
@@ -291,7 +306,7 @@ var L={
   readqr:'Label scanned',needqty:'Enter the quantity',notready:'The label screen is not ready yet — try again in a moment',
   qtyS:'Qty',cntS:'Labels',lotS:'LOT',printed:'Printed',bundle:'This is a pallet label — print multi-part labels in "Advanced"',palItems:'{n} parts on one pallet',palPart:'Part',palName:'Name',palNone:'This pallet has no parts',palNoBundle:'Pallet bundling is not available — print it in "Advanced"',pv:'Preview',pvWait:'Drawing preview…',pvQty:'Enter every quantity to see the preview',pvNone:'Preview needs a portal update',pvFail:'Could not draw the preview',pvNote:'Numbers and LOT are assigned when printed',
   notlabel:'This is not a label QR code',nopart:'This part no. is not in the item list',pick:'Choose your language',makefail:'Could not make the label'},
- vi:{brand:'Nhãn HANIL',ssHint:'Chạm vào màn hình hoặc quét nhãn',sub:'Tìm mã hàng hoặc tên hàng, hoặc quét nhãn mẫu',ph:'Mã hàng · tên hàng, hoặc quét QR nhãn',find:'Tìm',
+ vi:{brand:'Nhãn HANIL',fit:'Căn chỉnh in',fitS:'Cỡ',fitX:'Sang phải',fitY:'Xuống',fitReset:'Mặc định',fitTip:'Chỉ dùng khi in thẳng ra máy in. Nếu bị cắt, giảm cỡ; nếu lệch, dịch vị trí.',ssHint:'Chạm vào màn hình hoặc quét nhãn',sub:'Tìm mã hàng hoặc tên hàng, hoặc quét nhãn mẫu',ph:'Mã hàng · tên hàng, hoặc quét QR nhãn',find:'Tìm',
   tip:'Quét nhãn mẫu để mở ngay — chỉ cần nhập số lượng và in',ready:'Sẵn sàng',wait:'Đang tải…',waitlong:'Đang chờ màn hình nhãn',
   detail:'Chi tiết',logout:'Đăng xuất',home:'Trang đầu',lang:'Ngôn ngữ',searching:'Đang tìm…',found:'Tìm thấy {n}',many:'Chỉ hiện 200 mục đầu — hãy gõ thêm',
   none:'Không tìm thấy hàng',more:'Còn {n} mục — nhấn Enter để xem tất cả',qty:'Số lượng (mỗi nhãn)',cnt:'Số nhãn',paper:'Giấy nhãn',form:'Mẫu nhãn',printer:'Máy in',kindA4:'Giấy A4',kindLabel:'Máy in nhãn',prA4l:'Máy in A4',prLBl:'Máy in nhãn',prSet:'Chọn máy in',prSetTip:'Chọn máy in cho giấy A4 và cho máy in nhãn trên kiosk này.',prSave:'Lưu',prCancel:'Đóng',prNone:'Không tìm thấy máy in',prSetDone:'Đã lưu máy in',shSaved:'Mẫu này sẽ dùng giấy nhãn này',shPin:'đã chọn',prDialog:'Chọn trong hộp thoại in',prDefault:'Máy in mặc định',prSaved:'Mẫu này sẽ in ra máy in này',prFallback:'Không gửi được tới máy in đã chọn — mở hộp thoại in',tooMany:'Bạn chọn {n} nhãn nhưng sẽ in ra {m} nhãn.\n\nVẫn in?',tooManyStop:'Chưa in — hãy kiểm tra số lượng và số nhãn',qtyOff:'Bạn nhập {q} nhưng nhãn sẽ ghi {m}.\n\nVẫn in?',
@@ -1203,6 +1218,7 @@ function prSync(){
   prOpts($('selA4'), PRN.map['@a4']||''); prOpts($('selLB'), PRN.map['@label']||'');
   $('pbA4').className=(KIND==='a4'?'act':''); $('pbLB').className=(KIND==='label'?'act':'');
   kprShow();
+  try{ fitShow(); }catch(e){}
 }
 $('form').addEventListener('change', prSync);
 
@@ -1281,6 +1297,28 @@ $('form').addEventListener('change', function(){
 });
 //  라벨 HTML 을 이 창 문서 안(#printArea)에 옮겨 놓고, 프로그램에 «이 프린터로» 를 부탁한다.
 //   (PrintAsync 는 창의 문서를 찍는다 — 인쇄 때만 라벨 말고 다른 것은 모두 숨긴다)
+//  라벨 CSS 의 html·body 규칙을 #printArea 에 걸리게(키오스크 화면 몸통을 건드리지 않게)
+function scopeCss(css){
+  return String(css||'').replace(/\bhtml\s+body\b/gi, 'body')
+    .replace(/(^|[{}\s,;>])(html|body)(?=\s*[,{.#:>\[~+]|\s+[^{]*\{)/gi, '$1#printArea');
+}
+//  📏 라벨 CSS 의 @page{size:…} → 인치 {w,h}. 없으면 null(프린터에 정해 둔 용지 그대로)
+function pageSizeIn(css){
+  var m=String(css||'').match(/@page[^{]*\{[^}]*?size\s*:\s*([^;}]+)/i); if(!m) return null;
+  var v=m[1].trim().toLowerCase(), land=/landscape/.test(v), port=/portrait/.test(v);
+  var NAMED={a3:[11.69,16.54], a4:[8.27,11.69], a5:[5.83,8.27], a6:[4.13,5.83], b5:[6.93,9.84], b4:[9.84,13.9], letter:[8.5,11], legal:[8.5,14]};
+  var U={mm:1/25.4, cm:1/2.54, in:1, pt:1/72, px:1/96, pc:1/6};
+  var nums=[], re=/([0-9.]+)\s*(mm|cm|in|pt|px|pc)/g, x;
+  while((x=re.exec(v))) nums.push(Number(x[1])*U[x[2]]);
+  var w, h;
+  if(nums.length>=2){ w=nums[0]; h=nums[1]; }
+  else if(nums.length===1){ w=h=nums[0]; }
+  else { var k=Object.keys(NAMED).filter(function(n){ return new RegExp('\\b'+n+'\\b').test(v); })[0]; if(!k) return null; w=NAMED[k][0]; h=NAMED[k][1]; }
+  if(land && w<h){ var tt=w; w=h; h=tt; }
+  if(port && w>h){ var t2=w; w=h; h=t2; }
+  if(!(w>0.3 && h>0.3 && w<60 && h<60)) return null;
+  return {w:Math.round(w*1000)/1000, h:Math.round(h*1000)/1000};
+}
 function nativePrint(html, printer){
   return new Promise(function(resolve, reject){
     var area=$('printArea');
@@ -1291,7 +1329,17 @@ function nativePrint(html, printer){
     var scripts=[].slice.call(d.querySelectorAll('script'));
     scripts.forEach(function(e){ e.parentNode.removeChild(e); });
     d.querySelectorAll('style,link[rel="stylesheet"]').forEach(function(e){ e.parentNode.removeChild(e); });
-    area.innerHTML=css+d.body.innerHTML;
+    //  ✂ 사용자 「라벨 인쇄 프로그램을 이용해서 하면 라벨이 많이 잘려」 — 라벨을 키오스크 화면 안에 넣어 찍으니
+    //   키오스크 글꼴(17px · 줄간 1.5)과 *{box-sizing:border-box} 가 라벨에 묻어 글자가 커지고 칸이 좁아져 잘렸다.
+    //   → 라벨 칸(#printArea)은 브라우저 기본값으로 되돌리고, 라벨의 html/body 규칙은 #printArea 에 걸리게 바꾼다.
+    var rs='<style>#printArea{all:initial;display:block}:where(#printArea) *{box-sizing:content-box}'
+      +'@media print{body.hp,html:has(body.hp){height:auto!important;min-height:0!important;overflow:visible!important}}</style>';
+    area.innerHTML=rs+scopeCss(css)+d.body.innerHTML;
+    var bodyStyle=d.body.getAttribute('style')||'', f=fitGet(KIND);
+    //  📐 인쇄 맞춤 — 크기(%)·위치(mm)
+    var tf=(f.s!==100||f.x||f.y) ? 'transform-origin:0 0;transform:translate('+f.x+'mm,'+f.y+'mm) scale('+(f.s/100)+');' : '';
+    if(bodyStyle||tf) area.setAttribute('style', 'display:block;'+bodyStyle+';'+tf); else area.removeAttribute('style');
+    var pgSize=pageSizeIn(css);
     //  라벨 안의 스크립트(QR 그리기 등)는 돌리되, 저절로 인쇄 창을 여는 것은 막는다
     var op=window.print, oo=window.onload; window.print=function(){};
     try{
@@ -1310,7 +1358,7 @@ function nativePrint(html, printer){
       .then(function(){ return new Promise(function(r){ setTimeout(r, 120); }); })
       .then(function(){
         document.body.classList.add('hp');
-        return window.hanilPrint(printer);
+        return window.hanilPrint(printer, pgSize?pgSize.w:0, pgSize?pgSize.h:0);
       })
       .then(function(){ setTimeout(function(){ if(!done){ done=true; clean(); resolve(); } }, 90000); })
       .catch(function(e){ if(!done){ done=true; clean(); reject(e instanceof Error ? e : new Error(String(e))); } });
@@ -1356,6 +1404,25 @@ document.addEventListener('keydown', function(e){
 api('/api/labels/forms').catch(function(){});
 drawLangs(); applyLang(); showLang(); idleReset(); loadStaffLangs(); prLoad();
 //  빈 창 지킴이에게 «그려졌다» 알림
+//  📐 인쇄 맞춤 — 사용자 「화면이 잘리는데 라벨 프로그램에서도 화면 조정할 수 있게 해 주든가, 포털에서 한 거 그대로 가져다 쓰게」
+//   프린터로 바로 보낼 때(인쇄 창 없이)만 쓴다. A4 / 라벨 프린터 따로 이 키오스크에 저장.
+function fitGet(k){
+  var o=load('hl_fit:'+(k||'label'))||{};
+  function n(v, d, lo, hi){ v=Number(v); return (isFinite(v) && v>=lo && v<=hi) ? v : d; }
+  return {s:n(o.s, 100, 50, 150), x:n(o.x, 0, -30, 30), y:n(o.y, 0, -30, 30)};
+}
+function fitShow(){
+  var f=fitGet(KIND); $('fitS').value=f.s; $('fitX').value=f.x; $('fitY').value=f.y;
+  $('fitNow').textContent=(f.s!==100||f.x||f.y) ? (f.s+'%'+(f.x||f.y?(' · '+f.x+'/'+f.y+'mm'):'')) : '';
+  $('fitWrap').style.display=$('prRow').style.display;
+}
+function fitSave(){
+  store('hl_fit:'+KIND, {s:Number($('fitS').value)||100, x:Number($('fitX').value)||0, y:Number($('fitY').value)||0});
+  var f=fitGet(KIND); $('fitNow').textContent=(f.s!==100||f.x||f.y) ? (f.s+'%'+(f.x||f.y?(' · '+f.x+'/'+f.y+'mm'):'')) : '';
+}
+function fitToggle(){ $('fitWrap').classList.toggle('open'); fitShow(); }
+function fitReset(){ store('hl_fit:'+KIND, {s:100, x:0, y:0}); fitShow(); toast('📐 '+t('fitReset'), 'ok'); }
+['fitS','fitX','fitY'].forEach(function(id){ $(id).addEventListener('change', fitSave); $(id).addEventListener('input', fitSave); });
 //  🌙 화면보호기 — 사용자 「프로그램 자체로 화면보호기를 만들자 · 화면을 안 쓸 때 화면보호기 화면이 나오게」
 //   아무도 안 만지고 SCREENSAVER 분(설정 파일, 기본 5분)이 지나면 시계 화면을 띄운다. 라벨을 뽑는 중에는 안 띄운다.
 //   · 화면을 누르면 닫히기만 한다(뒤의 단추가 눌리지 않게)

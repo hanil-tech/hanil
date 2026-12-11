@@ -211,7 +211,7 @@ func itoa(i int) string { b, _ := json.Marshal(i); return string(b) }
 // 지금 창의 문서를 printer 로 인쇄 창 없이 보낸다(끝나면 window.__hpDone(hr, status))
 //
 //	⚠ 창(UI) 실에서 불러야 한다 — 바인딩은 그 실에서 불린다.
-func printTo(w webview.WebView, printer string) error {
+func printTo(w webview.WebView, printer string, wIn, hIn float64) error {
 	core, env := webviewCOM(w)
 	if core == 0 || env == 0 {
 		return errors.New("인쇄 엔진을 찾지 못했습니다")
@@ -248,6 +248,13 @@ func printTo(w webview.WebView, printer string) error {
 	if hr := comCall(ps2, 44, uintptr(unsafe.Pointer(name))); hr != 0 { // PutPrinterName
 		return errors.New("프린터 이름을 넣지 못했습니다")
 	}
+	//  📏 라벨 크기(라벨 CSS 의 @page size) — 정하지 않으면 WebView2 는 Letter(8.5×11in)로 맞춰 라벨이 잘리거나 작아진다
+	if wIn > 0.3 && hIn > 0.3 && wIn < 60 && hIn < 60 {
+		comCall(ps2, 42, 1)                             // PutMediaSize(CUSTOM)
+		comCall(ps, 8, uintptr(math.Float64bits(wIn)))  // PutPageWidth (인치)
+		comCall(ps, 10, uintptr(math.Float64bits(hIn))) // PutPageHeight (인치)
+		logf("인쇄 용지: %.2f × %.2f in (%.0f × %.0f mm)", wIn, hIn, wIn*25.4, hIn*25.4)
+	}
 	initPrintHandler()
 	pdWV = w
 	if hr := comCall(wv16, 113, ps, uintptr(unsafe.Pointer(pdHandler))); hr != 0 { // Print
@@ -272,5 +279,5 @@ func bindPrinters(w webview.WebView) {
 		return info{Printers: listPrinters(), Default: defaultPrinter(), Map: m, Mode: conf.Print}
 	})
 	_ = w.Bind("hanilSetPrinter", func(form, printer string) error { return setPrinterFor(form, printer) })
-	_ = w.Bind("hanilPrint", func(printer string) error { return printTo(w, printer) })
+	_ = w.Bind("hanilPrint", func(printer string, wIn, hIn float64) error { return printTo(w, printer, wIn, hIn) })
 }
