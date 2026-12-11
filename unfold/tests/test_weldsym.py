@@ -62,21 +62,31 @@ def test_from_dxf_text_and_triangle(tmp_path):
     assert ws.deposit_kg_per_m(6.0) == pytest.approx(0.5 * 36 * 1.1 * 1000 * 7.85e-6)
 
 
+def _simple_pdf(path, lines):
+    """글자만 있는 작은 PDF 를 직접 씀 (Helvetica 표준 글꼴 — 어느 OS 에서도 글자 추출이 같음)."""
+    content = "BT /F1 12 Tf 72 720 Td 16 TL " + " ".join(f"({ln}) Tj T*" for ln in lines) + " ET"
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            f"<< /Length {len(content)} >>\nstream\n{content}\nendstream"]
+    out = b"%PDF-1.4\n"
+    offs = []
+    for k, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += f"{k} 0 obj\n{o}\nendobj\n".encode("latin-1")
+    x = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    out += b"".join(f"{o:010d} 00000 n \n".encode() for o in offs)
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n".encode()
+    with open(path, "wb") as f:
+        f.write(out)
+
+
 def test_from_pdf_text(tmp_path):
     """PDF (글자) 에서 용접 기호 줄만 — 스캔 그림은 못 읽음."""
-    from PySide6.QtCore import QMarginsF, QPointF
-    from PySide6.QtGui import QFont, QPageSize, QPainter, QPdfWriter
-    from hanil_unfold.report import ensure_gui
-    ensure_gui()
     p = tmp_path / "d.pdf"
-    w = QPdfWriter(str(p))
-    w.setPageSize(QPageSize(QPageSize.A4))
-    w.setPageMargins(QMarginsF(10, 10, 10, 10))
-    pt = QPainter(w)
-    pt.setFont(QFont("DejaVu Sans", 12))
-    for i, line in enumerate(["SIDE PANEL ASSY", "WELD z6 2x100(50) both sides", "a4 fillet 135", "t3.2 SS275"]):
-        pt.drawText(QPointF(100, 300 + 200 * i), line)
-    pt.end()
+    _simple_pdf(p, ["SIDE PANEL ASSY", "WELD z6 2x100(50) both sides", "a4 fillet 135", "t3.2 SS275"])
     specs = ws.from_pdf(str(p))
     texts = " | ".join(s.text for s in specs)
     assert any(s.z == 6 and s.n == 2 and s.sides == 2 for s in specs), texts
