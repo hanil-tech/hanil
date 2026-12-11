@@ -98,7 +98,6 @@ def test_part_list_right_click_excludes_without_unfolding(tmp_path):
     """부품 목록 오른쪽 단추: 부품을 바꾸지 않고 (전개가 돌지 않음) 메뉴만 — 여럿 골라 한꺼번에 제외 · 다시 포함."""
     from PySide6.QtCore import QEvent, QPointF, Qt
     from PySide6.QtGui import QMouseEvent
-    from PySide6.QtWidgets import QMenu
     from hanil_unfold.app import MainWindow
     path = models.nested_assembly_step(str(tmp_path / "n3.stp"))
     w = MainWindow()
@@ -108,11 +107,10 @@ def test_part_list_right_click_excludes_without_unfolding(tmp_path):
         assert not w.excluded
         cur = w.solid_box.currentIndex()
         shown = []
-        import unittest.mock as um
-        with um.patch.object(QMenu, "exec", lambda self_, *a, **k: shown.append([a_.text() for a_ in self_.actions() if a_.text()])):
-            rect = w.part_list.visualItemRect(w.part_list.item(2))
-            ev = QMouseEvent(QEvent.MouseButtonPress, QPointF(rect.center()), Qt.RightButton, Qt.RightButton, Qt.NoModifier)
-            assert w.eventFilter(w.part_list.viewport(), ev) is True
+        w._popup_menu = lambda m, p: shown.append([a_.text() for a_ in m.actions() if a_.text()])   # 메뉴가 실제로 열려 막히지 않게
+        rect = w.part_list.visualItemRect(w.part_list.item(2))
+        ev = QMouseEvent(QEvent.MouseButtonPress, QPointF(rect.center()), Qt.RightButton, Qt.RightButton, Qt.NoModifier)
+        assert w.eventFilter(w.part_list.viewport(), ev) is True
         assert shown and any("제외" in t for t in shown[0]) and w.solid_box.currentIndex() == cur   # 부품 안 바뀜
         w.set_excluded_many([2, 3, 4], True)
         assert {2, 3, 4} <= w.excluded and "[제외" in w.part_list.item(3).text()

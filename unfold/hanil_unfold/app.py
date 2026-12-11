@@ -1982,7 +1982,11 @@ class MainWindow(QMainWindow):
         ah.toggled.connect(self._toggle_auto_hardware)
         if can_hide:
             m.addAction("모두 보이기", v.show_all)
-        m.exec(self.part_list.mapToGlobal(pos))
+        self._popup_menu(m, self.part_list.mapToGlobal(pos))
+
+    def _popup_menu(self, m, global_pos):
+        """메뉴 띄우기 (시험에서는 바꿔 끼워 막히지 않게)."""
+        m.exec(global_pos)
 
     def _mark_hidden(self):
         """숨긴 부품은 목록에서 흐리게."""
