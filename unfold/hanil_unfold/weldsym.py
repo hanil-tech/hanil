@@ -231,7 +231,10 @@ def from_dxf(path: str, converter: str = "") -> list[WeldSpec]:
 
 def from_pdf(path: str) -> list[WeldSpec]:
     """PDF 글자 (벡터 글자만 — 스캔 그림은 못 읽음) 에서 용접 기호 줄을 읽는다."""
-    from pypdf import PdfReader
+    try:
+        from pypdf import PdfReader
+    except ImportError as e:       # 배포본에는 들어 있음 (requirements.txt) — 없으면 까닭을 알려 줌
+        raise RuntimeError("PDF 글자를 읽는 pypdf 라이브러리가 없습니다 (pip install pypdf)") from e
     out = []
     base = os.path.basename(path)
     for i, page in enumerate(PdfReader(path).pages, 1):
