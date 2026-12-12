@@ -205,6 +205,8 @@ body.glass .row b,body.glass .todo span,body.glass .pad b{font-weight:800}
 :root[data-theme="dark"] body.glass .cell .dn,:root[data-theme="dark"] body.glass .cell .hn,:root[data-theme="dark"] body.glass .cell .lu,:root[data-theme="dark"] body.glass #dow div{color:#fff;text-shadow:0 0 2px #000,0 0 3px #000,0 0 4px #000}
 :root[data-theme="dark"] body.glass .cell.sun .dn,:root[data-theme="dark"] body.glass .cell.hol .dn{color:#ff8080}
 :root[data-theme="dark"] body.glass .cell.sat .dn{color:#8ab4ff}
+/* 📌 고른 날짜 칸 — 「＋ 일정」 이 이 날짜로 열린다 */
+.cell.sel{box-shadow:inset 0 0 0 3px var(--accent)!important}
 #ver{position:fixed;right:8px;bottom:3px;font-size:10.5px;color:var(--sub);opacity:.7;pointer-events:none}
 
 /* 🖨 인쇄 */
@@ -1092,7 +1094,7 @@ function draw() {
   for (var k = 0; k < R * 7; k++) {
     var d = addDays(s, k), dt = new Date(d + 'T00:00:00'), wd = dt.getDay(), hol = holidayOf(d), note = (DATA.notes || {})[d] || null;
     var other = !weeks && dt.getMonth() !== m;
-    var cls = 'cell' + (other ? ' other' : '') + (d === today ? ' today' : '') + (wd === 0 ? ' sun' : wd === 6 ? ' sat' : '') + (hol ? ' hol' : '');
+    var cls = 'cell' + (other ? ' other' : '') + (d === today ? ' today' : '') + (d === S.sel ? ' sel' : '') + (wd === 0 ? ' sun' : wd === 6 ? ' sat' : '') + (hol ? ' hol' : '');
     var sty = note && note.bg ? ' style="background:' + note.bg + (p.theme === 'dark' ? '33' : '') + '"' : '';
     var ob = p.obs ? obsOf(d) : '', tm = p.terms ? termsOf(dt.getFullYear())[d] || '' : '', lu = lunarText(d, p);
     var its = itemsOn(d).map(chipHTML).join('');
@@ -1204,7 +1206,10 @@ document.addEventListener('click', function (e) {
   var cl = t.closest('[data-close]'); if (cl) { cl.closest('.ov').classList.remove('on'); return; }
   if (t.classList.contains('ov') && t.id !== 'alertDlg') { t.classList.remove('on'); return; }
   var nt = t.closest('[data-note]'); if (nt) { startMemo(nt.getAttribute('data-note')); return; }
-  if (editing && !t.closest('textarea[data-memo]')) endMemo();
+  if (editing && !t.closest('textarea[data-memo]')) { endMemo(); return; }
+  //  📌 날짜 칸을 한 번 누르면 그 날을 고른다 — 「＋ 일정」 이 이 날짜로 열린다
+  var sc = t.closest('.cell');
+  if (sc && !t.closest('.chip,.add,.memo,.more,textarea,.mpal')) { S.sel = sc.getAttribute('data-d'); $$('.cell.sel').forEach(function (c) { c.classList.remove('sel'); }); sc.classList.add('sel'); }
 });
 document.addEventListener('change', function (e) {
   var td = e.target.closest && e.target.closest('[data-td]');
@@ -1273,7 +1278,12 @@ $('#todayBtn').onclick = function () { S.wofs = 0; goDate(ymd(new Date())); };
 $('#grid').addEventListener('wheel', function (e) { if (Math.abs(e.deltaY) > 30 && !e.target.closest('textarea')) move(e.deltaY > 0 ? 1 : -1); }, { passive: true });
 $('#sideBtn').onclick = function () { DATA.local = Object.assign({}, DATA.local, { side: !P().side }); saveData(false); draw(); };
 $('#pinBtn').onclick = function () { win(S.pinned ? 'edit' : 'pin').then(function () { S.pinned = !S.pinned; draw(); }); };
-$('#addBtn').onclick = function () { var t = ymd(new Date()), r = viewRange(); newEvent(t >= r[0] && t <= r[1] && (P().view === 'weeks' || new Date().getMonth() === S.cur.getMonth()) ? t : ymd(S.cur)); };
+//  ⭐ 사용자 「그 날짜에 가서 일정 등록을 하면 날짜가 안 맞아」 — 예전에는 늘 오늘(다른 달이면 1일)로 열렸다
+$('#addBtn').onclick = function () {
+  var t = ymd(new Date()), r = viewRange();
+  if (S.sel && S.sel >= r[0] && S.sel <= r[1]) return newEvent(S.sel);
+  newEvent(t >= r[0] && t <= r[1] && (P().view === 'weeks' || new Date().getMonth() === S.cur.getMonth()) ? t : ymd(S.cur));
+};
 
 //  📝 메모장 — 날짜와 상관없는 메모. 적는 대로 저장되고, 다른 PC·폰과 동기화된다(DATA.memos).
 var PAD_COLORS = ['', '#fff3bf', '#ffe3e3', '#dcfce7', '#dbeafe', '#ede9fe', '#fce7f3', '#ffedd5'];
@@ -1403,6 +1413,7 @@ function fillForm(e) {
   $('#fTitle').value = e.title || ''; $('#fStart').value = e.start; $('#fEnd').value = e.end || e.start; $('#fTime').value = e.time || ''; $('#fEndTime').value = e.endTime || '';
   $('#fPlace').value = e.place || ''; $('#fMemo').value = e.memo || ''; $('#fRepeat').value = e.repeat || ''; $('#fUntil').value = e.until || ''; $('#fRemind').value = String(e.remind || 0);
   $('#fHol').checked = !!e.holiday; setColor(e.color || ''); evErr('');
+  fStartWas = e.start;
 }
 function newEvent(d, title) {
   if (!needEvents()) return;
@@ -1453,7 +1464,18 @@ function openGoogle(id) {
   $('#vBody').innerHTML = evText(e) + '<dt>어디서</dt><dd>내 구글 캘린더 (고치기는 구글에서)</dd>';
   $('#viewDlg').classList.add('on');
 }
-$('#fStart').onchange = function () { if (!$('#fEnd').value || $('#fEnd').value < $('#fStart').value) $('#fEnd').value = $('#fStart').value; };
+//  ⭐ 시작일을 바꾸면 끝나는 날도 **같은 만큼** 옮긴다(기간 그대로) — 예전에는 끝나는 날이 남아 여러 날 일정이 되었다
+var fStartWas = '';
+$('#fStart').onchange = function () {
+  var s = this.value, e = $('#fEnd').value;
+  if (!s) return;
+  if (fStartWas && e && e >= fStartWas) {
+    var days = Math.round((new Date(e + 'T00:00:00') - new Date(fStartWas + 'T00:00:00')) / 86400000);
+    $('#fEnd').value = addDays(s, days);
+  } else if (!e || e < s) $('#fEnd').value = s;
+  fStartWas = s;
+};
+$('#fEnd').addEventListener('change', function () { fStartWas = $('#fStart').value; });
 $('#evSave').onclick = function () {
   var body = { title: $('#fTitle').value.trim(), start: $('#fStart').value, end: $('#fEnd').value || $('#fStart').value, time: $('#fTime').value, endTime: $('#fEndTime').value,
     place: $('#fPlace').value.trim(), memo: $('#fMemo').value.trim(), kind: $('input[name=kind]:checked').value, color: evColor, holiday: $('#fHol').checked,

@@ -1,7 +1,7 @@
 {
- "version": "1.5.0",
- "file": "hanil-cal-v1.5.0.exe",
- "size": 7631872,
- "sha256": "e55885e6ced24f4ff619bf96b0a06db912ac7b120bf64fce1360eb71ef7270ca",
- "notes": "30일 자동 로그인 · 포털 공용 일정 · 투명할 때 날짜 진하게"
+ "version": "1.5.1",
+ "file": "hanil-cal-v1.5.1.exe",
+ "size": 7632896,
+ "sha256": "503660a8204a320be26869a320ba4f3e40e068af4df282aeed632d72173526f4",
+ "notes": "일정 등록이 고른 날짜로 열림 · 시작일을 바꾸면 끝나는 날도 따라감"
 }

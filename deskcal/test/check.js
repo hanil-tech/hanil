@@ -348,6 +348,20 @@ const ymd = (t) => t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, 
   const md0 = (await (await fetch(G + '/__cal/data')).json()).memos || [];
   ok(md0.length === 1 && md0[0].t.endsWith('(내선 21)') && md0[0].c === '#fff3bf' && md0[0].pin === true, '메모장: 고친 것·색·고정이 저장된다');
 
+  //  📌 날짜를 고르고 「＋ 일정」 → 그 날짜로 · 시작일을 바꾸면 끝나는 날도 따라간다
+  await pg.click('#next');
+  const nx = await pg.evaluate(() => { const c = document.querySelectorAll('.cell:not(.other)'); return c[14].getAttribute('data-d'); });
+  await pg.click('.cell[data-d="' + nx + '"]', { position: { x: 20, y: 60 } });
+  await pg.click('#addBtn');
+  ok((await pg.inputValue('#fStart')) === nx && (await pg.inputValue('#fEnd')) === nx, '다른 달 날짜를 고르고 ＋ 일정 → 그 날짜로 열린다 (' + nx + ')');
+  await pg.fill('#fEnd', ymd(new Date(new Date(nx + 'T00:00:00').getTime() + 2 * 86400000)));
+  await pg.dispatchEvent('#fEnd', 'change');
+  const nx2 = ymd(new Date(new Date(nx + 'T00:00:00').getTime() - 3 * 86400000));
+  await pg.fill('#fStart', nx2); await pg.dispatchEvent('#fStart', 'change');
+  ok((await pg.inputValue('#fEnd')) === ymd(new Date(new Date(nx2 + 'T00:00:00').getTime() + 2 * 86400000)), '시작일을 옮기면 끝나는 날도 같은 만큼(3일 일정 그대로)');
+  await pg.click('#evDlg [data-close]');
+  await pg.click('#prev');
+
   //  🔍 찾기
   await pg.fill('#q', '안전'); await pg.press('#q', 'Enter');
   await pg.waitForSelector('#viewDlg.on');
