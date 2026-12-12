@@ -47,7 +47,7 @@ def test_dialog_weld_tab_and_xlsx(tmp_path):
     parts = assembly_calc.compute_all(m, ST)
     assert all(p.ok for p in parts)
     d = LaserPriceDialog(m, parts, ST, set(), "tj")
-    assert d.tabs.count() == 2 and len(d.seams) == 1 and d.wtable.rowCount() == 1
+    assert d.tabs.count() == 3 and len(d.seams) == 1 and d.wtable.rowCount() == 1
     assert d.weld_tot["won"] > 0 and "세트 견적" in d.grand.text()
     # 길이를 표에서 고치면 다시 계산
     before = d.weld_tot["won"]
