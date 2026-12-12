@@ -5,27 +5,47 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>원가계산서 (DBI) — 한일 포털</title>
 <style>
-  :root{--navy:#1b2a4a;--blue:#2954A5;--line:#e3e8f0;--ink:#1b1f27;--dim:#6b7684;--bg:#f4f6fa;--yel:#fff6d6;}
+  :root{--navy:#1b2a4a;--blue:#2954A5;--line:#e3e8f0;--ink:#1b1f27;--dim:#6b7684;--bg:#f4f6fa;--yel:#fff6d6;--grn:#188a5a;--red:#c0392b;}
   *{box-sizing:border-box;} html,body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"Malgun Gothic","맑은 고딕",sans-serif;}
   header{background:var(--navy);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:5;}
   header b{font-size:18px;flex:1;} header a{color:#c7d2e6;text-decoration:none;font-size:14px;}
-  .tabs{background:#fff;border-bottom:1px solid var(--line);display:flex;gap:4px;padding:0 10px;position:sticky;top:48px;z-index:4;}
-  .tabs button{border:0;background:none;padding:12px 14px;font-size:15px;color:var(--dim);cursor:pointer;border-bottom:3px solid transparent;}
+  .tabs{background:#fff;border-bottom:1px solid var(--line);display:flex;gap:4px;padding:0 10px;position:sticky;top:48px;z-index:4;overflow-x:auto;}
+  .tabs button{border:0;background:none;padding:12px 14px;font-size:15px;color:var(--dim);cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap;}
   .tabs button.on{color:var(--blue);border-bottom-color:var(--blue);font-weight:700;}
-  .wrap{max-width:1100px;margin:0 auto;padding:14px 12px 60px;}
-  .bar{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;}
-  input,select{border:1.5px solid var(--line);border-radius:9px;padding:9px 11px;font-size:14px;outline:0;}
+  .wrap{max-width:1100px;margin:0 auto;padding:14px 12px 80px;}
+  .bar{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center;}
+  input,select,textarea{border:1.5px solid var(--line);border-radius:9px;padding:9px 11px;font-size:14px;outline:0;background:#fff;font-family:inherit;}
+  input:focus,select:focus,textarea:focus{border-color:var(--blue);}
   button.b{border:0;background:var(--blue);color:#fff;border-radius:9px;padding:9px 14px;font-size:14px;cursor:pointer;}
   button.g{border:0;background:#eef1f6;color:#44506a;border-radius:9px;padding:8px 12px;font-size:13px;cursor:pointer;}
+  button.g:hover{background:#e3e8f0;}
+  button.danger{background:#fdeceb;color:var(--red);}
   table{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden;}
-  th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;font-size:14px;}
-  th{background:#f7f9fc;color:#53607a;font-size:12.5px;}
+  th,td{padding:9px 11px;border-bottom:1px solid var(--line);text-align:left;font-size:13.5px;}
+  th{background:#f7f9fc;color:#53607a;font-size:12.5px;white-space:nowrap;}
   tr.click{cursor:pointer;} tr.click:hover td{background:#f5f8ff;}
   .r{text-align:right;} .thumb{width:40px;height:40px;object-fit:cover;border-radius:6px;background:#eef1f6;}
-  .pill{font-size:12px;padding:2px 8px;border-radius:11px;background:#eef3fb;color:var(--blue);}
+  .pill{font-size:12px;padding:2px 8px;border-radius:11px;background:#eef3fb;color:var(--blue);white-space:nowrap;}
+  .s-none{background:#eef1f6;color:#6b7684;} .s-ing{background:#e7f0ff;color:var(--blue);} .s-ok{background:#e4f6ec;color:var(--grn);}
   .empty{padding:40px;text-align:center;color:var(--dim);}
   .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px;}
   .keybox{background:#1b2a4a;color:#cfe;padding:12px;border-radius:9px;font-family:monospace;font-size:13px;word-break:break-all;margin-top:8px;}
+  .notice{background:var(--yel);border:1px solid #f0e3a8;border-radius:10px;padding:11px 14px;font-size:13.5px;color:#7a6a1f;margin-bottom:14px;line-height:1.5;}
+  .notice b{color:#5c4e14;}
+  /* 작성 폼 */
+  .sec{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px;}
+  .sec>.t{font-weight:700;color:var(--navy);margin-bottom:10px;font-size:15px;display:flex;align-items:center;gap:8px;}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px 14px;}
+  .fld{display:flex;flex-direction:column;gap:3px;}
+  .fld label{font-size:12px;color:#53607a;font-weight:600;}
+  .fld input,.fld select,.fld textarea{width:100%;}
+  .et{overflow-x:auto;} .et table{min-width:640px;}
+  .et td,.et th{padding:5px 6px;}
+  .et input,.et select{padding:6px 7px;border-radius:7px;font-size:13px;width:100%;min-width:62px;}
+  .et .xx{color:var(--red);cursor:pointer;background:none;border:0;font-size:16px;padding:0 4px;}
+  .savebar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:10px 16px;display:flex;gap:10px;align-items:center;z-index:6;box-shadow:0 -2px 10px rgba(0,0,0,.04);}
+  .savebar .msg{flex:1;font-size:13px;color:var(--dim);}
+  .ph{max-width:200px;max-height:150px;border:1px solid var(--line);border-radius:8px;display:block;margin-top:6px;}
   /* 상세 */
   .doc{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;}
   .doc h1{text-align:center;font-size:24px;letter-spacing:6px;margin:0 0 16px;}
@@ -34,7 +54,7 @@
   .hdr .row b{width:110px;color:#53607a;font-weight:600;}
   .dt{margin:14px 0;} .dt .t{font-weight:700;margin-bottom:6px;color:var(--navy);}
   .sum td.tot{font-weight:800;background:var(--yel);}
-  @media print{header,.tabs,.bar,.noprint{display:none!important;} .wrap{padding:0;}}
+  @media print{header,.tabs,.bar,.noprint,.savebar{display:none!important;} .wrap{padding:0;}}
 </style>
 </head>
 <body>
@@ -42,105 +62,447 @@
 <div id="app"><div class="empty">불러오는 중…</div></div>
 
 <script>
-var ME = null;
+"use strict";
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
-function won(n){return n==null?'':Number(n).toLocaleString('ko-KR');}
-var detailId = (location.pathname.match(/^\/costdbi\/(\d+)/)||[])[1];
+function won(n){return n==null||n===''?'':Number(n).toLocaleString('ko-KR');}
+function $(id){return document.getElementById(id);}
+function api(u,opt){opt=opt||{};opt.credentials='same-origin';return fetch(u,opt).then(function(r){return r.json().catch(function(){return{ok:false,error:'응답 오류('+r.status+')'};});});}
+function today(){var d=new Date();var z=function(n){return String(n).padStart(2,'0');};return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate());}
+function rid(){var s='p';var c='abcdefghijklmnopqrstuvwxyz0123456789';for(var i=0;i<11;i++)s+=c[Math.floor(Math.random()*36)];return s;}
+var KN={set:'기준정보 판',single:'단품',weld:'용접품'};
 
-if (detailId) showDetail(detailId); else showMain('sheets');
+route();
+window.addEventListener('popstate',route);
+function go(url){history.pushState({},'',url);route();}
 
-// ───────── 메인 (목록 / 연결키 / 공유자료) ─────────
-async function showMain(tab){
-  document.getElementById('app').innerHTML =
+function route(){
+  var p=location.pathname;
+  var m;
+  if((m=p.match(/^\/costdbi\/edit\/(single|weld)\/([A-Za-z0-9_-]+)/))) return editView(m[1],m[2]);
+  if(p==='/costdbi/std') return main('std');
+  if(p==='/costdbi/program') return main('program');
+  if((m=p.match(/^\/costdbi\/(\d+)$/))) return showDetail(m[1]);
+  main('status');
+}
+
+/* ═══════════ 메인 (탭) ═══════════ */
+function main(tab){
+  $('app').innerHTML=
     '<div class="tabs">'
-    + btn('sheets','원가계산서 목록',tab)
-    + btn('keys','프로그램 연결 키',tab)
-    + btn('store','공유 원가 자료',tab)
+    + tbtn('status','📋 품목 현황',tab)
+    + tbtn('sheets','✅ 확정 원가계산서',tab)
+    + tbtn('std','⚙ 기준정보',tab)
+    + tbtn('program','🔑 프로그램 연결',tab)
     + '</div><div class="wrap" id="body"></div>';
-  if(tab==='sheets') sheets(); else if(tab==='keys') keys(); else store();
+  if(tab==='status')statusView();
+  else if(tab==='sheets')sheetsView();
+  else if(tab==='std')stdView();
+  else programView();
 }
-function btn(id,label,cur){ return '<button class="'+(id===cur?'on':'')+'" onclick="showMain(\''+id+'\')">'+label+'</button>'; }
-
-async function sheets(){
-  var B=document.getElementById('body');
-  B.innerHTML='<div class="bar"><input id="q" placeholder="품번·품명·모델·거래처 검색" onkeydown="if(event.key===\'Enter\')sheets()"><button class="b" onclick="sheets()">검색</button></div><div id="list" class="empty">불러오는 중…</div>';
-  var q=(document.getElementById('q')||{}).value||'';
-  var d=await (await fetch('/api/costdbi/sheets?q='+encodeURIComponent(q),{credentials:'same-origin'})).json();
-  var L=document.getElementById('list');
-  if(!d.ok||!d.sheets.length){L.innerHTML='<div class="empty">올라온 원가계산서가 없습니다.</div>';return;}
-  L.innerHTML='<table><thead><tr><th></th><th>구분</th><th>품번</th><th>품명</th><th>모델</th><th>거래처</th><th class="r">견적가</th><th>리비전</th><th>일시</th></tr></thead><tbody>'
-    + d.sheets.map(function(s){return '<tr class="click" onclick="location.href=\'/costdbi/'+s.id+'\'">'
-      + '<td><img class="thumb" src="/api/costdbi/sheets/'+s.id+'/photo" onerror="this.style.visibility=\'hidden\'"></td>'
-      + '<td><span class="pill">'+esc(s.kind)+'</span></td><td>'+esc(s.part_no)+'</td><td>'+esc(s.part_name||'')+'</td>'
-      + '<td>'+esc(s.model||'')+'</td><td>'+esc(s.customer||'')+'</td><td class="r">'+won(s.price)+'</td>'
-      + '<td>rev'+s.rev+'</td><td>'+esc(String(s.created_at||'').slice(0,16))+'</td></tr>';}).join('')
-    + '</tbody></table>';
+function tbtn(id,label,cur){
+  var url=id==='status'?'/costdbi':('/costdbi/'+id);
+  if(id==='sheets')url='/costdbi';
+  return '<button class="'+(id===cur?'on':'')+'" onclick="'+(id==='std'||id==='program'?"go('/costdbi/"+id+"')":"main('"+id+"')")+'">'+label+'</button>';
 }
 
-async function keys(){
-  var B=document.getElementById('body');
-  var d=await (await fetch('/api/costdbi/keys',{credentials:'same-origin'})).json();
-  B.innerHTML='<div class="card"><b>프로그램 연결 키</b><div style="color:#6b7684;font-size:13px;margin:6px 0 10px">윈도우 원가계산서 프로그램이 포털에 들어올 때 쓰는 비밀 키입니다. 만들면 <b>한 번만</b> 보이니 프로그램 설정에 바로 넣으세요.</div>'
-    + '<div class="bar"><input id="kn" placeholder="키 이름 (예: 내 노트북)"><button class="b" onclick="mkKey()">새 키 만들기</button></div><div id="keyout"></div></div>'
-    + '<table><thead><tr><th>이름</th><th>만든 날</th><th>마지막 사용</th><th>마지막 IP</th><th></th></tr></thead><tbody>'
-    + (d.keys||[]).map(function(k){return '<tr><td>'+esc(k.name||'')+(k.revoked?' <span class="pill" style="background:#fde8e8;color:#c0392b">폐기됨</span>':'')+'</td>'
-      + '<td>'+esc(String(k.created_at||'').slice(0,16))+'</td><td>'+esc(String(k.last_used_at||'').slice(0,16)||'-')+'</td><td>'+esc(k.last_ip||'-')+'</td>'
-      + '<td>'+(k.revoked?'':'<button class="g" onclick="revoke('+k.id+')">폐기</button>')+'</td></tr>';}).join('')
-    + '</tbody></table>';
-}
-async function mkKey(){
-  var name=(document.getElementById('kn')||{}).value||'원가계산서 프로그램';
-  var d=await (await fetch('/api/costdbi/keys',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name})})).json();
-  if(!d.ok){alert(d.error||'오류');return;}
-  document.getElementById('keyout').innerHTML='<div class="keybox">'+esc(d.key)+'</div><div style="color:#c0392b;font-size:13px;margin-top:6px">⚠ 지금 복사해 두세요 — 다시 볼 수 없습니다.</div>';
-}
-async function revoke(id){ if(!confirm('이 키를 폐기할까요? 그 프로그램은 더 못 들어옵니다.'))return; await fetch('/api/costdbi/keys/'+id+'/revoke',{method:'POST',credentials:'same-origin'}); keys(); }
-
-async function store(){
-  var B=document.getElementById('body');
-  var d=await (await fetch('/api/costdbi/store/admin',{credentials:'same-origin'})).json();
-  if(!d.ok){B.innerHTML='<div class="empty">'+esc(d.error||'관리자만 볼 수 있습니다.')+'</div>';return;}
-  var kn={set:'기준정보 판',single:'단품',weld:'용접품'};
-  B.innerHTML='<div class="card"><b>공유 원가 자료</b><div style="color:#6b7684;font-size:13px;margin-top:4px">프로그램들이 함께 쓰는 기준정보·단품·용접품 자료입니다. 아래는 현황입니다.</div></div>'
-    + '<table><thead><tr><th>구분</th><th class="r">레코드 수</th><th class="r">삭제됨</th></tr></thead><tbody>'
-    + (d.counts||[]).map(function(c){return '<tr><td>'+esc(kn[c.kind]||c.kind)+'</td><td class="r">'+((c.n||0)-(c.del||0))+'</td><td class="r">'+(c.del||0)+'</td></tr>';}).join('')
-    + '</tbody></table>'
-    + (d.last?'<div style="color:#6b7684;font-size:13px;margin-top:10px">마지막 변경: '+esc(d.last.updated_by_name||'')+' · '+esc(d.last.updated_at||'')+'</div>':'');
-}
-
-// ───────── 상세 (원가계산서 한 장) ─────────
-async function showDetail(id){
-  var d=await (await fetch('/api/costdbi/sheets/'+id+'/full',{credentials:'same-origin'})).json();
-  var A=document.getElementById('app');
-  if(!d.ok){A.innerHTML='<div class="wrap"><div class="empty">'+esc(d.error||'없는 원가계산서')+'</div></div>';return;}
-  var s=d.sheet, doc=s.doc||{};
-  var h='<div class="wrap"><div class="bar noprint"><button class="g" onclick="location.href=\'/costdbi\'">← 목록</button>'
-    + (s.has_xlsx?'<a class="g" style="text-decoration:none" href="/api/costdbi/sheets/'+id+'/xlsx">⬇ 엑셀 받기</a>':'')
-    + '<button class="g" onclick="print()">🖨 인쇄</button>'
-    + '<span style="flex:1"></span><span class="pill">'+esc(s.kind)+' · rev'+s.rev+'</span></div>';
-  h+='<div class="doc">';
-  h+='<h1>'+esc(doc.title||'원 가 계 산 서')+'</h1>';
-  if(s.has_photo) h+='<div style="text-align:center;margin-bottom:14px"><img src="/api/costdbi/sheets/'+id+'/photo" style="max-width:260px;max-height:200px;border:1px solid #e3e8f0;border-radius:8px"></div>';
-  if(doc.header&&doc.header.length){h+='<div class="hdr">'+doc.header.map(function(r){return '<div class="row"><b>'+esc(r[0])+'</b><span>'+esc(r[1])+'</span></div>';}).join('')+'</div>';}
-  (doc.tables||[]).forEach(function(t){
-    h+='<div class="dt"><div class="t">'+esc(t.title||'')+'</div><table><thead><tr>'+(t.columns||[]).map(function(c){return '<th>'+esc(c)+'</th>';}).join('')+'</tr></thead><tbody>'
-      + (t.rows||[]).map(function(row){return '<tr>'+row.map(function(cell,i){var num=/^[\d,.\-]+$/.test(String(cell).trim());return '<td class="'+(num?'r':'')+'">'+esc(cell)+'</td>';}).join('')+'</tr>';}).join('')
-      + '</tbody></table></div>';
+/* ───── 품목 현황 ───── */
+function statusView(){
+  var B=$('body');
+  B.innerHTML='<div class="notice">품목 마스터의 부품별 원가계산서 상태입니다. '
+    +'<b>[원가계산서 만들기]</b>로 입력을 시작하고, 금액 계산·확정은 윈도우 원가계산서 프로그램에서 합니다.</div>'
+    +'<div class="bar">'
+    +'<input id="q" placeholder="품번·품명·모델·거래처 검색" style="flex:1;min-width:180px" onkeydown="if(event.key===\'Enter\')statusView()">'
+    +'<select id="st"><option value="">상태 전체</option><option>없음</option><option>작성중</option><option>확정</option></select>'
+    +'<label style="font-size:13px;color:#53607a;display:flex;align-items:center;gap:4px"><input type="checkbox" id="only" style="width:auto"> 원가 없는 것만</label>'
+    +'<button class="b" onclick="statusView()">검색</button></div>'
+    +'<div id="list" class="empty">불러오는 중…</div>';
+  var q=($('q')||{}).value||'', stf=($('st')||{}).value||'', only=($('only')||{}).checked;
+  api('/api/costdbi/status?q='+encodeURIComponent(q)).then(function(d){
+    var L=$('list');
+    if(!d.ok){L.innerHTML='<div class="empty">'+esc(d.error||'불러오지 못했습니다.')+(d.error&&/searchItems/.test(d.error)?'<br><span style="font-size:12px">설치안내.txt 의 searchItems 연결이 필요합니다.</span>':'')+'</div>';return;}
+    var rows=(d.items||[]).filter(function(x){
+      if(stf&&x.status!==stf)return false;
+      if(only&&x.status!=='없음')return false;
+      return true;
+    });
+    if(!rows.length){L.innerHTML='<div class="empty">해당 품목이 없습니다.</div>';return;}
+    L.innerHTML='<div class="et"><table><thead><tr><th></th><th>구분</th><th>고객사</th><th>품번</th><th>품명</th><th>모델</th><th class="r">견적가</th><th>상태</th><th>리비전</th><th>마지막</th><th></th></tr></thead><tbody>'
+      +rows.map(function(x){
+        var it=x.item, rec=x.record, sh=x.sheet;
+        var kind=(rec&&rec.kind)||(sh&&sh.kind)||guessKind(it);
+        var sc=x.status==='확정'?'s-ok':(x.status==='작성중'?'s-ing':'s-none');
+        var last=rec?(esc(rec.updated_by_name||'')+' '+esc(String(rec.updated_at||'').slice(5,16))):'';
+        var btns='';
+        if(x.status==='없음') btns='<button class="g" onclick="makeRec(\''+kind+'\','+jarg(it)+')">원가계산서 만들기</button>';
+        else { if(rec) btns+='<button class="g" onclick="go(\'/costdbi/edit/'+rec.kind+'/'+rec.id+'\')">작성/수정</button> '; if(sh) btns+='<button class="g" onclick="go(\'/costdbi/'+sh.id+'\')">보기</button>'; }
+        return '<tr><td>'+(it.has_img?'<img class="thumb" src="/api/costdbi/items/'+encodeURIComponent(it.id)+'/img" onerror="this.style.visibility=\'hidden\'">':'')+'</td>'
+          +'<td><span class="pill">'+esc(KN[kind]||kind)+'</span></td><td>'+esc(it.customer)+'</td><td>'+esc(it.part_no)+'</td>'
+          +'<td>'+esc(it.part_name)+'</td><td>'+esc(it.model)+'</td><td class="r">'+(sh?won(sh.price):'')+'</td>'
+          +'<td><span class="pill '+sc+'">'+esc(x.status)+'</span></td><td>'+(sh?'rev'+sh.rev:(rec?'입력 rev'+rec.rev:''))+'</td>'
+          +'<td style="font-size:12px;color:#8a93a3">'+last+'</td><td style="white-space:nowrap">'+btns+'</td></tr>';
+      }).join('')
+      +'</tbody></table></div>';
   });
-  if(doc.summary&&doc.summary.length){
-    h+='<div class="dt"><div class="t">원가 요약</div><table class="sum"><tbody>'
-      + doc.summary.map(function(r){var tot=r.total?' tot':'';return '<tr><td class="'+tot.trim()+'">'+esc(r.label)+'</td><td class="'+tot.trim()+'" style="color:#8a93a3">'+esc(r.note||'')+'</td><td class="r'+tot+'">'+esc(r.value)+'</td></tr>';}).join('')
-      + '</tbody></table></div>';
-  }
-  if(doc.remarks) h+='<div class="dt"><div class="t">비고</div><div style="white-space:pre-wrap">'+esc(doc.remarks)+'</div></div>';
-  h+='</div>';
-  if(d.revisions&&d.revisions.length>1){
-    h+='<div class="card noprint" style="margin-top:14px"><b>리비전</b><table style="margin-top:8px"><thead><tr><th>rev</th><th class="r">견적가</th><th>일시</th><th></th></tr></thead><tbody>'
-      + d.revisions.map(function(r){return '<tr><td>rev'+r.rev+(r.id===s.id?' <span class="pill">현재</span>':'')+'</td><td class="r">'+won(r.price)+'</td><td>'+esc(String(r.created_at||'').slice(0,16))+'</td><td>'+(r.id===s.id?'':'<a class="g" style="text-decoration:none" href="/costdbi/'+r.id+'">보기</a>')+'</td></tr>';}).join('')
-      + '</tbody></table></div>';
-  }
-  A.innerHTML=h+'</div>';
 }
+function guessKind(it){ var s=(String(it.kind||'')+String(it.part_no||'')); return (/용접|-WD$/i.test(s))?'weld':'single'; }
+function jarg(o){return "JSON.parse(decodeURIComponent('"+encodeURIComponent(JSON.stringify(o))+"'))";}
+
+/* 품목 → 레코드 뼈대 만들고 작성 화면으로 (계산 아님, 칸만 채움) */
+function makeRec(kind,it){
+  var id=rid();
+  var data;
+  if(kind==='weld'){
+    data={id:id,고객사:it.customer||'',모델:it.model||'',품번:it.part_no||'',품명:it.part_name||'',유형:'미도장',도장구분:'',
+      년간소요량:'',LOT:null,용기당수량:'',차량당용기:'',생산처:'완주',작성일자:today(),작성자:(ME&&ME.name)||'',업체명:'한일특장',
+      치형구비:'',도장비_수동:'',운반비_수동:'',비고:'포털 품목 마스터에서 불러옴'+(it.spec?' · 규격 '+it.spec:''),사진:null,포털ID:it.id,
+      components:[{구분:'단품',품번:null,품명:'',US:1,단가:null}],
+      processes:[{공정:'MAIN W/D',기계:'WELDING M/C',인원:1,공수:null,UPH:'',준비:10,CVT:1,LOT:null}]};
+  } else {
+    data={id:id,고객사:it.customer||'',구분:it.customer||'',유형:'미도장',모델:it.model||'',품번:it.part_no||'',품명:it.part_name||'',
+      난이도:'D',생산:'小',용도:'內',공법:it.process||'',년간소요량:'',LOT:null,용기당수량:'',차량당용기:'',생산처:'완주',
+      작성일자:today(),작성자:(ME&&ME.name)||'',업체명:'한일특장',레이저가공시간:'',치형구비:'',도장비:'',재료관리비_수동:'',운반비_수동:'',
+      비고:'포털 품목 마스터에서 불러옴'+(it.spec?' · 규격 '+it.spec:''),사진:null,포털ID:it.id,
+      materials:[{재질:it.material||'',규격:'',두께:it.thk||'',시트가로:1219,시트세로:2438,BL가로:'',BL세로:'',동시:'N',US:1,CVT:null,RMWT:null,NT_WT:null,단가:'',스크랩단가:'',LOSS율:'',불량율:''}],
+      processes:[{공정:'SHEARING',기계:'SH M/C',인원:null,공수:'',준비:null,CVT:null,LOT:null}],
+      outsource:[]};
+  }
+  api('/api/costdbi/store/'+kind+'/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_rev:0,data:data})})
+    .then(function(r){ if(!r.ok){alert(r.error||'만들지 못했습니다.');return;} go('/costdbi/edit/'+kind+'/'+id); });
+}
+
+/* ───── 확정 원가계산서 목록 ───── */
+function sheetsView(){
+  var B=$('body');
+  B.innerHTML='<div class="bar"><input id="q" placeholder="품번·품명·모델·거래처 검색" style="flex:1;min-width:180px" onkeydown="if(event.key===\'Enter\')sheetsView()"><button class="b" onclick="sheetsView()">검색</button></div><div id="list" class="empty">불러오는 중…</div>';
+  var q=($('q')||{}).value||'';
+  api('/api/costdbi/sheets?q='+encodeURIComponent(q)).then(function(d){
+    var L=$('list');
+    if(!d.ok||!d.sheets.length){L.innerHTML='<div class="empty">올라온(확정된) 원가계산서가 없습니다.<br><span style="font-size:12px">프로그램에서 [포털에 올리기] 하면 여기 보입니다.</span></div>';return;}
+    L.innerHTML='<table><thead><tr><th></th><th>구분</th><th>품번</th><th>품명</th><th>모델</th><th>거래처</th><th class="r">견적가</th><th>리비전</th><th>일시</th></tr></thead><tbody>'
+      +d.sheets.map(function(s){return '<tr class="click" onclick="go(\'/costdbi/'+s.id+'\')">'
+        +'<td><img class="thumb" src="/api/costdbi/sheets/'+s.id+'/photo" onerror="this.style.visibility=\'hidden\'"></td>'
+        +'<td><span class="pill">'+esc(KN[s.kind]||s.kind)+'</span></td><td>'+esc(s.part_no)+'</td><td>'+esc(s.part_name||'')+'</td>'
+        +'<td>'+esc(s.model||'')+'</td><td>'+esc(s.customer||'')+'</td><td class="r">'+won(s.price)+'</td>'
+        +'<td>rev'+s.rev+'</td><td>'+esc(String(s.created_at||'').slice(0,16))+'</td></tr>';}).join('')
+      +'</tbody></table>';
+  });
+}
+
+/* ═══════════ 작성 / 수정 (입력만) ═══════════ */
+var ED=null; // {kind,id,rev,data,photoDirty}
+function editView(kind,id){
+  $('app').innerHTML='<div class="wrap"><div class="empty">불러오는 중…</div></div>';
+  api('/api/costdbi/store/'+kind+'/'+id).then(function(d){
+    if(!d.ok){$('app').innerHTML='<div class="wrap"><div class="empty">'+esc(d.error||'불러오지 못했습니다.')+'</div></div>';return;}
+    var rec=d.record;
+    ED={kind:kind,id:id,rev:rec?rec.rev:0,data:rec?rec.data:{id:id},author:rec?rec.updated_by_name:''};
+    if(!ED.data||typeof ED.data!=='object')ED.data={id:id};
+    renderEdit();
+  });
+}
+function H(k){return ED.data[k]==null?'':ED.data[k];}
+function setH(k,v){ED.data[k]=v;}
+function arr(k){if(!Array.isArray(ED.data[k]))ED.data[k]=[];return ED.data[k];}
+function setCell(k,i,col,v){arr(k)[i][col]=v;}
+function addRow(k,tpl){arr(k).push(JSON.parse(JSON.stringify(tpl)));reTable(k);}
+function delRow(k,i){arr(k).splice(i,1);reTable(k);}
+
+function renderEdit(){
+  var kind=ED.kind;
+  var h='<div class="wrap">';
+  h+='<div class="bar noprint"><button class="g" onclick="go(\'/costdbi\')">← 현황</button>'
+    +'<span style="flex:1"></span><span class="pill">'+esc(KN[kind])+' · '+esc(ED.id)+(ED.rev?' · 입력 rev'+ED.rev:' · 새 입력')+'</span></div>';
+  h+='<div class="notice">⚠ 이 화면은 <b>입력만 저장</b>합니다. 원가 <b>금액 계산과 「확정」은 윈도우 원가계산서 프로그램</b>에서 합니다. '
+    +'저장 뒤 프로그램에서 이 품번을 열어 계산·확정하세요.</div>';
+  h+='<div id="form"></div>';
+  h+='</div>';
+  h+='<div class="savebar noprint"><span class="msg" id="smsg">'+(ED.rev?('마지막 입력: '+esc(ED.author||'')):'새 입력')+'</span>'
+    +(ED.rev?'<button class="g danger" onclick="delRec()">입력 삭제</button>':'')
+    +'<button class="b" onclick="saveRec()">임시 저장</button></div>';
+  $('app').innerHTML=h;
+  if(kind==='weld')formWeld();else formSingle();
+}
+
+/* 공통: 머리 입력칸 그리드 */
+function headerGrid(fields){
+  return '<div class="grid">'+fields.map(function(f){
+    var k=f[0],lab=f[1],type=f[2],opts=f[3];
+    var val=H(k);
+    var inp;
+    if(type==='sel'){inp='<select onchange="setH(\''+k+'\',this.value)">'+opts.map(function(o){return '<option'+(String(val)===String(o)?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select>';}
+    else if(type==='ta'){inp='<textarea rows="2" onchange="setH(\''+k+'\',this.value)">'+esc(val)+'</textarea>';}
+    else{inp='<input value="'+esc(val)+'" onchange="setH(\''+k+'\',this.value)">';}
+    return '<div class="fld"><label>'+esc(lab)+'</label>'+inp+'</div>';
+  }).join('')+'</div>';
+}
+
+/* 공통: 표 편집기 */
+function tableEditor(key,cols,tpl){
+  return '<div class="et" id="et_'+key+'">'+tableInner(key,cols,tpl)+'</div>'
+    +'<div style="margin-top:8px"><button class="g" onclick="addRow(\''+key+'\','+jarg(tpl)+')">+ 행 추가</button></div>';
+}
+function tableInner(key,cols,tpl){
+  var rows=arr(key);
+  var h='<table data-cols=\''+encodeURIComponent(JSON.stringify(cols))+'\' data-tpl=\''+encodeURIComponent(JSON.stringify(tpl))+'\'><thead><tr>';
+  cols.forEach(function(c){h+='<th>'+esc(c[1])+'</th>';}); h+='<th></th></tr></thead><tbody>';
+  if(!rows.length)h+='<tr><td colspan="'+(cols.length+1)+'" style="color:#8a93a3">행이 없습니다. [+ 행 추가]</td></tr>';
+  rows.forEach(function(row,i){
+    h+='<tr>';
+    cols.forEach(function(c){
+      var col=c[0],type=c[2],opts=c[3],v=row[col]==null?'':row[col];
+      if(type==='sel')h+='<td><select onchange="setCell(\''+key+'\','+i+',\''+col+'\',this.value)">'+opts.map(function(o){return '<option'+(String(v)===String(o)?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select></td>';
+      else h+='<td><input value="'+esc(v)+'" onchange="setCell(\''+key+'\','+i+',\''+col+'\',this.value)"></td>';
+    });
+    h+='<td><button class="xx" title="행 삭제" onclick="delRow(\''+key+'\','+i+')">×</button></td></tr>';
+  });
+  return h+'</tbody></table>';
+}
+function reTable(key){
+  var box=$('et_'+key); if(!box)return;
+  var tbl=box.querySelector('table');
+  var cols=JSON.parse(decodeURIComponent(tbl.getAttribute('data-cols')));
+  var tpl=JSON.parse(decodeURIComponent(tbl.getAttribute('data-tpl')));
+  box.innerHTML=tableInner(key,cols,tpl);
+}
+
+/* 사진 */
+function photoBox(){
+  var cur=ED.data['사진'];
+  return '<div class="sec"><div class="t">📷 사진</div>'
+    +'<input type="file" accept="image/*" onchange="pickPhoto(this)">'
+    +'<div id="phwrap">'+(cur?'<img class="ph" src="'+esc(cur)+'"><div style="margin-top:4px"><button class="g" onclick="setH(\'사진\',null);$(\'phwrap\').innerHTML=\'\'">사진 지우기</button></div>':'')+'</div></div>';
+}
+function pickPhoto(inp){
+  var f=inp.files&&inp.files[0]; if(!f)return;
+  if(f.size>3*1024*1024){alert('사진이 너무 큽니다(3MB 이하).');return;}
+  var r=new FileReader(); r.onload=function(){ setH('사진',r.result); $('phwrap').innerHTML='<img class="ph" src="'+esc(r.result)+'">'; }; r.readAsDataURL(f);
+}
+
+/* 단품 폼 */
+function formSingle(){
+  var head=[['고객사','고객사'],['구분','구분'],['유형','유형','sel',['미도장','도장','하지','용융아연']],['모델','모델'],['품번','품번'],['품명','품명'],
+    ['난이도','난이도','sel',['A','B','D']],['생산','생산','sel',['小','大']],['용도','용도','sel',['內','外']],['공법','공법'],
+    ['년간소요량','년간소요량'],['LOT','LOT'],['용기당수량','용기당수량'],['차량당용기','차량당용기'],['생산처','생산처','sel',['완주','화성']],
+    ['작성일자','작성일자'],['작성자','작성자'],['업체명','업체명(생산 업체)'],['레이저가공시간','레이저가공시간'],['치형구비','치형구비'],['도장비','도장비'],
+    ['재료관리비_수동','재료관리비(수동)'],['운반비_수동','운반비(수동)']];
+  var matCols=[['재질','재질'],['규격','규격'],['두께','두께'],['시트가로','시트가로'],['시트세로','시트세로'],['BL가로','BL가로/길이'],['BL세로','BL세로'],
+    ['동시','동시','sel',['N','Y']],['US','U/S'],['CVT','CVT(자동)'],['RMWT','RM/WT(자동)'],['NT_WT','NT/WT'],['단가','단가'],['스크랩단가','스크랩단가'],['LOSS율','LOSS율'],['불량율','불량율']];
+  var matTpl={재질:'',규격:'',두께:'',시트가로:1219,시트세로:2438,BL가로:'',BL세로:'',동시:'N',US:1,CVT:null,RMWT:null,NT_WT:null,단가:'',스크랩단가:'',LOSS율:'',불량율:''};
+  var pCols=[['공정','공정'],['기계','기계'],['인원','인원(자동)'],['공수','공수'],['준비','준비'],['CVT','CVT(자동)'],['LOT','LOT(자동)']];
+  var pTpl={공정:'',기계:'',인원:null,공수:'',준비:null,CVT:null,LOT:null};
+  var oCols=[['업체','외주 업체'],['내용','가공 내용'],['비고','규격/견적 메모'],['단가','단가(원/개)'],['수량','수량']];
+  var oTpl={업체:'',내용:'',비고:'',단가:'',수량:1};
+  $('form').innerHTML=
+    '<div class="sec"><div class="t">머리말</div>'+headerGrid(head)
+      +'<div class="fld" style="margin-top:10px"><label>비고</label><textarea rows="2" onchange="setH(\'비고\',this.value)">'+esc(H('비고'))+'</textarea></div></div>'
+    +'<div class="sec"><div class="t">재료비 내역 <span style="font-weight:400;color:#8a93a3;font-size:12px">· CVT·RM/WT·단가 등은 비우면 프로그램이 자동 계산합니다</span></div>'+tableEditor('materials',matCols,matTpl)+'</div>'
+    +'<div class="sec"><div class="t">외주 가공비</div>'+tableEditor('outsource',oCols,oTpl)+'</div>'
+    +'<div class="sec"><div class="t">노무비·경비 (공정) <span style="font-weight:400;color:#8a93a3;font-size:12px">· 인원·공수·준비 등 비우면 자동</span></div>'+tableEditor('processes',pCols,pTpl)+'</div>'
+    +photoBox();
+}
+
+/* 용접품 폼 */
+function formWeld(){
+  var head=[['고객사','고객사'],['모델','모델'],['품번','품번'],['품명','품명'],['유형','유형','sel',['미도장','도장']],['도장구분','도장구분'],
+    ['제품면적','제품면적(㎡)'],['년간소요량','년간소요량'],['LOT','LOT'],['용기당수량','용기당수량'],['차량당용기','차량당용기'],['생산처','생산처','sel',['완주','화성']],
+    ['작성일자','작성일자'],['작성자','작성자'],['업체명','업체명'],['치형구비','치형구비'],['도장비_수동','도장비(수동)'],['운반비_수동','운반비(수동)']];
+  var cCols=[['구분','구분','sel',['단품','구매품']],['품번','품번'],['품명','품명'],['US','U/S'],['단가','단가(자동)']];
+  var cTpl={구분:'단품',품번:'',품명:'',US:1,단가:null};
+  var pCols=[['공정','공정'],['기계','기계'],['인원','인원'],['공수','공수'],['UPH','UPH'],['준비','준비'],['CVT','CVT(자동)'],['LOT','LOT(자동)']];
+  var pTpl={공정:'',기계:'',인원:1,공수:'',UPH:'',준비:'',CVT:null,LOT:null};
+  $('form').innerHTML=
+    '<div class="sec"><div class="t">머리말</div>'+headerGrid(head)
+      +'<div class="fld" style="margin-top:10px"><label>비고</label><textarea rows="2" onchange="setH(\'비고\',this.value)">'+esc(H('비고'))+'</textarea></div></div>'
+    +'<div class="sec"><div class="t">구성품 <span style="font-weight:400;color:#8a93a3;font-size:12px">· 단가 비우면 자동(단품=견적가 / 구매품=기준정보)</span></div>'+tableEditor('components',cCols,cTpl)+'</div>'
+    +'<div class="sec"><div class="t">공정 <span style="font-weight:400;color:#8a93a3;font-size:12px">· 공수 비우면 UPH로 자동</span></div>'+tableEditor('processes',pCols,pTpl)+'</div>'
+    +photoBox();
+}
+
+function saveRec(){
+  $('smsg').textContent='저장 중…';
+  api('/api/costdbi/store/'+ED.kind+'/'+ED.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_rev:ED.rev,data:ED.data})})
+    .then(function(r){
+      if(r.ok){ED.rev=r.rev;$('smsg').innerHTML='✅ 저장됨 (작성중, rev'+r.rev+') — 프로그램에서 열어 계산·확정하세요.';}
+      else if(r.current){ $('smsg').innerHTML='⚠ '+esc(r.error||'충돌')+' '; if(confirm((r.error||'다른 사람이 먼저 고쳤습니다.')+'\n\n그쪽 내용을 불러올까요? (내 입력은 사라집니다)')){ editView(ED.kind,ED.id); } }
+      else { $('smsg').textContent='❌ '+(r.error||'저장 실패'); }
+    });
+}
+function delRec(){
+  if(!confirm('이 입력 자료를 삭제할까요? (프로그램의 공유 자료에서도 지워짐)'))return;
+  api('/api/costdbi/store/'+ED.kind+'/'+ED.id+'?base_rev='+ED.rev,{method:'DELETE'}).then(function(r){
+    if(r.ok)go('/costdbi'); else alert(r.error||'삭제 실패');
+  });
+}
+
+/* ═══════════ 기준정보 (판 관리, 입력만) ═══════════ */
+var STD=null;
+function stdView(){
+  var B=$('body');
+  B.innerHTML='<div class="notice">프로그램과 함께 쓰는 <b>기준정보 판</b>입니다(파라미터·재질 단가·기계 경비·공정 기준·구매품). 여기서 입력·수정하면 프로그램이 그대로 씁니다. <b>금액 계산은 프로그램</b>에서 합니다.</div>'
+    +'<div class="bar"><select id="setsel" onchange="stdPick(this.value)"><option value="">판을 고르세요…</option></select>'
+    +'<button class="g" onclick="newSet()">+ 새 판</button><span style="flex:1"></span></div>'
+    +'<div id="stdbody" class="empty">판을 고르거나 새로 만드세요.</div>';
+  api('/api/costdbi/list/set').then(function(d){
+    var sel=$('setsel'); if(!d.ok)return;
+    (d.records||[]).forEach(function(r){
+      var o=document.createElement('option'); o.value=r.id;
+      o.textContent=(r.업체||'(공통)')+' · '+(r.적용일||'')+(r.메모?' · '+r.메모:'')+'  [rev'+r.rev+']';
+      sel.appendChild(o);
+    });
+  });
+}
+function stdPick(id){
+  if(!id){$('stdbody').innerHTML='<div class="empty">판을 고르거나 새로 만드세요.</div>';return;}
+  $('stdbody').innerHTML='<div class="empty">불러오는 중…</div>';
+  api('/api/costdbi/store/set/'+id).then(function(d){
+    if(!d.ok||!d.record){$('stdbody').innerHTML='<div class="empty">불러오지 못했습니다.</div>';return;}
+    STD={id:id,rev:d.record.rev,data:d.record.data||{id:id}}; renderStd();
+  });
+}
+var DEF_PARAMS={임율:16605.6,ET율:0.11,간접경비율:0.55,일반관리비율:0.15,이윤율:0.10,재료관리비율:0.02,불량율_內:0.02,불량율_外:0.04,스크랩회수율:0.99,비중:7.85,난이도A:1.15,난이도B:1.10,LOSS율:0.0084,LOSS적용폭:"309,315,317,585,771,778",운임_완주:50000,운임_화성:280000,도장단가_면적:4000,파이프레이저_원m:617.7};
+function newSet(){
+  var name=prompt('새 기준정보 판 — 업체명 (공통이면 비워 두세요)','');
+  if(name===null)return;
+  var id='std'+Date.now().toString(36);
+  var data={id:id,업체:name||'',적용일:today(),메모:'',params:JSON.parse(JSON.stringify(DEF_PARAMS)),materials:[],machines:[],proc_small:[],proc_large:[],purchase:[]};
+  api('/api/costdbi/store/set/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_rev:0,data:data})})
+    .then(function(r){ if(!r.ok){alert(r.error||'만들기 실패');return;} stdView(); setTimeout(function(){var s=$('setsel');if(s){s.value=id;stdPick(id);}},300); });
+}
+function sH(k,v){STD.data[k]=v;}
+function sP(k,v){if(!STD.data.params)STD.data.params={};STD.data.params[k]=v;}
+function sArr(k){if(!Array.isArray(STD.data[k]))STD.data[k]=[];return STD.data[k];}
+function sCell(k,i,c,v){sArr(k)[i][c]=v;}
+function sAdd(k,tpl){sArr(k).push(JSON.parse(JSON.stringify(tpl)));sRe(k);}
+function sDel(k,i){sArr(k).splice(i,1);sRe(k);}
+function renderStd(){
+  var p=STD.data.params||{};
+  var pkeys=Object.keys(DEF_PARAMS);
+  var h='<div class="bar noprint"><div class="fld"><label>업체 (공통=빈칸)</label><input value="'+esc(STD.data['업체']||'')+'" onchange="sH(\'업체\',this.value)"></div>'
+    +'<div class="fld"><label>적용일</label><input value="'+esc(STD.data['적용일']||'')+'" onchange="sH(\'적용일\',this.value)"></div>'
+    +'<div class="fld" style="flex:1"><label>메모</label><input value="'+esc(STD.data['메모']||'')+'" onchange="sH(\'메모\',this.value)"></div></div>';
+  // 파라미터
+  h+='<div class="sec"><div class="t">파라미터</div><div class="grid">'
+    +pkeys.map(function(k){return '<div class="fld"><label>'+esc(k)+'</label><input value="'+esc(p[k]==null?'':p[k])+'" onchange="sP(\''+k+'\',this.value)"></div>';}).join('')
+    +'</div></div>';
+  // 재질 단가
+  h+='<div class="sec"><div class="t">재질 단가</div>'+stdTable('materials',
+      [['재질','재질'],['품명','품명'],['형상','형상','sel',['판재','4각파이프','원형파이프','환봉','평철','앵글']],['두께','두께'],['가로','가로(외경)'],['세로','세로'],['규격','규격'],['기장','기장'],['단가','단가'],['단가기준','단가기준','sel',['kg','m','본']],['스크랩단가','스크랩단가'],['비중','비중']],
+      {재질:'',품명:'',형상:'판재',두께:'',가로:'',세로:'',규격:'',기장:'',단가:'',단가기준:'kg',스크랩단가:'',비중:''})+'</div>';
+  // 기계 경비
+  h+='<div class="sec"><div class="t">기계 경비</div>'+stdTable('machines',
+      [['구분','구분'],['기계명','기계명'],['경비','경비(원/시간)']],{구분:'',기계명:'',경비:''})+'</div>';
+  // 공정 기준 小/大
+  h+='<div class="sec"><div class="t">공정 기준 (小)</div>'+stdTable('proc_small',
+      [['공정','공정'],['인원','인원'],['공수','공수'],['준비','준비']],{공정:'',인원:'',공수:'',준비:''})+'</div>';
+  h+='<div class="sec"><div class="t">공정 기준 (大)</div>'+stdTable('proc_large',
+      [['공정','공정'],['인원','인원'],['공수','공수'],['준비','준비']],{공정:'',인원:'',공수:'',준비:''})+'</div>';
+  // 구매품
+  h+='<div class="sec"><div class="t">구매품</div>'+stdTable('purchase',
+      [['품번','품번'],['품명','품명'],['업체','업체'],['단가','단가']],{품번:'',품명:'',업체:'',단가:''})+'</div>';
+  $('stdbody').innerHTML=h;
+  // 저장 바
+  if(!$('stdsave')){ var bar=document.createElement('div'); bar.className='savebar noprint'; bar.id='stdsavebar';
+    bar.innerHTML='<span class="msg" id="stdmsg">판 rev'+STD.rev+'</span><button class="b" id="stdsave" onclick="saveStd()">판 저장</button>';
+    $('app').appendChild(bar);
+  } else { $('stdmsg').textContent='판 rev'+STD.rev; }
+}
+function stdTable(key,cols,tpl){
+  return '<div class="et" id="set_'+key+'">'+stdInner(key,cols,tpl)+'</div><div style="margin-top:8px"><button class="g" onclick="sAdd(\''+key+'\','+jarg(tpl)+')">+ 행 추가</button></div>';
+}
+function stdInner(key,cols,tpl){
+  var rows=sArr(key);
+  var h='<table data-cols=\''+encodeURIComponent(JSON.stringify(cols))+'\' data-tpl=\''+encodeURIComponent(JSON.stringify(tpl))+'\'><thead><tr>';
+  cols.forEach(function(c){h+='<th>'+esc(c[1])+'</th>';}); h+='<th></th></tr></thead><tbody>';
+  if(!rows.length)h+='<tr><td colspan="'+(cols.length+1)+'" style="color:#8a93a3">행이 없습니다.</td></tr>';
+  rows.forEach(function(row,i){ h+='<tr>'; cols.forEach(function(c){ var col=c[0],type=c[2],opts=c[3],v=row[col]==null?'':row[col];
+    if(type==='sel')h+='<td><select onchange="sCell(\''+key+'\','+i+',\''+col+'\',this.value)">'+opts.map(function(o){return '<option'+(String(v)===String(o)?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select></td>';
+    else h+='<td><input value="'+esc(v)+'" onchange="sCell(\''+key+'\','+i+',\''+col+'\',this.value)"></td>'; });
+    h+='<td><button class="xx" onclick="sDel(\''+key+'\','+i+')">×</button></td></tr>'; });
+  return h+'</tbody></table>';
+}
+function sRe(key){ var box=$('set_'+key); if(!box)return; var tbl=box.querySelector('table');
+  var cols=JSON.parse(decodeURIComponent(tbl.getAttribute('data-cols'))); var tpl=JSON.parse(decodeURIComponent(tbl.getAttribute('data-tpl')));
+  box.innerHTML=stdInner(key,cols,tpl); }
+function saveStd(){
+  $('stdmsg').textContent='저장 중…';
+  api('/api/costdbi/store/set/'+STD.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_rev:STD.rev,data:STD.data})})
+    .then(function(r){ if(r.ok){STD.rev=r.rev;$('stdmsg').innerHTML='✅ 저장됨 (rev'+r.rev+')';}
+      else if(r.current){ if(confirm((r.error||'충돌')+'\n\n그쪽 내용을 불러올까요? (내 수정은 사라집니다)'))stdPick(STD.id); else $('stdmsg').textContent='⚠ '+(r.error||'충돌'); }
+      else $('stdmsg').textContent='❌ '+(r.error||'저장 실패'); });
+}
+
+/* ═══════════ 프로그램 연결 (연결 키 + 공유자료 현황) ═══════════ */
+function programView(){
+  var B=$('body');
+  B.innerHTML='<div class="notice">윈도우 원가계산서 프로그램이 포털에 들어올 때 쓰는 <b>연결 키</b>를 만들고 관리합니다. 키는 만들 때 <b>한 번만</b> 보입니다.</div>'
+    +'<div id="keys" class="card"><div class="empty">불러오는 중…</div></div>'
+    +'<div id="shared"></div>';
+  loadKeys(); loadShared();
+}
+function loadKeys(){
+  api('/api/costdbi/keys').then(function(d){
+    $('keys').innerHTML='<b>프로그램 연결 키</b>'
+      +'<div class="bar" style="margin-top:8px"><input id="kn" placeholder="키 이름 (예: 내 노트북)" style="flex:1"><button class="b" onclick="mkKey()">새 키 만들기</button></div><div id="keyout"></div>'
+      +'<table style="margin-top:8px"><thead><tr><th>이름</th><th>만든 날</th><th>마지막 사용</th><th>마지막 IP</th><th></th></tr></thead><tbody>'
+      +((d.keys||[]).map(function(k){return '<tr><td>'+esc(k.name||'')+(k.revoked?' <span class="pill" style="background:#fde8e8;color:#c0392b">폐기됨</span>':'')+'</td>'
+        +'<td>'+esc(String(k.created_at||'').slice(0,16))+'</td><td>'+esc(String(k.last_used_at||'').slice(0,16)||'-')+'</td><td>'+esc(k.last_ip||'-')+'</td>'
+        +'<td>'+(k.revoked?'':'<button class="g" onclick="revoke('+k.id+')">폐기</button>')+'</td></tr>';}).join('')||'<tr><td colspan="5" style="color:#8a93a3">아직 키가 없습니다.</td></tr>')
+      +'</tbody></table>';
+  });
+}
+function mkKey(){
+  var name=($('kn')||{}).value||'원가계산서 프로그램';
+  api('/api/costdbi/keys',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name})}).then(function(d){
+    if(!d.ok){alert(d.error||'오류');return;}
+    $('keyout').innerHTML='<div class="keybox">'+esc(d.key)+'</div><div style="color:#c0392b;font-size:13px;margin-top:6px">⚠ 지금 복사해 두세요 — 다시 볼 수 없습니다.</div>';
+    loadKeys();
+  });
+}
+function revoke(id){ if(!confirm('이 키를 폐기할까요? 그 프로그램은 더 못 들어옵니다.'))return; api('/api/costdbi/keys/'+id+'/revoke',{method:'POST'}).then(loadKeys); }
+function loadShared(){
+  api('/api/costdbi/store/admin').then(function(d){
+    if(!d.ok){$('shared').innerHTML='';return;}
+    var kn={set:'기준정보 판',single:'단품',weld:'용접품'};
+    $('shared').innerHTML='<div class="card"><b>공유 원가 자료 현황</b><table style="margin-top:8px"><thead><tr><th>구분</th><th class="r">레코드 수</th><th class="r">삭제됨</th></tr></thead><tbody>'
+      +(d.counts||[]).map(function(c){return '<tr><td>'+esc(kn[c.kind]||c.kind)+'</td><td class="r">'+((c.n||0)-(c.del||0))+'</td><td class="r">'+(c.del||0)+'</td></tr>';}).join('')
+      +'</tbody></table>'+(d.last?'<div style="color:#6b7684;font-size:13px;margin-top:10px">마지막 변경: '+esc(d.last.updated_by_name||'')+' · '+esc(d.last.updated_at||'')+'</div>':'')+'</div>';
+  });
+}
+
+/* ═══════════ 상세 (확정 원가계산서 한 장) ═══════════ */
+var ME=null;
+function showDetail(id){
+  api('/api/costdbi/sheets/'+id+'/full').then(function(d){
+    var A=$('app');
+    if(!d.ok){A.innerHTML='<div class="wrap"><div class="empty">'+esc(d.error||'없는 원가계산서')+'</div></div>';return;}
+    var s=d.sheet, doc=s.doc||{};
+    var h='<div class="wrap"><div class="bar noprint"><button class="g" onclick="go(\'/costdbi\')">← 목록</button>'
+      +(s.has_xlsx?'<a class="g" style="text-decoration:none" href="/api/costdbi/sheets/'+id+'/xlsx">⬇ 엑셀 받기</a>':'')
+      +'<button class="g" onclick="print()">🖨 인쇄</button>'
+      +'<span style="flex:1"></span><span class="pill">'+esc(KN[s.kind]||s.kind)+' · rev'+s.rev+'</span></div>';
+    h+='<div class="doc">';
+    h+='<h1>'+esc(doc.title||'원 가 계 산 서')+'</h1>';
+    if(s.has_photo)h+='<div style="text-align:center;margin-bottom:14px"><img src="/api/costdbi/sheets/'+id+'/photo" style="max-width:260px;max-height:200px;border:1px solid #e3e8f0;border-radius:8px"></div>';
+    if(doc.header&&doc.header.length)h+='<div class="hdr">'+doc.header.map(function(r){return '<div class="row"><b>'+esc(r[0])+'</b><span>'+esc(r[1])+'</span></div>';}).join('')+'</div>';
+    (doc.tables||[]).forEach(function(t){
+      h+='<div class="dt"><div class="t">'+esc(t.title||'')+'</div><table><thead><tr>'+(t.columns||[]).map(function(c){return '<th>'+esc(c)+'</th>';}).join('')+'</tr></thead><tbody>'
+        +(t.rows||[]).map(function(row){return '<tr>'+row.map(function(cell){var num=/^[\d,.\-]+$/.test(String(cell).trim());return '<td class="'+(num?'r':'')+'">'+esc(cell)+'</td>';}).join('')+'</tr>';}).join('')
+        +'</tbody></table></div>';
+    });
+    if(doc.summary&&doc.summary.length)h+='<div class="dt"><div class="t">원가 요약</div><table class="sum"><tbody>'
+      +doc.summary.map(function(r){var tot=r.total?' tot':'';return '<tr><td class="'+tot.trim()+'">'+esc(r.label)+'</td><td class="'+tot.trim()+'" style="color:#8a93a3">'+esc(r.note||'')+'</td><td class="r'+tot+'">'+esc(r.value)+'</td></tr>';}).join('')
+      +'</tbody></table></div>';
+    if(doc.remarks)h+='<div class="dt"><div class="t">비고</div><div style="white-space:pre-wrap">'+esc(doc.remarks)+'</div></div>';
+    h+='</div>';
+    if(d.revisions&&d.revisions.length>1)h+='<div class="card noprint" style="margin-top:14px"><b>리비전</b><table style="margin-top:8px"><thead><tr><th>rev</th><th class="r">견적가</th><th>일시</th><th></th></tr></thead><tbody>'
+      +d.revisions.map(function(r){return '<tr><td>rev'+r.rev+(r.id===s.id?' <span class="pill">현재</span>':'')+'</td><td class="r">'+won(r.price)+'</td><td>'+esc(String(r.created_at||'').slice(0,16))+'</td><td>'+(r.id===s.id?'':'<a class="g" style="text-decoration:none" href="/costdbi/'+r.id+'">보기</a>')+'</td></tr>';}).join('')
+      +'</tbody></table></div>';
+    A.innerHTML=h+'</div>';
+  });
+}
+
+/* 로그인 이름 (작성자 기본값용) */
+api('/api/costdbi/ping').then(function(d){ if(d&&d.ok&&d.user)ME=d.user; });
 </script>
 </body>
 </html>

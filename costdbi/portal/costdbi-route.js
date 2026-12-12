@@ -20,7 +20,7 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 
-const VERSION = 'costdbi-portal 1.0';
+const VERSION = 'costdbi-portal 1.1';
 const MB = 1024 * 1024;
 
 module.exports = function mountCostdbi(app, ctx) {
@@ -315,10 +315,63 @@ module.exports = function mountCostdbi(app, ctx) {
     res.json({ ok: true, rev, seq });
   });
 
-  //  화면
+  // ════════════════════════════════════════════════════════════
+  //  작성 화면용 — 레코드 하나 읽기 / 종류별 목록 / 품목별 현황
+  //  (포털은 입력·저장만 한다. 계산은 윈도우 프로그램이 한다.)
+  // ════════════════════════════════════════════════════════════
+  //  레코드 하나 (작성 화면이 연다). 없으면 record:null (새로 만들 수 있게)
+  app.get('/api/costdbi/store/:kind/:id', needAuth(async (req, res) => {
+    const kind = req.params.kind, id = req.params.id;
+    if (!KIND_OK[kind] || !idOk(id)) return res.status(404).json({ ok: false, error: '잘못된 kind/id 입니다.' });
+    const r = await one('SELECT kind, id, rev, deleted, data_json, updated_by_name, updated_at FROM costdbi_record WHERE kind = ? AND id = ?', [kind, id]);
+    if (!r || r.deleted) return res.json({ ok: true, record: null });
+    res.json({ ok: true, record: { kind: r.kind, id: r.id, rev: r.rev, updated_by_name: r.updated_by_name, updated_at: fmtDt(r.updated_at), data: parse(r.data_json) } });
+  }));
+
+  //  종류별 목록 (기준정보 판 고르기·공유자료 보기). 가벼운 요약만.
+  app.get('/api/costdbi/list/:kind', needAuth(async (req, res) => {
+    const kind = req.params.kind;
+    if (!KIND_OK[kind]) return res.status(404).json({ ok: false, error: '잘못된 kind 입니다.' });
+    const rows = await all('SELECT id, rev, data_json, updated_by_name, updated_at FROM costdbi_record WHERE kind = ? AND deleted = 0 ORDER BY updated_at DESC', [kind]);
+    const out = rows.map((r) => { const d = parse(r.data_json) || {}; return { id: r.id, rev: r.rev, updated_by_name: r.updated_by_name, updated_at: fmtDt(r.updated_at), 품번: d['품번'] || null, 품명: d['품명'] || null, 모델: d['모델'] || null, 고객사: d['고객사'] || null, 업체: d['업체'] || null, 적용일: d['적용일'] || null, 메모: d['메모'] || null }; });
+    jsonGz(req, res, { ok: true, kind, records: out });
+  }));
+
+  //  품목별 현황 — 품목 마스터 + (그 품목의)레코드 + 확정본(sheet) → 상태
+  //    상태: 없음 / 작성중(레코드가 확정본보다 새로움) / 확정(확정본이 최신)
+  app.get('/api/costdbi/status', needAuth(async (req, res) => {
+    if (typeof ctx.searchItems !== 'function') return res.status(501).json({ ok: false, error: 'searchItems 를 연결해 주세요(설치안내).' });
+    const q = (req.query.q || '').toString().slice(0, 100);
+    const limit = Math.min(500, +req.query.limit || 500);
+    const items = await ctx.searchItems(q, { customer: req.query.customer, kind: req.query.kind, limit });
+    //  단품·용접품 레코드를 한 번에 읽어 품목에 맞춘다 (포털ID 우선, 없으면 품번)
+    const recs = await all("SELECT kind, id, rev, data_json, updated_by_name, updated_at FROM costdbi_record WHERE kind IN ('single','weld') AND deleted = 0", []);
+    const byPortal = {}, byPart = {};
+    for (const r of recs) { const d = parse(r.data_json) || {}; const info = { kind: r.kind, id: r.id, rev: r.rev, updated_by_name: r.updated_by_name, updated_at: r.updated_at, 품번: d['품번'] || null }; if (d['포털ID'] != null) byPortal[String(d['포털ID'])] = info; if (d['품번']) byPart[String(d['품번']).trim().toUpperCase()] = info; }
+    const out = [];
+    for (const it of (items || [])) {
+      const rec = (it.id != null && byPortal[String(it.id)]) || (it.part_no && byPart[String(it.part_no).trim().toUpperCase()]) || null;
+      let sheet = null, sheetRaw = null;
+      if (it.part_no) { const s = await one('SELECT id, price, rev, kind, created_at FROM costdbi_sheet WHERE part_no = ? AND is_latest = 1 ORDER BY id DESC', [it.part_no]).catch(() => null); if (s) { sheetRaw = s.created_at; sheet = { id: s.id, price: s.price, rev: s.rev, kind: s.kind, created_at: fmtDt(s.created_at) }; } }
+      let status = '없음';
+      if (rec && sheetRaw) status = (new Date(rec.updated_at).getTime() > new Date(sheetRaw).getTime()) ? '작성중' : '확정';
+      else if (rec) status = '작성중';
+      else if (sheet) status = '확정';
+      out.push({ item: { id: it.id, part_no: it.part_no, part_name: it.part_name || it.name || '', model: it.model || '', customer: it.customer || '', kind: it.kind || '', spec: it.spec || '', has_img: !!(it.has_img || it.image || it.photo) },
+        record: rec ? { kind: rec.kind, id: rec.id, rev: rec.rev, updated_by_name: rec.updated_by_name, updated_at: fmtDt(rec.updated_at) } : null,
+        sheet, status });
+    }
+    jsonGz(req, res, { ok: true, items: out });
+  }));
+
+  //  화면  (std·edit 를 :id 보다 먼저 — express 는 먼저 걸린 게 이김)
   const PAGE = ctx.page || path.join(__dirname, 'costdbi-page.html');
-  app.get('/costdbi', needLogin, (req, res) => { if (fs.existsSync(PAGE)) res.sendFile(PAGE); else res.status(404).send('원가계산서 화면(costdbi-page.html)이 없습니다.'); });
-  app.get('/costdbi/:id', needLogin, (req, res) => { if (fs.existsSync(PAGE)) res.sendFile(PAGE); else res.status(404).send('원가계산서 화면이 없습니다.'); });
+  const sendPage = (req, res) => { if (fs.existsSync(PAGE)) res.sendFile(PAGE); else res.status(404).send('원가계산서 화면(costdbi-page.html)이 없습니다.'); };
+  app.get('/costdbi', needLogin, sendPage);
+  app.get('/costdbi/std', needLogin, sendPage);
+  app.get('/costdbi/program', needLogin, sendPage);
+  app.get('/costdbi/edit/:kind/:id', needLogin, sendPage);
+  app.get('/costdbi/:id', needLogin, sendPage);
 
   // ── 공통 ──────────────────────────────────────────────────────
   function parse(s) { if (s == null) return null; if (typeof s === 'object') return s; try { return JSON.parse(s); } catch (e) { return null; } }
