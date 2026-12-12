@@ -1,0 +1,329 @@
+//  💰 원가계산서(DBI) — 포털에 넣는 조각 (costdbi-route.js)
+//
+//   윈도우 「원가계산서」 프로그램이 포털의 품목 자료를 불러와 원가계산서를 쓰고, 그 결과·공유 원가자료를
+//   포털에 올려 포털에서 보게 한다. 포털은 **다시 계산하지 않고** 받은 것을 저장·표시만 한다.
+//
+//   넣는 법: 이 파일을 포털 폴더(server.js 옆)에 두고, 세션(express-session)이 붙은 뒤 한 줄:
+//       require('./costdbi-route')(app, {
+//         db: faxDb,                               // async (sql, params[]) => rows  (fax 와 같은 실행기)
+//         searchItems: (q, f) => [...],            // 품목 마스터 검색 (아래 ctx 설명)
+//         itemImage:   (id) => ({buffer, contentType}) | path | null,
+//       });
+//   그리고 costdbi-schema.sql 을 DB 에 한 번 적용. 자세한 건 설치안내.txt.
+//
+//   ⚠ 보안: 프로그램은 사람 로그인(2FA·문지기·IP잠금)을 흉내 내지 않는다 — **연결 키(Bearer)**로만.
+//      /api/costdbi/* 는 CSRF·페이지권한 미들웨어가 Bearer 요청을 막지 않도록(설치안내).
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const zlib = require('zlib');
+
+const VERSION = 'costdbi-portal 1.0';
+const MB = 1024 * 1024;
+
+module.exports = function mountCostdbi(app, ctx) {
+  ctx = ctx || {};
+  const DIALECT = ctx.dialect || 'mysql';
+  const rawDb = ctx.db;
+  if (typeof rawDb !== 'function') console.warn('[costdbi] ⚠ ctx.db 가 없습니다 — 포털 DB 실행기를 넘겨 주세요.');
+  const all = async (sql, p) => (typeof rawDb === 'function' ? (await rawDb(sql, p || [])) || [] : []);
+  const one = async (sql, p) => (await all(sql, p))[0] || null;
+  const run = async (sql, p) => { await all(sql, p); };
+  const nowFn = () => (DIALECT === 'mssql' ? 'SYSDATETIME()' : 'CURRENT_TIMESTAMP');
+
+  const STORE = ctx.dir || process.env.COSTDBI_DIR || path.join(__dirname, 'costdbi-store');
+  fs.mkdirSync(STORE, { recursive: true });
+
+  // ── 로그인한 사람 (fax·bigfile 과 같은 잣대) ──────────────────
+  const userOf = ctx.user || ((req) => {
+    const u = (req.session && (req.session.user || req.session.member)) || null;
+    if (!u) return null;
+    return { id: u.id != null ? u.id : (u.uid != null ? u.uid : u.userId), name: u.name || u.nick || u.username || '', admin: !!(u.admin || u.is_admin), username: u.username || u.loginid || '' };
+  });
+  const hasQuote = ctx.hasQuote || (() => true);   // 견적·원가 권한 — 포털이 알려 주면 그걸, 없으면 통과
+  const isAdmin = ctx.isAdmin || ((u) => !!(u && u.admin));
+  const logAct = (actor, detail) => { if (typeof ctx.log === 'function') { try { ctx.log(actor, detail); } catch (e) {} } };
+
+  function clientIp(req) {
+    let ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
+    if (ip.startsWith('::ffff:')) ip = ip.slice(7);
+    return ip;
+  }
+  const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+  // ── 들어온 사람 가리기: 세션 OR 연결 키(Bearer) ──────────────
+  async function resolveAuth(req) {
+    const bearer = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+    if (bearer) {
+      const k = await one('SELECT * FROM costdbi_key WHERE key_hash = ? AND revoked = 0', [sha256(bearer)]);
+      if (!k) return null;
+      const u = { id: k.user_id, name: k.user_name || '', username: k.user_name || '', admin: false, _key: k };
+      if (!hasQuote(u)) return null;
+      run('UPDATE costdbi_key SET last_used_at = ' + nowFn() + ', last_ip = ? WHERE id = ?', [clientIp(req), k.id]).catch(() => {});
+      return { user: u, via: 'key', keyName: k.name };
+    }
+    const su = userOf(req);
+    if (su && hasQuote(su)) return { user: su, via: 'session' };
+    return null;
+  }
+  //  API 문지기 — 실패는 401 JSON (세션·2FA·문지기 안 탐)
+  function needAuth(handler) {
+    return async (req, res) => {
+      let a; try { a = await resolveAuth(req); } catch (e) { return res.status(500).json({ ok: false, error: '서버 오류: ' + e.message }); }
+      if (!a) return res.status(401).json({ ok: false, error: '로그인 또는 연결 키가 필요합니다(견적·원가 권한).' });
+      req.auth = a;
+      try { await handler(req, res); } catch (e) { console.error('[costdbi]', e); if (!res.headersSent) res.status(500).json({ ok: false, error: '서버 오류: ' + e.message }); }
+    };
+  }
+  //  화면은 세션 로그인만
+  function needLogin(req, res, next) {
+    const u = userOf(req);
+    if (u) { req.me = u; return next(); }
+    res.redirect('/?next=' + encodeURIComponent(req.originalUrl || '/costdbi'));
+  }
+
+  //  본문 읽개(JSON) — 전역 express.json 이 있으면 그걸, 없으면 우리 것. 큰 본문 허용.
+  function body(limitMB) {
+    const LIM = (limitMB || 20) * MB;
+    return (req, res, next) => {
+      if (req.body && typeof req.body === 'object') return next();
+      let size = 0; const chunks = []; let over = false;
+      req.on('data', (c) => { size += c.length; if (size > LIM) { over = true; req.destroy(); } else chunks.push(c); });
+      req.on('end', () => { if (over) return res.status(413).json({ ok: false, error: '본문이 너무 큽니다.' }); try { req.body = chunks.length ? JSON.parse(Buffer.concat(chunks)) : {}; } catch (e) { req.body = {}; } next(); });
+      req.on('error', () => { if (!res.headersSent) res.status(400).json({ ok: false, error: '본문 오류' }); });
+    };
+  }
+  const jsonGz = (req, res, obj) => {
+    const s = JSON.stringify(obj);
+    if (/gzip/.test(req.headers['accept-encoding'] || '') && s.length > 4096) {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      return res.end(zlib.gzipSync(s));
+    }
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(s);
+  };
+
+  // ════════════════════════════════════════════════════════════
+  //  연결 키 — 로그인한 사람이 자기 키를 만든다(만들 때 한 번만 보여 줌)
+  // ════════════════════════════════════════════════════════════
+  app.get('/api/costdbi/keys', needLogin, async (req, res) => {
+    const rows = await all('SELECT id, name, created_at, last_used_at, last_ip, revoked FROM costdbi_key WHERE user_id = ? ORDER BY id DESC', [req.me.id]);
+    res.json({ ok: true, keys: rows });
+  });
+  app.post('/api/costdbi/keys', needLogin, body(1), async (req, res) => {
+    if (!hasQuote(req.me)) return res.status(403).json({ ok: false, error: '견적·원가 권한이 필요합니다.' });
+    const name = ((req.body && req.body.name) || '원가계산서 프로그램').toString().slice(0, 80);
+    const secret = 'hk_' + crypto.randomBytes(32).toString('base64url');
+    await run('INSERT INTO costdbi_key (user_id, user_name, name, key_hash) VALUES (?,?,?,?)', [req.me.id, req.me.name || req.me.username || '', name, sha256(secret)]);
+    logAct('원가계산서 프로그램', '연결 키 발급: ' + name);
+    res.json({ ok: true, key: secret, name, note: '이 키는 지금 한 번만 보입니다. 프로그램 설정에 넣어 두세요.' });
+  });
+  app.post('/api/costdbi/keys/:id/revoke', needLogin, async (req, res) => {
+    await run('UPDATE costdbi_key SET revoked = 1 WHERE id = ? AND user_id = ?', [+req.params.id, req.me.id]);
+    res.json({ ok: true });
+  });
+
+  // ════════════════════════════════════════════════════════════
+  //  v1 — ping · 품목 · 사진 · 원가계산서(sheets)
+  // ════════════════════════════════════════════════════════════
+  app.get('/api/costdbi/ping', needAuth(async (req, res) => {
+    res.json({ ok: true, user: { username: req.auth.user.username || '', name: req.auth.user.name || '' }, version: VERSION });
+  }));
+
+  app.get('/api/costdbi/items', needAuth(async (req, res) => {
+    if (typeof ctx.searchItems !== 'function') return res.status(501).json({ ok: false, error: 'searchItems 를 연결해 주세요(설치안내).' });
+    const q = (req.query.q || '').toString().slice(0, 100);
+    const limit = Math.min(300, +req.query.limit || 300);
+    const items = await ctx.searchItems(q, { customer: req.query.customer, kind: req.query.kind, limit });
+    //  각 품목에 올라온 원가계산서(최신)가 있으면 붙인다
+    const out = [];
+    for (const it of (items || [])) {
+      let sheet = null;
+      if (it.part_no) { const s = await one('SELECT id, price, rev, updated_at FROM costdbi_sheet WHERE part_no = ? AND is_latest = 1 ORDER BY id DESC', [it.part_no]).catch(() => null); if (s) sheet = { id: s.id, price: s.price, rev: s.rev, updated_at: s.updated_at }; }
+      out.push(Object.assign({}, it, { sheet }));
+    }
+    jsonGz(req, res, { ok: true, items: out });
+  }));
+
+  app.get('/api/costdbi/items/:id/img', needAuth(async (req, res) => {
+    if (typeof ctx.itemImage !== 'function') return res.status(404).end();
+    try {
+      const im = await ctx.itemImage(req.params.id);
+      if (!im) return res.status(404).end();
+      if (typeof im === 'string') { if (!fs.existsSync(im)) return res.status(404).end(); return fs.createReadStream(im).pipe(res); }
+      if (im.contentType) res.setHeader('Content-Type', im.contentType);
+      res.end(im.buffer);
+    } catch (e) { res.status(404).end(); }
+  }));
+
+  //  원가계산서 올리기 — (part_no, kind) 열쇠, 다시 오면 새 리비전
+  app.post('/api/costdbi/sheets', body(16), needAuth(async (req, res) => {
+    const b = req.body || {};
+    if (!b.part_no || !b.kind) return res.status(400).json({ ok: false, error: 'part_no, kind 가 필요합니다.' });
+    const dir = path.join(STORE, 'sheet'); fs.mkdirSync(dir, { recursive: true });
+    const base = (b.part_no + '_' + b.kind).replace(/[^\w.-]/g, '_') + '_' + Date.now();
+    let photoFile = null, xlsxFile = null;
+    try {
+      if (b.photo && /^data:.*;base64,/.test(b.photo)) { const d = Buffer.from(b.photo.split(',')[1], 'base64'); photoFile = base + '.png'; fs.writeFileSync(path.join(dir, photoFile), d); }
+      if (b.xlsx) { const d = Buffer.from(b.xlsx, 'base64'); xlsxFile = base + '.xlsx'; fs.writeFileSync(path.join(dir, xlsxFile), d); }
+    } catch (e) { return res.status(400).json({ ok: false, error: '첨부 저장 실패: ' + e.message }); }
+    //  이전 최신 → rev+1, 이전 것 is_latest=0 (보존)
+    const prev = await one('SELECT rev FROM costdbi_sheet WHERE part_no = ? AND kind = ? AND is_latest = 1', [b.part_no, b.kind]);
+    const rev = prev ? (prev.rev + 1) : 1;
+    await run('UPDATE costdbi_sheet SET is_latest = 0 WHERE part_no = ? AND kind = ?', [b.part_no, b.kind]);
+    await run('INSERT INTO costdbi_sheet (part_no, kind, part_name, model, customer, price, rev, summary_json, errors_json, doc_json, photo_file, xlsx_file, client, calc_at, created_by, is_latest) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)',
+      [b.part_no, String(b.kind).slice(0, 12), b.part_name || null, b.model || null, b.customer || null, b.price != null ? +b.price : null, rev,
+       JSON.stringify(b.summary || null), JSON.stringify(b.errors || null), JSON.stringify(b.doc || null), photoFile, xlsxFile, (b.client || '').slice(0, 40), (b.calc_at || '').slice(0, 20), req.auth.user.id]);
+    const row = await one('SELECT id FROM costdbi_sheet WHERE part_no = ? AND kind = ? AND is_latest = 1', [b.part_no, b.kind]);
+    logAct('원가계산서 프로그램', '원가계산서 올림: ' + b.part_no + ' / ' + b.kind + ' rev' + rev);
+    res.json({ ok: true, id: row ? row.id : null, rev, url: '/costdbi/' + (row ? row.id : '') });
+  }));
+
+  app.get('/api/costdbi/sheets', needAuth(async (req, res) => {
+    const w = ['is_latest = 1'], p = [];
+    if (req.query.part_no) { w.push('part_no = ?'); p.push(req.query.part_no); }
+    if (req.query.q) { w.push('(part_no LIKE ? OR part_name LIKE ? OR model LIKE ? OR customer LIKE ?)'); const s = '%' + String(req.query.q).slice(0, 60) + '%'; p.push(s, s, s, s); }
+    const rows = await all('SELECT id, part_no, kind, part_name, model, customer, price, rev, created_by, created_at FROM costdbi_sheet WHERE ' + w.join(' AND ') + ' ORDER BY created_at DESC', p);
+    res.json({ ok: true, sheets: rows.map((r) => Object.assign({}, r, { url: '/costdbi/' + r.id })) });
+  }));
+
+  //  상세(화면용) — doc 포함
+  app.get('/api/costdbi/sheets/:id/full', needLogin, async (req, res) => {
+    const r = await one('SELECT * FROM costdbi_sheet WHERE id = ?', [+req.params.id]);
+    if (!r) return res.status(404).json({ ok: false, error: '없는 원가계산서' });
+    const revs = await all('SELECT id, rev, price, created_at FROM costdbi_sheet WHERE part_no = ? AND kind = ? ORDER BY rev DESC', [r.part_no, r.kind]);
+    res.json({ ok: true, sheet: { id: r.id, part_no: r.part_no, kind: r.kind, part_name: r.part_name, model: r.model, customer: r.customer, price: r.price, rev: r.rev, client: r.client, calc_at: r.calc_at, created_at: r.created_at, has_photo: !!r.photo_file, has_xlsx: !!r.xlsx_file, doc: parse(r.doc_json), summary: parse(r.summary_json), errors: parse(r.errors_json) }, revisions: revs.map((x) => Object.assign({}, x, { url: '/costdbi/' + x.id })) });
+  });
+  app.get('/api/costdbi/sheets/:id/xlsx', fileServe('xlsx_file', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.xlsx'));
+  app.get('/api/costdbi/sheets/:id/photo', fileServe('photo_file', 'image/png', '.png'));
+  function fileServe(col, ctype, ext) {
+    return async (req, res) => {
+      let a = userOf(req); if (!a) { try { a = (await resolveAuth(req)) && (await resolveAuth(req)).user; } catch (e) {} }
+      if (!a) return res.status(401).send('로그인이 필요합니다.');
+      const r = await one('SELECT ' + col + ' AS f FROM costdbi_sheet WHERE id = ?', [+req.params.id]);
+      if (!r || !r.f) return res.status(404).end();
+      const fp = path.join(STORE, 'sheet', r.f);
+      if (!fp.startsWith(STORE) || !fs.existsSync(fp)) return res.status(404).end();
+      res.setHeader('Content-Type', ctype);
+      res.setHeader('Content-Disposition', 'inline; filename="costdbi-' + req.params.id + ext + '"');
+      fs.createReadStream(fp).pipe(res);
+    };
+  }
+
+  // ════════════════════════════════════════════════════════════
+  //  v2 — 공유 원가 자료 store (set/single/weld), rev·seq·충돌(409)
+  // ════════════════════════════════════════════════════════════
+  const KIND_OK = { set: 1, single: 1, weld: 1 };
+  const idOk = (s) => /^[A-Za-z0-9_-]{1,40}$/.test(s || '');
+  async function bumpSeq() {
+    //  전체 변경 순번 +1 (한 줄짜리 표). 엄밀히는 트랜잭션 권장 — ctx.tx 를 주면 그 안에서 부른다.
+    await run('UPDATE costdbi_seq SET value = value + 1 WHERE one = 1');
+    const r = await one('SELECT value FROM costdbi_seq WHERE one = 1');
+    return r ? r.value : 0;
+  }
+
+  app.get('/api/costdbi/store', needAuth(async (req, res) => {
+    const since = Math.max(0, +req.query.since || 0);
+    const rows = await all('SELECT kind, id, rev, seq, deleted, data_json, updated_by_name, updated_at FROM costdbi_record WHERE seq > ? ORDER BY seq', [since]);
+    const cur = await one('SELECT value FROM costdbi_seq WHERE one = 1');
+    const records = rows.map((r) => ({ kind: r.kind, id: r.id, rev: r.rev, seq: r.seq, deleted: r.deleted ? 1 : 0, updated_by_name: r.updated_by_name, updated_at: fmtDt(r.updated_at), data: r.deleted ? null : parse(r.data_json) }));
+    jsonGz(req, res, { ok: true, seq: cur ? cur.value : 0, records });
+  }));
+
+  app.put('/api/costdbi/store/:kind/:id', body(20), needAuth(async (req, res) => {
+    const kind = req.params.kind, id = req.params.id;
+    if (!KIND_OK[kind] || !idOk(id)) return res.status(404).json({ ok: false, error: '잘못된 kind/id 입니다.' });
+    const b = req.body || {};
+    const baseRev = +b.base_rev || 0;
+    const ex = await one('SELECT rev, deleted FROM costdbi_record WHERE kind = ? AND id = ?', [kind, id]);
+    const who = req.auth.user;
+    const writeFn = async () => {
+      if (!ex && baseRev === 0) {
+        const seq = await bumpSeq();
+        await run('INSERT INTO costdbi_record (kind, id, rev, seq, deleted, data_json, updated_by, updated_by_name, updated_at) VALUES (?,?,?,?,0,?,?,?,' + nowFn() + ')', [kind, id, 1, seq, jstr(b.data), who.id, who.name || '']);
+        await hist(kind, id, 1, 0, b.data, who);
+        return { rev: 1, seq };
+      }
+      if (ex && baseRev === ex.rev) {
+        const seq = await bumpSeq(); const rev = ex.rev + 1;
+        await run('UPDATE costdbi_record SET rev = ?, seq = ?, deleted = 0, data_json = ?, updated_by = ?, updated_by_name = ?, updated_at = ' + nowFn() + ' WHERE kind = ? AND id = ?', [rev, seq, jstr(b.data), who.id, who.name || '', kind, id]);
+        await hist(kind, id, rev, 0, b.data, who);
+        return { rev, seq };
+      }
+      return null; // 충돌
+    };
+    const r = ctx.tx ? await ctx.tx(writeFn) : await writeFn();
+    if (!r) return conflict(res, kind, id);
+    logAct('원가계산서 프로그램', '공유자료 저장: ' + kind + '/' + id + ' rev' + r.rev);
+    const row = await one('SELECT updated_at FROM costdbi_record WHERE kind = ? AND id = ?', [kind, id]);
+    res.json({ ok: true, rev: r.rev, seq: r.seq, updated_at: fmtDt(row && row.updated_at) });
+  }));
+
+  app.delete('/api/costdbi/store/:kind/:id', needAuth(async (req, res) => {
+    const kind = req.params.kind, id = req.params.id;
+    if (!KIND_OK[kind] || !idOk(id)) return res.status(404).json({ ok: false, error: '잘못된 kind/id 입니다.' });
+    const baseRev = +req.query.base_rev || 0;
+    const ex = await one('SELECT rev, deleted FROM costdbi_record WHERE kind = ? AND id = ?', [kind, id]);
+    if (!ex || baseRev !== ex.rev) return conflict(res, kind, id);
+    const who = req.auth.user;
+    const writeFn = async () => {
+      const seq = await bumpSeq(); const rev = ex.rev + 1;
+      await run('UPDATE costdbi_record SET rev = ?, seq = ?, deleted = 1, updated_by = ?, updated_by_name = ?, updated_at = ' + nowFn() + ' WHERE kind = ? AND id = ?', [rev, seq, who.id, who.name || '', kind, id]);
+      await hist(kind, id, rev, 1, null, who);
+      return { rev, seq };
+    };
+    const r = ctx.tx ? await ctx.tx(writeFn) : await writeFn();
+    logAct('원가계산서 프로그램', '공유자료 삭제: ' + kind + '/' + id + ' rev' + r.rev);
+    const row = await one('SELECT updated_at FROM costdbi_record WHERE kind = ? AND id = ?', [kind, id]);
+    res.json({ ok: true, rev: r.rev, seq: r.seq, updated_at: fmtDt(row && row.updated_at) });
+  }));
+
+  async function conflict(res, kind, id) {
+    const c = await one('SELECT rev, deleted, updated_by_name, updated_at, data_json FROM costdbi_record WHERE kind = ? AND id = ?', [kind, id]);
+    res.status(409).json({ ok: false, error: (c && c.updated_by_name ? c.updated_by_name + '님이' : '다른 사람이') + ' 먼저 고쳤습니다.', current: c ? { rev: c.rev, deleted: c.deleted ? 1 : 0, updated_by_name: c.updated_by_name, updated_at: fmtDt(c.updated_at), data: c.deleted ? null : parse(c.data_json) } : null });
+  }
+  async function hist(kind, id, rev, deleted, data, who) {
+    await run('INSERT INTO costdbi_record_hist (kind, id, rev, deleted, data_json, updated_by, updated_by_name, updated_at) VALUES (?,?,?,?,?,?,?,' + nowFn() + ')', [kind, id, rev, deleted, deleted ? null : jstr(data), who.id, who.name || '']);
+  }
+
+  //  관리자용 — 공유 원가자료 현황 + 리비전 + 되살리기
+  app.get('/api/costdbi/store/admin', needLogin, async (req, res) => {
+    if (!isAdmin(req.me)) return res.status(403).json({ ok: false, error: '관리자만' });
+    const counts = await all('SELECT kind, COUNT(*) AS n, SUM(deleted) AS del FROM costdbi_record GROUP BY kind', []);
+    const last = await one('SELECT updated_by_name, updated_at FROM costdbi_record ORDER BY seq DESC', []);
+    res.json({ ok: true, counts, last: last ? { updated_by_name: last.updated_by_name, updated_at: fmtDt(last.updated_at) } : null });
+  });
+  app.get('/api/costdbi/store/:kind/:id/hist', needLogin, async (req, res) => {
+    if (!isAdmin(req.me)) return res.status(403).json({ ok: false, error: '관리자만' });
+    const rows = await all('SELECT rev, deleted, updated_by_name, updated_at FROM costdbi_record_hist WHERE kind = ? AND id = ? ORDER BY rev DESC', [req.params.kind, req.params.id]);
+    res.json({ ok: true, revisions: rows.map((r) => ({ rev: r.rev, deleted: r.deleted ? 1 : 0, updated_by_name: r.updated_by_name, updated_at: fmtDt(r.updated_at) })) });
+  });
+  app.post('/api/costdbi/store/:kind/:id/restore/:rev', needLogin, async (req, res) => {
+    if (!isAdmin(req.me)) return res.status(403).json({ ok: false, error: '관리자만' });
+    const { kind, id } = req.params;
+    const h = await one('SELECT data_json, deleted FROM costdbi_record_hist WHERE kind = ? AND id = ? AND rev = ?', [kind, id, +req.params.rev]);
+    if (!h) return res.status(404).json({ ok: false, error: '없는 리비전' });
+    const ex = await one('SELECT rev FROM costdbi_record WHERE kind = ? AND id = ?', [kind, id]);
+    const seq = await bumpSeq(); const rev = (ex ? ex.rev : 0) + 1;
+    if (ex) await run('UPDATE costdbi_record SET rev = ?, seq = ?, deleted = ?, data_json = ?, updated_by = ?, updated_by_name = ?, updated_at = ' + nowFn() + ' WHERE kind = ? AND id = ?', [rev, seq, h.deleted ? 1 : 0, h.data_json, req.me.id, req.me.name || '', kind, id]);
+    else await run('INSERT INTO costdbi_record (kind, id, rev, seq, deleted, data_json, updated_by, updated_by_name, updated_at) VALUES (?,?,?,?,?,?,?,?,' + nowFn() + ')', [kind, id, rev, seq, h.deleted ? 1 : 0, h.data_json, req.me.id, req.me.name || '']);
+    await run('INSERT INTO costdbi_record_hist (kind, id, rev, deleted, data_json, updated_by, updated_by_name, updated_at) VALUES (?,?,?,?,?,?,?,' + nowFn() + ')', [kind, id, rev, h.deleted ? 1 : 0, h.data_json, req.me.id, req.me.name || '']);
+    logAct('원가계산서(되살리기)', kind + '/' + id + ' → rev' + req.params.rev + ' 로');
+    res.json({ ok: true, rev, seq });
+  });
+
+  //  화면
+  const PAGE = ctx.page || path.join(__dirname, 'costdbi-page.html');
+  app.get('/costdbi', needLogin, (req, res) => { if (fs.existsSync(PAGE)) res.sendFile(PAGE); else res.status(404).send('원가계산서 화면(costdbi-page.html)이 없습니다.'); });
+  app.get('/costdbi/:id', needLogin, (req, res) => { if (fs.existsSync(PAGE)) res.sendFile(PAGE); else res.status(404).send('원가계산서 화면이 없습니다.'); });
+
+  // ── 공통 ──────────────────────────────────────────────────────
+  function parse(s) { if (s == null) return null; if (typeof s === 'object') return s; try { return JSON.parse(s); } catch (e) { return null; } }
+  function jstr(o) { try { return JSON.stringify(o == null ? null : o); } catch (e) { return 'null'; } }
+  function fmtDt(d) { if (!d) return null; try { const t = new Date(d); if (isNaN(t)) return String(d); const z = (n) => String(n).padStart(2, '0'); return t.getFullYear() + '-' + z(t.getMonth() + 1) + '-' + z(t.getDate()) + ' ' + z(t.getHours()) + ':' + z(t.getMinutes()) + ':' + z(t.getSeconds()); } catch (e) { return String(d); } }
+
+  console.log('[costdbi] 💰 원가계산서 라우트 올림 · 저장소=' + STORE);
+};

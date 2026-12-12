@@ -1,0 +1,86 @@
+💰 한일 포털 — 원가계산서(DBI) 연동 설치 안내
+=================================================
+
+윈도우 「원가계산서」 프로그램이 포털의 품목 자료를 불러와 원가계산서를 쓰고,
+그 결과와 공유 원가자료(기준정보·단품·용접품)를 포털에 올려 포털에서 보게 하는 조각입니다.
+⚠ 포털은 원가를 **다시 계산하지 않습니다** — 프로그램이 보낸 값을 그대로 저장·표시만 합니다.
+   (프로그램의 반올림·관리비율 기본값이 DBI 엑셀과 달라, 포털이 다시 계산하면 금액이 달라집니다.)
+
+이 폴더의 파일
+    costdbi-route.js     포털에 넣는 길(엔드포인트)
+    costdbi-page.html    원가계산서 화면(/costdbi)
+    costdbi-schema.sql   DB 표 6개
+    설치안내.txt         (이 글)
+
+─────────────────────────────────────────────────────
+1. DB 표 만들기
+─────────────────────────────────────────────────────
+  costdbi-schema.sql 을 포털 DB 에 한 번 돌립니다(표 6개 + costdbi_seq 한 줄).
+  ⚠ 파일은 MySQL 기준입니다. MSSQL 이면 파일 맨 위 주석의 타입 바꾸기를 따르고 2번 ctx 에 dialect:'mssql'.
+
+─────────────────────────────────────────────────────
+2. 포털에 길 붙이기 (server.js)
+─────────────────────────────────────────────────────
+  costdbi-route.js · costdbi-page.html 을 포털 폴더(server.js 옆)에 두고, 세션 뒤에:
+
+      require('./costdbi-route')(app, {
+        db: faxDb,                                  // async (sql, params[]) => rows  (fax 와 같은 실행기, '?' 자리표시)
+        // dialect: 'mssql',
+        hasQuote:    (u) => u.perm_quote === true,  // 견적·원가 권한 확인 (없으면 모두 통과)
+        searchItems: faxSearchItems,                // ← 품목 마스터 검색 (아래 ★)
+        itemImage:   (id) => '/data/items/'+id+'.jpg', // ← 품목 사진(경로 또는 {buffer,contentType}) — 없으면 생략
+        // tx: (fn) => pool.transaction(fn),         // (선택) 공유자료 쓰기를 트랜잭션으로 — 동시 저장이 많으면 권장
+      });
+
+  ★ searchItems(q, {customer, kind, limit}) → item_master(active=1) 검색 결과 배열.
+    한 줄에:  { id, part_no, part_name, customer, kind, model, spec, material, thk, w, h, us, process, note, has_img, updated_at }
+    예:
+      async function faxSearchItems(q, f){
+        const like = '%'+(q||'')+'%';
+        return await faxDb(
+          "SELECT id, part_no, part_name, customer, kind, model, spec, material, thk, w, h, us, process, note, " +
+          "(img IS NOT NULL) AS has_img, updated_at FROM item_master " +
+          "WHERE active=1 AND (part_no LIKE ? OR part_name LIKE ? OR model LIKE ? OR old_part_no LIKE ? OR keyword LIKE ?) " +
+          "ORDER BY updated_at DESC LIMIT ?", [like,like,like,like,like, f.limit||300]);
+      }
+    (표·칸 이름은 포털에 맞춰 고치세요. 모르면 알려 주시면 맞춰 드립니다.)
+
+  포털 메뉴에 「원가계산서(DBI)」를 /costdbi 로 달아 주세요(권한 quote). 로그인해야 열립니다.
+  올라온 사진·엑셀은 포털 폴더 옆 costdbi-store\ 에 쌓입니다(백업 대상). 다른 곳:  dir: 'D:/portal-data/costdbi'
+
+  ⚠⚠ CSRF·페이지권한 미들웨어가 **/api/costdbi/* 의 Bearer 요청을 막지 않도록** 예외를 주세요.
+     프로그램은 세션·2FA·문지기를 타지 않고 연결 키(Bearer)로만 들어옵니다. (이 라우트가 스스로 키를 검사합니다.)
+
+─────────────────────────────────────────────────────
+3. 연결 키 (프로그램이 포털에 들어오는 열쇠)
+─────────────────────────────────────────────────────
+  사람이 /costdbi 화면 「프로그램 연결 키」에서 자기 키를 만듭니다(형식 hk_… , 만들 때 한 번만 보임, DB엔 해시만).
+  프로그램 설정에:  포털 주소(-ApiBase, 기본 https://work.hanil-steel.com) + 그 연결 키.
+  · 업로드·보고 권한만 · 키 주인이 활성·견적권한이어야 통과 · 폐기(revoke) 가능 · 활동기록에 「원가계산서 프로그램」.
+
+─────────────────────────────────────────────────────
+4. 엔드포인트 (요약)
+─────────────────────────────────────────────────────
+  연결 키(Bearer) 또는 로그인:
+    GET  /api/costdbi/ping                         연결 확인
+    GET  /api/costdbi/items?q=&customer=&kind=      품목 검색(올라온 원가계산서가 있으면 함께)
+    GET  /api/costdbi/items/:id/img                품목 사진
+    POST /api/costdbi/sheets                        원가계산서 올리기(같은 품번·구분이면 새 rev)
+    GET  /api/costdbi/sheets?q=&part_no=            목록(최신)
+    GET  /api/costdbi/sheets/:id/xlsx | /photo      엑셀·사진
+  공유 원가 자료(v2):
+    GET    /api/costdbi/store?since=0               since 보다 뒤 레코드 전부(gzip) — 동기화
+    PUT    /api/costdbi/store/:kind/:id  {base_rev,data}   저장(충돌이면 409 + 현재값)
+    DELETE /api/costdbi/store/:kind/:id?base_rev=N        소프트 삭제(409 가능)
+  화면(로그인):
+    GET  /costdbi · /costdbi/:id                    목록·연결키·공유자료 / 원가계산서 상세
+    GET  /api/costdbi/store/admin · /store/:kind/:id/hist · POST /store/:kind/:id/restore/:rev  (관리자)
+
+─────────────────────────────────────────────────────
+5. 메모
+─────────────────────────────────────────────────────
+  · 기존 cost_sheet / cost_part 와 섞지 않습니다 — 별도 표(costdbi_*)·별도 화면(/costdbi).
+  · 공유자료는 레코드마다 리비전을 모두 보관합니다(costdbi_record_hist). 관리자 화면에서 되살릴 수 있습니다.
+  · 오류 형식: {ok:false, error:"사람이 읽을 문장"} + 401/403/404/409/413.
+  · 경로·필드명을 바꿔야 하면 알려 주세요 — 프로그램 쪽을 맞추겠습니다(이 연동은 양쪽이 맞아야 돕니다).
+  · 운영 버전: costdbi-portal 1.0.
