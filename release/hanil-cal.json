@@ -1,7 +1,7 @@
 {
- "version": "1.4.2",
- "file": "hanil-cal-v1.4.2.exe",
- "size": 7608320,
- "sha256": "ae187fb1b3405d9fb1ef0bbc7830d7dea4a8024844a925e1d1dca25d30ba5353",
- "notes": "문서를 열면 「포털에 연결되지 않았습니다」 가 뜨던 것 고침"
+ "version": "1.5.0",
+ "file": "hanil-cal-v1.5.0.exe",
+ "size": 7631872,
+ "sha256": "e55885e6ced24f4ff619bf96b0a06db912ac7b120bf64fce1360eb71ef7270ca",
+ "notes": "30일 자동 로그인 · 포털 공용 일정 · 투명할 때 날짜 진하게"
 }

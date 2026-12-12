@@ -26,7 +26,7 @@ app.get('/', (req, res) => {
 app.post('/login', express.urlencoded({ extended: false }), (req, res) => {
   const u = USERS[req.body.username];
   if (!u || req.body.password !== '1234') return res.redirect('/?err=' + encodeURIComponent('아이디 또는 비밀번호가 틀립니다'));
-  req.session.user = u;
+  req.session.user = u; logins++;
   res.redirect(req.body.next || '/');
 });
 app.get('/logout', (req, res) => { req.session.destroy(() => res.redirect('/')); });
@@ -55,9 +55,16 @@ app.get('/api/appr/:id(\\d+)', need, (req, res) => {
   res.json({ ok: true, doc: x, steps: steps[x.id] || [], body: '', my_turn: !!(c && c.name === req.session.user.name) });
 });
 //  🗓 포털에 원래 있는 달력 — 화면(/schedule)이 /api/schedule/list 를 부른다
-app.get('/schedule', need, (req, res) => res.send('<html><body><div id=cal></div><script>fetch("/api/schedule/list?ym=" + ym).then(r=>r.json())</script></body></html>'));
+app.get('/schedule', need, (req, res) => res.send('<html><body><div id=cal></div><script>fetch("/api/schedule/list?ym=" + ym).then(r=>r.json()); fetch("/api/schedule/company?ym=" + ym)</script></body></html>'));
 app.get('/m', need, (req, res) => res.send('<html><body><a href="/schedule">일정</a><a href="/approval">결재</a></body></html>'));
+//  🔑 세션을 모두 끝낸다(포털 세션이 만료된 것처럼) · 몇 번 로그인했나
+let logins = 0;
+app.post('/__test/expire', (req, res) => req.sessionStore.clear(() => res.json({ ok: true })));
+app.get('/__test/logins', (req, res) => res.json({ logins }));
+//  📅 공용 일정 — 화면(/schedule)이 부르는 두 번째 주소 · 같은 주소에 all=1 을 붙이면 공용까지
+app.get('/api/schedule/company', need, (req, res) => res.json({ ok: true, rows: [{ seq: 31, subject: '공장 정기 설비 휴무', sdate: d(4).slice(0, 10), writer_name: '관리부' }] }));
 app.get('/api/schedule/list', need, (req, res) => res.json({ ok: true, rows: [
+  ...(req.query.all === '1' ? [{ seq: 30, subject: '전사 송년회', sdate: d(6).slice(0, 10), stime: '18:00', writer_name: '총무팀' }] : []),
   { seq: 7, subject: '협력사 방문 (대한정밀)', sdate: d(2).slice(0, 10), edate: d(2).slice(0, 10), stime: '15:00', writer_name: '총무팀' },
   { seq: 8, subject: '정기 설비 점검', sdate: d(3).slice(0, 10) + ' 00:00:00', edate: d(5).slice(0, 10) + ' 00:00:00', writer_name: '생산팀' }] }));
 app.get('/api/deskmsg', need, (req, res) => res.json({ ok: true, n: 1, items: [

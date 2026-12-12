@@ -190,6 +190,21 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--accent);outline-
 .pad small{display:block;color:var(--sub);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #padDlg .dlg{width:min(560px,100%)}
 #padText{min-height:300px;resize:vertical;font-size:14px;line-height:1.55}
+/* 🌫 투명도를 쓸 때 — 창 전체가 비쳐 글자도 흐려진다 → 날짜·글자는 따로 진하고 굵게, 바탕에 묻히지 않게 테두리 */
+body.glass .cell .dn{font-weight:900;font-size:1.3em;color:#000;text-shadow:0 0 2px #fff,0 0 3px #fff,0 0 4px #fff}
+body.glass .cell.sun .dn,body.glass .cell.hol .dn{color:#c00000}
+body.glass .cell.sat .dn{color:#0038b8}
+body.glass .cell.other .dn{color:#555}
+body.glass .chip,body.glass .memo{font-weight:800;text-shadow:0 0 2px rgba(255,255,255,.9)}
+body.glass .cell .hn,body.glass .cell .tm,body.glass .cell .ob,body.glass .cell .lu{font-weight:800;color:#000;text-shadow:0 0 2px #fff,0 0 3px #fff}
+body.glass .cell .hn{color:#c00000}
+body.glass #dow div{font-weight:900;color:#000;text-shadow:0 0 2px #fff}
+body.glass #dow .sun{color:#c00000} body.glass #dow .sat{color:#0038b8}
+body.glass #ym{font-weight:900}
+body.glass .row b,body.glass .todo span,body.glass .pad b{font-weight:800}
+:root[data-theme="dark"] body.glass .cell .dn,:root[data-theme="dark"] body.glass .cell .hn,:root[data-theme="dark"] body.glass .cell .lu,:root[data-theme="dark"] body.glass #dow div{color:#fff;text-shadow:0 0 2px #000,0 0 3px #000,0 0 4px #000}
+:root[data-theme="dark"] body.glass .cell.sun .dn,:root[data-theme="dark"] body.glass .cell.hol .dn{color:#ff8080}
+:root[data-theme="dark"] body.glass .cell.sat .dn{color:#8ab4ff}
 #ver{position:fixed;right:8px;bottom:3px;font-size:10.5px;color:var(--sub);opacity:.7;pointer-events:none}
 
 /* 🖨 인쇄 */
@@ -653,7 +668,7 @@ function banner() {
   var b = $('#banner');
   if (S.updMsg) { b.className = 'on login'; b.innerHTML = S.updMsg; $('#bLater').onclick = updLater; return; }
   if (S.offline) { b.className = 'on off'; b.innerHTML = '⚠ 회사 포털에 연결되지 않았습니다 — 메모와 지난 내용만 보입니다 <button id="bRetry">다시 연결</button>'; $('#bRetry').onclick = retry; }
-  else if (!S.login && !S.first) { b.className = 'on login'; b.innerHTML = '🔑 포털에 로그인하면 결재 문서·회사 일정·쪽지가 달력에 나오고, 메모가 다른 PC·폰과 동기화됩니다 <button id="bLogin">로그인</button>'; $('#bLogin').onclick = function () { location.href = '/'; }; }
+  else if (!S.login && !S.first) { b.className = 'on login'; b.innerHTML = '🔑 포털에 로그인하면 결재 문서·회사 일정·쪽지가 달력에 나옵니다 — <b>한 번 로그인하면 30일 동안 저절로 로그인</b>됩니다 <button id="bLogin">로그인</button>'; $('#bLogin').onclick = function () { location.href = '/'; }; }
   else { b.className = ''; b.innerHTML = ''; }
   $('#conn').textContent = PORTAL ? '' : (S.offline ? '● 연결 끊김' : (S.login ? '● ' + (S.portal.indexOf('192.168.') >= 0 ? '사내망' : '외부') : ''));
 }
@@ -846,16 +861,27 @@ function normPortalCal(j) {
       who: String(pick(x, ['writer_name', 'owner_name', 'user_name', 'author', 'writer', 'name_kr', 'reg_name', 'created_by']) || ''), color: /^#[0-9a-f]{6}$/i.test(x.color || '') ? x.color : '', kind: 'portal' };
   }).filter(Boolean);
 }
+//  ⭐ 사용자 「포털의 공용 일정 등이 안 나와」 — 일정이 여러 주소(내 일정·공용·부서)에 나뉘어 있을 수 있다 → 찾은 주소를 **모두** 읽어 합친다
 function loadPortalCal(r) {
-  if (!S.pcApi || PORTAL) return Promise.resolve();
+  var list = (S.pcApis && S.pcApis.length) ? S.pcApis : (S.pcApi ? [{ path: S.pcApi, extra: '' }] : []);
+  if (!list.length || PORTAL) return Promise.resolve();
   var y = r[0].slice(0, 4), m = +r[0].slice(5, 7);
   var q = '?from=' + r[0] + '&to=' + r[1] + '&start=' + r[0] + '&end=' + r[1] + '&year=' + y + '&month=' + m + '&ym=' + r[0].slice(0, 7);
-  return api(S.pcApi + q).then(function (j) { S.pcEvents = normPortalCal(j); diag('portalcal', findArr(j, 0) ? findArr(j, 0).slice(0, 2) : j); draw(); }).catch(function () {});
+  return Promise.all(list.map(function (a, k) {
+    return api(a.path + q + (a.extra || '')).then(function (j) {
+      diag('portalcal' + k, { path: a.path, rows: findArr(j, 0) ? findArr(j, 0).slice(0, 2) : j });
+      return normPortalCal(j).map(function (e) { e.id = 'pc' + k + '-' + e.id; return e; });
+    }).catch(function () { return []; });
+  })).then(function (all) {
+    var seen = {}, out = [];
+    all.forEach(function (L) { L.forEach(function (e) { var key = e.start + '|' + (e.time || '') + '|' + normTitle(e.title); if (!seen[key]) { seen[key] = 1; out.push(e); } }); });
+    S.pcEvents = out; draw();
+  });
 }
 function findPortalCal(force) {
   if (PORTAL) return Promise.resolve();
   return fetch('/__cal/discover' + (force ? '?run=1' : ''), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
-    S.pcApi = d.api || ''; S.pcPage = d.page || ''; S.pcLog = d.log || []; S.pcAt = d.at || 0;
+    S.pcApi = d.api || ''; S.pcApis = d.apis || []; S.pcPage = d.page || ''; S.pcLog = d.log || []; S.pcAt = d.at || 0;
     return loadPortalCal(loadRange());
   }).catch(function () {});
 }
@@ -1533,7 +1559,8 @@ function openSettings(tab) {
   $('#sDocs').value = p.docs; $('#sGg').checked = p.gg; $('#sPc').checked = p.pc; $('#sSizeRow').style.display = S.desktop ? '' : 'none';
   drawPc(); drawHide(); drawColors();
   $('#sAutoRow').style.display = S.desktop ? '' : 'none'; $('#sAuto').checked = S.autostart !== false; $('#sAlert').value = p.alert; $('#sRemind').value = p.remind; $('#sMsg').value = p.msg;
-  $('#sAcct').innerHTML = '포털: <b>' + esc(PORTAL ? location.host : (S.portal || '연결 안 됨')) + '</b>' + (S.me ? ' · ' + esc(S.me.name) + (S.me.admin ? ' (관리자)' : '') : '');
+  $('#sAcct').innerHTML = '포털: <b>' + esc(PORTAL ? location.host : (S.portal || '연결 안 됨')) + '</b>' + (S.me ? ' · ' + esc(S.me.name) + (S.me.admin ? ' (관리자)' : '') : '')
+    + (PORTAL ? '' : '<br>🔑 자동 로그인: ' + (S.alUser ? '<b>' + esc(S.alUser) + '</b> · ' + S.alDays + '일 남음 (로그아웃하면 지웁니다)' : '꺼짐 — 포털 로그인 화면으로 한 번 로그인하면 30일 동안 저절로'));
   $('#sLogout').style.display = S.login ? '' : 'none';
   $('#syncState').textContent = SY.ok === false ? '⚠ 포털에 동기화 기능이 아직 없습니다(calendar-route.js 새 판을 넣어 주세요)' : (!S.login ? '로그인하면 동기화됩니다' : (DATA.dirty ? '☁ 올리는 중…' : '☁ 동기화됨' + (SY.at ? ' · ' + new Date(SY.at).toLocaleTimeString() : '') + ' · 판 ' + (DATA.rev || 0)));
   $('#histList').innerHTML = '';
@@ -1543,7 +1570,7 @@ function openSettings(tab) {
   $('#setDlg').classList.add('on'); win('front');
 }
 function drawPc() {
-  $('#pcState').innerHTML = PORTAL ? '포털 화면에서는 쓰지 않습니다' : (S.pcApi ? '✓ 찾았습니다: <b>' + esc(S.pcApi) + '</b> — 이번 화면에 ' + S.pcEvents.length + '건' : (S.pcAt ? '⚠ 포털 달력을 찾지 못했습니다. 아래 「물어본 것」 을 담당자에게 보내 주세요.' : '아직 찾아보지 않았습니다(로그인하면 저절로 찾습니다)'));
+  $('#pcState').innerHTML = PORTAL ? '포털 화면에서는 쓰지 않습니다' : (S.pcApi ? '✓ 찾았습니다: <b>' + esc((S.pcApis && S.pcApis.length ? S.pcApis.map(function (a) { return a.path + (a.extra ? ' (+전체 보기)' : ''); }) : [S.pcApi]).join(' · ')) + '</b> — 이번 화면에 ' + S.pcEvents.length + '건' : (S.pcAt ? '⚠ 포털 달력을 찾지 못했습니다. 아래 「물어본 것」 을 담당자에게 보내 주세요.' : '아직 찾아보지 않았습니다(로그인하면 저절로 찾습니다)'));
   $('#pcLog').textContent = (S.pcLog || []).map(function (r) { return (r.status || '-') + '  ' + (r.path || '') + (r.rows > 0 ? '  → ' + r.rows + '줄' : '') + (r.note ? '  ' + r.note : ''); }).join('\n');
 }
 function drawHide() {
@@ -1705,6 +1732,7 @@ function setAlpha(v) {
   $('#alphaTop').value = v; $('#alphaTopV').textContent = v + '%';
   $('#sAlpha').value = v; $('#sAlphaV').textContent = v + '%';
   win('alpha', v);
+  document.body.classList.toggle('glass', S.desktop && v < 100);
 }
 $('#alphaTop').oninput = function () { setAlpha(this.value); };
 $('#sAlpha').oninput = function () { setAlpha(this.value); };
@@ -1720,6 +1748,7 @@ function chrome() {
   $('#top').classList.toggle('drag', on);
   $('#alphaBox').classList.toggle('on', S.desktop);
   var a = P().alpha; $('#alphaTop').value = a; $('#alphaTopV').textContent = a + '%';
+  document.body.classList.toggle('glass', S.desktop && a < 100);
 }
 
 //  ── 시작 ──
@@ -1738,7 +1767,8 @@ if (PORTAL) {
   }).then(function (st) {
     S.portal = st.portal || ''; S.pinned = !!st.pinned; S.desktop = !!st.desktop;
     S.autostart = st.autostart;
-    S.pcApi = st.portalCal || ''; S.pcPage = st.portalCalPage || ''; S.pcAt = st.portalCalAt || 0;
+    S.pcApi = st.portalCal || ''; S.pcApis = st.portalCals || []; S.pcPage = st.portalCalPage || ''; S.pcAt = st.portalCalAt || 0;
+    S.alUser = st.autoLoginUser || ''; S.alDays = st.autoLoginDays;
     if (!st.portal) setOffline(true);
     //  ⚠ 알림 영역 메뉴에서 바꾼 투명도가 창의 것 — 그것을 따른다
     if (st.alpha) DATA.local = Object.assign({}, DATA.local, { alpha: st.alpha });

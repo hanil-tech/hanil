@@ -232,8 +232,10 @@ const ymd = (t) => t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, 
   ok(await pg.evaluate(() => window.__cal.termsOf(2026)['2026-02-04'] === '입춘' && window.__cal.termsOf(2026)['2026-12-22'] === '동지'), '24절기(입춘·동지)');
   ok(await pg.evaluate(() => window.__cal.solarOfLunar(2040, 1, 1)) === '2040-02-12', '표가 없는 해(2040)도 설날을 음력으로 계산');
   await pg.click('#setBtn'); await pg.click('#setTabs [data-tab=cal]'); await pg.check('#sTerms'); await pg.check('#sObs'); await pg.click('#sSave');
-  ok((await pg.textContent('.cell[data-d="2026-11-07"] .tm')) === '입동', '달력 칸에 절기(입동)가 보인다');
-  ok(/^\d+\.\d+$/.test((await pg.textContent('.cell[data-d="2026-11-05"] .lu')) || ''), '달력 칸에 음력이 보인다');
+  //  이번 달의 절기 하나(오늘 날짜 기준 — 날짜를 박아 두면 달이 바뀌면 깨진다)
+  const tm0 = await pg.evaluate(() => { const t = new Date(), y = t.getFullYear(), m = ('0' + (t.getMonth() + 1)).slice(-2), T = window.__cal.termsOf(y); const k = Object.keys(T).find((d) => d.slice(0, 7) === y + '-' + m); return [k, T[k]]; });
+  ok((await pg.textContent('.cell[data-d="' + tm0[0] + '"] .tm')) === tm0[1], '달력 칸에 절기(' + tm0[1] + ')가 보인다');
+  ok(/^\d+\.\d+$/.test((await pg.textContent('.cell[data-d="' + ymd(new Date()) + '"] .lu')) || ''), '달력 칸에 음력이 보인다');
 
   //  메모 칸 배경색(중요한 날)
   await pg.dblclick(`.cell[data-d="${td}"] .dn`);
@@ -395,6 +397,46 @@ const ymd = (t) => t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, 
   ok(await pg.$(`.cell[data-d="${d2}"] .memo`) === null, '🕘 지난 판으로 되돌리면 폰 메모 전 상태로');
   await pg.click('#setDlg .x').catch(() => {});
   await pg.screenshot({ path: path.join(SHOT, '6-full.png') });
+
+  //  🔑 30일 자동 로그인 — 포털 세션이 끝나도 저장해 둔 로그인으로 조용히 다시 들어간다
+  let st = await (await fetch(G + '/__cal/state')).json();
+  ok(st.autoLoginUser === 'kim' && st.autoLoginDays === 30, '한 번 로그인하면 30일 자동 로그인이 켜진다 (' + st.autoLoginUser + ' · ' + st.autoLoginDays + '일)');
+  await fetch(P + '/__test/expire', { method: 'POST' });
+  const n0 = (await (await fetch(P + '/__test/logins')).json()).logins;
+  r = await fetch(G + '/api/apprdoc/list');
+  const n1 = (await (await fetch(P + '/__test/logins')).json()).logins;
+  ok(r.status === 200 && n1 === n0 + 1, '포털 세션이 끝나도 저절로 다시 로그인해 받는다 (' + r.status + ' · 로그인 ' + (n1 - n0) + '번)');
+  await pg.evaluate(() => window.__cal.poll()); await sleep(1500);
+  ok(!(await pg.$('#banner.login')), '로그인 안내가 뜨지 않는다');
+  //  30일이 지나면 지운다 → 다시 로그인해야
+  const alf = path.join(tmp, 'local', 'HanilCal', 'autologin.dat');
+  const al = JSON.parse(fs.readFileSync(alf, 'utf8')); al.at = new Date(Date.now() - 31 * 86400000).toISOString(); fs.writeFileSync(alf, JSON.stringify(al));
+  await fetch(P + '/__test/expire', { method: 'POST' });
+  r = await fetch(G + '/api/apprdoc/list');
+  st = await (await fetch(G + '/__cal/state')).json();
+  ok(r.status === 401 && !st.autoLoginUser && !fs.existsSync(alf), '30일이 지나면 자동 로그인을 지우고 다시 로그인하게 한다');
+  //  다시 손으로 로그인 → 또 30일
+  await pg.goto(G + '/'); await pg.fill('#u', 'kim'); await pg.fill('#p', '1234'); await pg.click('#go'); await pg.waitForURL(G + '/cal');
+  st = await (await fetch(G + '/__cal/state')).json();
+  ok(st.autoLoginUser === 'kim' && st.autoLoginDays === 30, '다시 로그인하면 또 30일');
+  if (await pg.$('#alertDlg.on')) await pg.click('#aLater');
+
+  //  📅 공용 일정 — 포털 달력 주소를 모두(+전체 보기) 읽어 합친다
+  const dc = await (await fetch(G + '/__cal/discover?run=1')).json();
+  ok((dc.apis || []).some((a) => a.path === '/api/schedule/company') && (dc.apis || []).some((a) => a.path === '/api/schedule/list' && a.extra), '포털 달력 주소를 모두 찾는다: ' + (dc.apis || []).map((a) => a.path + (a.extra ? '(+전체)' : '')).join(', '));
+  await pg.reload(); await sleep(2500);
+  if (await pg.$('#alertDlg.on')) await pg.click('#aLater');
+  const pcs = await pg.evaluate(() => window.__cal.S.pcEvents.map((e) => e.title));
+  ok(pcs.includes('전사 송년회') && pcs.includes('공장 정기 설비 휴무') && pcs.includes('협력사 방문 (대한정밀)'), '공용 일정까지 달력에 나온다: ' + pcs.join(' · '));
+
+  //  🌫 투명할 때 날짜·글자는 진하게
+  await pg.evaluate(() => { window.__cal.S.desktop = true; window.__cal.draw(); });
+  await pg.$eval('#alphaTop', (el) => { el.value = '60'; el.dispatchEvent(new Event('input')); });
+  const fw = await pg.evaluate(() => getComputedStyle(document.querySelector('.cell .dn')).fontWeight);
+  ok(await pg.evaluate(() => document.body.classList.contains('glass')) && fw === '900', '투명도를 낮추면 날짜를 따로 진하게 (굵기 ' + fw + ')');
+  await pg.$eval('#alphaTop', (el) => { el.value = '100'; el.dispatchEvent(new Event('input')); });
+  ok(!(await pg.evaluate(() => document.body.classList.contains('glass'))), '투명도 100% 면 원래대로');
+  await pg.evaluate(() => { window.__cal.S.desktop = false; window.__cal.draw(); });
 
   //  ⏻ 끄기 단추 → 프로그램이 끝난다
   await pg.evaluate(() => { window.__cal.S.desktop = true; window.__cal.draw(); });

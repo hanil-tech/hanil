@@ -25,6 +25,12 @@ import (
 	"time"
 )
 
+type calAPI struct {
+	Path  string `json:"path"`
+	Extra string `json:"extra"` //  더 붙일 물음(예: &all=1&scope=all)
+	Rows  int    `json:"rows"`
+}
+
 type probeRow struct {
 	Path   string `json:"path"`
 	Status int    `json:"status"`
@@ -33,7 +39,10 @@ type probeRow struct {
 }
 
 type discovered struct {
-	API  string     `json:"api"`  //  찾은 일정 API (예: /api/schedule/list)
+	API string `json:"api"` //  찾은 일정 API (예: /api/schedule/list) — 가장 줄이 많은 것
+	//  ⭐ 사용자 「포털의 공용 일정 등이 안 나와」 — 일정이 여러 주소(내 일정 · 공용 · 부서 …)에 나뉘어 있을 수 있다 →
+	//    날짜가 든 줄을 주는 주소를 **모두**(최대 5개) 쓴다. 같은 주소에 «전체 보기» 값(all=1 …)을 붙여 더 많이 오면 그것으로.
+	APIs []calAPI   `json:"apis"`
 	Page string     `json:"page"` //  그 일정이 보이는 포털 화면(「포털에서 열기」)
 	At   int64      `json:"at"`
 	Log  []probeRow `json:"log"`
@@ -60,6 +69,36 @@ func discoveredAPI() string {
 	defer discMu.Unlock()
 	return discNow.API
 }
+
+// 관문이 통과시킬 포털 달력 주소인가(찾아 둔 것 모두)
+func isDiscoveredAPI(p string) bool {
+	discMu.Lock()
+	defer discMu.Unlock()
+	if p == "" {
+		return false
+	}
+	if p == discNow.API {
+		return true
+	}
+	for _, a := range discNow.APIs {
+		if a.Path == p {
+			return true
+		}
+	}
+	return false
+}
+
+func discoveredAPIs() []calAPI {
+	discMu.Lock()
+	defer discMu.Unlock()
+	if len(discNow.APIs) == 0 && discNow.API != "" {
+		return []calAPI{{Path: discNow.API}}
+	}
+	return append([]calAPI{}, discNow.APIs...)
+}
+
+// «전체 보기» 로 흔히 쓰는 물음 — 공용·부서 일정까지 달라는 뜻
+const wideQuery = "&all=1&scope=all&type=all&share=1&shared=1&public=1&include_shared=1&mode=all"
 
 var (
 	reAPIRef  = regexp.MustCompile(`["'\x60](/api/[A-Za-z0-9_\-/.]*(?:[Cc]al|[Ss]ched|[Ee]vent|[Pp]lan|[Aa]genda|[Dd]iary|[Hh]oliday)[A-Za-z0-9_\-/.]*)`)
@@ -231,6 +270,21 @@ func (g *gateway) discover() discovered {
 		if row.Rows > bestRows {
 			best, bestRows = a, row.Rows
 		}
+		if row.Rows > 0 {
+			ent := calAPI{Path: a, Rows: row.Rows}
+			//  같은 주소에 «전체 보기» 를 붙이면 더 많이 오나(공용 일정)
+			if st2, b2, _ := g.portalGet(up, a+q+wideQuery); st2 == 200 {
+				if n2, _ := countRows(b2); n2 > row.Rows {
+					ent.Extra, ent.Rows = wideQuery, n2
+					out.Log = append(out.Log, probeRow{Path: a + " (+전체 보기)", Status: st2, Rows: n2})
+				}
+			}
+			out.APIs = append(out.APIs, ent)
+		}
+	}
+	sort.SliceStable(out.APIs, func(i, j int) bool { return out.APIs[i].Rows > out.APIs[j].Rows })
+	if len(out.APIs) > 5 {
+		out.APIs = out.APIs[:5]
 	}
 	if best != "" {
 		out.API = best
