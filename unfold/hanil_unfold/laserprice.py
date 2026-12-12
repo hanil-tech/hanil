@@ -1,7 +1,8 @@
 """레이저 절단 · 절곡 단가 뽑기 — 전개한 부품마다 (절단 길이 · 피어싱 수 · 절곡 수 · 길이 · 무게) 로 개당 단가.
 
-  레이저: 시간 = 절단 길이 ÷ 두께별 속도 (costing.laser_speed, 6 kW 표를 [1 mm 속도] 로 비례) + 피어싱 (기본 초 + 두께 × 초/mm)
+  레이저: [시간 × 임률] 시간 = 절단 길이 ÷ 두께별 속도 (costing.laser_speed, 6 kW 표를 [1 mm 속도] 로 비례) + 피어싱 (기본 초 + 두께 × 초/mm)
           + 올리고 내리기 초;  단가 = 시간 × 임률 (원/h) + 보조 가스 (원/분) + 준비 (분 × 임률 ÷ 로트)
+          [m 당 단가표] 절단 길이 × 두께 · 재질별 원/m (marketrate 의 인터넷 참고 시세로 채우거나 회사 표) + 피어싱 × 원 + 준비 ÷ 로트
   절곡:   [시간 × 임률] 절곡 1 회 초 × 절곡 수 × 임률 + 준비 ÷ 로트
           [회당 단가표] 1 회 기본 원 + 길이 1 m 당 원 + 두께 1 mm 당 원 — 업체 견적 관행 (회당 얼마) 에 맞춤
   재료:   사각 원판 무게 × 원/kg − 자투리 (사각 − 블랭크) × 고철 원/kg  (끄면 가공비만)
@@ -16,8 +17,9 @@ from . import costing as cs
 
 DEFAULTS = {
     "lot": 100,                       # 로트 (준비 비용을 나눌 수량)
-    "laser": {"rate": 80_000, "speed_1mm": 35.0, "pierce_sec": 0.5, "pierce_per_mm": 0.1, "load_sec": 20.0,
-              "setup_min": 5.0, "gas_per_min": 300.0, "max_t": 25.0},
+    "laser": {"mode": "time", "rate": 80_000, "speed_1mm": 35.0, "pierce_sec": 0.5, "pierce_per_mm": 0.1, "load_sec": 20.0,
+              "setup_min": 5.0, "gas_per_min": 300.0, "max_t": 25.0,
+              "fx": 1_400.0, "pierce_won": 70.0, "per_m_steel": {}, "per_m_sus": {}, "per_m_al": {}},
     "bend": {"mode": "time", "rate": 35_000, "sec_per_bend": 18.0, "setup_min": 10.0,
              "per_bend": 500.0, "per_m": 300.0, "per_mm_t": 150.0},
     "material": {"include": True, "price_kg": 0.0, "scrap_kg": 300.0},    # price_kg 0 = 재질 표 값
@@ -36,6 +38,7 @@ NAMES = {
     ("overhead_pct",): "일반관리비 (%)", ("profit_pct",): "이윤 (%)",
 }
 BEND_MODES = [("time", "시간 × 임률"), ("table", "회당 단가표")]
+LASER_MODES = [("time", "시간 × 임률"), ("table", "m 당 단가표 (시세)")]
 # 재질별 레이저 절단 속도 비 (연강 산소 · 질소 절단 = 1): 스테인리스 · 알루미늄은 질소 절단으로 느리고, 동은 반사 때문에 더 느림
 SPEED_K = {"steel": 1.0, "sus": 0.75, "sus_aus": 0.7, "al": 0.8, "cu": 0.5}
 # [레이저 원가] 재질별 표에 넣는 재질 (판금에 흔한 것)
@@ -114,8 +117,13 @@ def price_one(no, name, qty, result, metrics, code, rates, lot=None) -> PartPric
     pierce = int(metrics.pierce)
     laser_sec = cut_m / sp * 60.0 + pierce * (float(L.get("pierce_sec", 0.5)) + float(L.get("pierce_per_mm", 0.1)) * t) \
         + float(L.get("load_sec", 20.0))
-    laser_won = laser_sec * float(L.get("rate", 80_000)) / 3600.0 + laser_sec / 60.0 * float(L.get("gas_per_min", 0.0)) \
-        + float(L.get("setup_min", 0.0)) * float(L.get("rate", 80_000)) / 60.0 / lot
+    if L.get("mode", "time") == "table":
+        from . import marketrate as mr
+        laser_won = cut_m * mr.per_m_from_rates(rates, code, t) + pierce * float(L.get("pierce_won", 0.0)) \
+            + float(L.get("setup_min", 0.0)) * float(L.get("rate", 80_000)) / 60.0 / lot
+    else:
+        laser_won = laser_sec * float(L.get("rate", 80_000)) / 3600.0 + laser_sec / 60.0 * float(L.get("gas_per_min", 0.0)) \
+            + float(L.get("setup_min", 0.0)) * float(L.get("rate", 80_000)) / 60.0 / lot
     if t > float(L.get("max_t", 25.0)):
         notes.append(f"두께 {t:g} > 레이저 최대 {L.get('max_t', 25.0):g} mm")
     # 절곡
@@ -237,6 +245,23 @@ def save_xlsx(rows, tot, rates, path, name="", seams=None, weld_costs=None, weld
     wr.cell(k, 2, dict(BEND_MODES).get(B.get("mode", "time")))
     wr.cell(k + 1, 1, "재료비 포함")
     wr.cell(k + 1, 2, "예" if rates["material"].get("include", True) else "아니오")
+    L = rates.get("laser", {})
+    wr.cell(k + 2, 1, "레이저 계산 방식")
+    wr.cell(k + 2, 2, dict(LASER_MODES).get(L.get("mode", "time")))
+    if L.get("mode") == "table":
+        k += 4
+        wr.cell(k, 1, f"레이저 m 당 단가표 (원/m, 환율 {L.get('fx', 0):,.0f} 원/$" + (f", 인터넷 참고 시세 {rates['market_applied']}" if rates.get("market_applied") else "") + ")")
+        for j, h in enumerate(("두께 mm", "연강", "SUS", "알루미늄"), 1):
+            wr.cell(k + 1, j, h)
+        ts = sorted({float(t) for key_ in ("per_m_steel", "per_m_sus", "per_m_al") for t in (L.get(key_) or {})})
+        for i, t in enumerate(ts, k + 2):
+            wr.cell(i, 1, t)
+            for j, key_ in enumerate(("per_m_steel", "per_m_sus", "per_m_al"), 2):
+                v = (L.get(key_) or {}).get(f"{t:g}")
+                if v is not None:
+                    wr.cell(i, j, v)
+        wr.cell(k + 3 + len(ts), 1, "피어싱 1 곳 (원)")
+        wr.cell(k + 3 + len(ts), 2, L.get("pierce_won", 0))
     wr.column_dimensions["A"].width = 30
     wr.column_dimensions["B"].width = 16
     if seams is not None:

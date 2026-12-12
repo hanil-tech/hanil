@@ -63,7 +63,15 @@ class LaserPriceDialog(QDialog):
         ll.addWidget(g)
         g = QGroupBox("레이저 절단")
         f = QFormLayout(g)
+        self.lmode = QComboBox()
+        for k, lab in lp.LASER_MODES:
+            self.lmode.addItem(lab, k)
+        self.lmode.setCurrentIndex([k for k, _ in lp.LASER_MODES].index(self.rates["laser"].get("mode", "time")))
+        self.lmode.setToolTip("시간 × 임률: 절단 길이 ÷ 두께별 속도 → 시간 × 임률 · m 당 단가표: 두께 · 재질별 원/m (인터넷 참고 시세 또는 회사 표)")
+        self.lmode.currentIndexChanged.connect(self.recalc)
+        f.addRow("계산 방식", self.lmode)
         f.addRow("임률 (원/h)", spin(("laser", "rate"), 0, 1e8, 0, 1000))
+        f.addRow("피어싱 1 곳 (원, 표 방식)", spin(("laser", "pierce_won"), 0, 1e5, 0, 10))
         f.addRow("1 mm 속도 (m/분)", spin(("laser", "speed_1mm"), 1, 200, 1))
         f.addRow("피어싱 기본 (초)", spin(("laser", "pierce_sec"), 0, 60, 2, 0.1))
         f.addRow("피어싱 두께 1 mm 당 (초)", spin(("laser", "pierce_per_mm"), 0, 10, 2, 0.05))
@@ -96,6 +104,10 @@ class LaserPriceDialog(QDialog):
         f.addRow("재료 (원/kg, 0 = 재질 표)", spin(("material", "price_kg"), 0, 1e6, 0, 50))
         f.addRow("고철 회수 (원/kg)", spin(("material", "scrap_kg"), 0, 1e6, 0, 50))
         ll.addWidget(g)
+        mk = QPushButton("인터넷 시세로 채우기 (참고)…")
+        mk.setToolTip("2026-12 인터넷 조사 (해외 m 당 단가 가이드를 환율로 바꾼 것 + 국내 어림 규칙) 로 레이저 m 당 표 · 절곡 회당 단가 · 임률을 채움")
+        mk.clicked.connect(self.fill_market)
+        ll.addWidget(mk)
         hint1 = QLabel("<span style='color:#888'>단가는 예시값 — 회사 값으로 고치면 저장됩니다.<br>"
                        "레이저 시간 = 절단 길이 ÷ 두께별 속도 + 피어싱 + 올리고 내리기</span>")
         hint1.setWordWrap(True)
@@ -113,6 +125,7 @@ class LaserPriceDialog(QDialog):
         right.addWidget(self.sum)
         lay.addLayout(right, 1)
         self._build_weld_tab()
+        self._build_market_tab()
         bb = QHBoxLayout()
         self.grand = QLabel()
         bb.addWidget(self.grand, 1)
@@ -343,6 +356,79 @@ class LaserPriceDialog(QDialog):
                            "용접은 가공비 그대로)</span>")
 
 
+    # ---- 인터넷 참고 시세
+    def _build_market_tab(self):
+        from . import marketrate as mr
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        self.tabs.addTab(page, "참고 시세 (인터넷)")
+        top = QHBoxLayout()
+        top.addWidget(QLabel("환율 (원/$)"))
+        self.fx = QDoubleSpinBox()
+        self.fx.setRange(500, 5000)
+        self.fx.setDecimals(0)
+        self.fx.setSingleStep(10)
+        self.fx.setValue(float(self.rates["laser"].get("fx", mr.FX_DEFAULT)))
+        self.fx.valueChanged.connect(self._fill_market_table)
+        top.addWidget(self.fx)
+        top.addSpacing(16)
+        self.market_note = QLabel()
+        top.addWidget(self.market_note, 1)
+        apply_btn = QPushButton("이 시세로 단가 채우기")
+        apply_btn.clicked.connect(self.fill_market)
+        top.addWidget(apply_btn)
+        lay.addLayout(top)
+        self.market_table = QTableWidget(0, 4)
+        self.market_table.setHorizontalHeaderLabels(["두께 mm", "연강 (산소) 원/m", "SUS (질소) 원/m", "알루미늄 (질소) 원/m"])
+        self.market_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        lay.addWidget(self.market_table, 1)
+        from PySide6.QtWidgets import QTextBrowser
+        src = QTextBrowser()
+        src.setOpenExternalLinks(True)
+        src.setHtml(mr.sources_html())
+        src.setMaximumHeight(230)
+        lay.addWidget(src)
+        self._fill_market_table()
+
+    def _fill_market_table(self, *_):
+        from . import marketrate as mr
+        fx = float(self.fx.value())
+        rows = mr.table_rows(fx)
+        self.market_table.setRowCount(len(rows))
+        for i, row in enumerate(rows):
+            for j, v in enumerate(row):
+                it = QTableWidgetItem(f"{v:g}" if j == 0 else f"{v:,}")
+                it.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                self.market_table.setItem(i, j, it)
+        lo, hi = mr.LASER_RATE_USD_H
+        blo, bhi = mr.BEND_RATE_USD_H
+        self.market_note.setText(
+            f"<span style='color:#555'>레이저 임률 {lo * fx:,.0f} ~ {hi * fx:,.0f} 원/h · 절곡 {mr.BEND_USD['simple'][0] * fx:,.0f} ~ "
+            f"{mr.BEND_USD['multi'][1] * fx:,.0f} 원/회 (임률 {blo * fx:,.0f} ~ {bhi * fx:,.0f} 원/h) · 피어싱 {mr.PIERCE_USD * fx:,.0f} 원/곳 · "
+            f"국내 어림: 레이저 가공비 ≈ 자재비 × 3 ~ 4, 절곡 ≈ × 2.5 ~ 3</span>")
+
+    def fill_market(self):
+        from . import marketrate as mr
+        fx = float(self.fx.value())
+        r = mr.apply(self.current_rates(), fx)
+        for key, w in self.spins.items():
+            d = r
+            for k in key:
+                d = d[k]
+            w.blockSignals(True)
+            w.setValue(float(d))
+            w.blockSignals(False)
+        self.lmode.blockSignals(True)
+        self.lmode.setCurrentIndex([k for k, _ in lp.LASER_MODES].index("table"))
+        self.lmode.blockSignals(False)
+        self.mode.blockSignals(True)
+        self.mode.setCurrentIndex([k for k, _ in lp.BEND_MODES].index("table"))
+        self.mode.blockSignals(False)
+        self._market_tables = {k: r["laser"][k] for k in ("per_m_steel", "per_m_sus", "per_m_al")}
+        self.recalc()
+        QMessageBox.information(self, "참고 시세", f"{mr.SURVEY} 인터넷 참고 시세 (환율 {fx:,.0f} 원/$) 로 레이저 m 당 표 · 피어싱 · 절곡 회당 단가 · "
+                                "임률을 채웠습니다. 참고용이니 회사 값으로 고쳐 쓰세요.")
+
     def current_rates(self):
         r = lp.load(None)
         for key, w in self.spins.items():
@@ -351,6 +437,10 @@ class LaserPriceDialog(QDialog):
                 d = d[k]
             d[key[-1]] = float(w.value())
         r["lot"] = int(self.lot.value())
+        r["laser"]["mode"] = self.lmode.currentData()
+        r["laser"]["fx"] = float(self.fx.value()) if hasattr(self, "fx") else self.rates["laser"].get("fx", 1400.0)
+        saved = getattr(self, "_market_tables", None) or {k: self.rates["laser"].get(k, {}) for k in ("per_m_steel", "per_m_sus", "per_m_al")}
+        r["laser"].update(saved)
         r["bend"]["mode"] = self.mode.currentData()
         r["material"]["include"] = self.inc.isChecked()
         return r
