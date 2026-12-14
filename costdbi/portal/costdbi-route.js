@@ -20,7 +20,7 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 
-const VERSION = 'costdbi-portal 1.4';
+const VERSION = 'costdbi-portal 1.5';
 const MB = 1024 * 1024;
 
 module.exports = function mountCostdbi(app, ctx) {
