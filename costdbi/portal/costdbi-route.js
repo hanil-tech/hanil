@@ -20,7 +20,7 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 
-const VERSION = 'costdbi-portal 1.1';
+const VERSION = 'costdbi-portal 1.2';
 const MB = 1024 * 1024;
 
 module.exports = function mountCostdbi(app, ctx) {
@@ -362,6 +362,76 @@ module.exports = function mountCostdbi(app, ctx) {
         sheet, status });
     }
     jsonGz(req, res, { ok: true, items: out });
+  }));
+
+  // ════════════════════════════════════════════════════════════
+  //  품목 → 원가 보기 연결  (품목 창의 [원가 보기]·「원가」 칸이 이 한 경로를 부른다)
+  //    올라온 원가계산서(costdbi_sheet)를 먼저, 공유자료(costdbi_record)를 그다음, 수동 연결(costdbi_link)을 맨 위.
+  // ════════════════════════════════════════════════════════════
+  function normPart(s) { if (!s) return ''; let t = String(s).trim().toUpperCase(); t = t.replace(/^\([^)]*\)/, ''); return t.replace(/[\s._-]/g, ''); }
+
+  app.get('/api/costdbi/by-item/:itemId', needAuth(async (req, res) => {
+    const itemId = String(req.params.itemId);
+    let item = null;
+    if (typeof ctx.itemById === 'function') { try { item = await ctx.itemById(itemId); } catch (e) {} }
+    const partNorm = item && item.part_no ? normPart(item.part_no) : null;
+    const matches = [];
+    const seen = {};
+    const pushSheet = (s, how) => { const key = 'sheet:' + s.id; if (seen[key]) return; seen[key] = 1;
+      matches.push({ source: 'sheet', kind: s.kind, id: s.id, rec_id: String(s.id), 품번: s.part_no, 품명: s.part_name || '', price: s.price, rev: s.rev, updated_by_name: s.created_by_name || null, updated_at: fmtDt(s.created_at), how, stale: false, url: '/costdbi/' + s.id }); };
+    const pushRec = (r, how) => { const key = 'store:' + r.kind + ':' + r.id; if (seen[key]) return; seen[key] = 1; const d = parse(r.data_json) || {};
+      matches.push({ source: 'store', kind: r.kind, id: r.id, rec_id: r.id, 품번: d['품번'] || null, 품명: d['품명'] || '', price: null, rev: r.rev, updated_by_name: r.updated_by_name || null, updated_at: fmtDt(r.updated_at), how, stale: false, url: '/costdbi/edit/' + r.kind + '/' + r.id });
+    };
+
+    //  1) 수동 연결 먼저
+    const links = await all('SELECT target, kind, rec_id FROM costdbi_link WHERE item_id = ?', [itemId]).catch(() => []);
+    for (const lk of links) {
+      if (lk.target === 'sheet') { const s = await one('SELECT id, part_no, kind, part_name, price, rev, created_at FROM costdbi_sheet WHERE id = ?', [+lk.rec_id]); if (s) pushSheet(s, 'manual'); }
+      else { const r = await one('SELECT kind, id, rev, data_json, updated_by_name, updated_at FROM costdbi_record WHERE kind = ? AND id = ? AND deleted = 0', [lk.kind, lk.rec_id]); if (r) pushRec(r, 'manual'); }
+    }
+    //  2) 올라온 원가계산서 — 정규화 품번 일치(최신본만)
+    if (partNorm) {
+      const sheets = await all('SELECT id, part_no, kind, part_name, price, rev, created_at FROM costdbi_sheet WHERE is_latest = 1', []);
+      for (const s of sheets) if (normPart(s.part_no) === partNorm) pushSheet(s, 'partno');
+    }
+    //  3) 공유자료 — 포털ID 먼저, 그다음 정규화 품번
+    const recs = await all("SELECT kind, id, rev, data_json, updated_by_name, updated_at FROM costdbi_record WHERE kind IN ('single','weld','assy') AND deleted = 0", []);
+    for (const r of recs) { const d = parse(r.data_json) || {}; if (d['포털ID'] != null && String(d['포털ID']) === itemId) pushRec(r, 'id'); }
+    if (partNorm) for (const r of recs) { const d = parse(r.data_json) || {}; if (d['품번'] && normPart(d['품번']) === partNorm) pushRec(r, 'partno'); }
+
+    //  최종 수정 늦은 것(=더 최근)이 위로. 연결방식 우선(manual>id>partno)은 같은 시각일 때만.
+    const rank = { manual: 0, id: 1, partno: 2 };
+    matches.sort((a, b) => { const ta = a.updated_at || '', tb = b.updated_at || ''; if (ta !== tb) return tb < ta ? -1 : 1; return (rank[a.how] || 9) - (rank[b.how] || 9); });
+    jsonGz(req, res, { ok: true, item: item ? { id: item.id, part_no: item.part_no, part_name: item.part_name || item.name || '', customer: item.customer || '' } : { id: itemId }, matches });
+  }));
+
+  app.post('/api/costdbi/link', body(1), needAuth(async (req, res) => {
+    if (typeof ctx.canEditItem === 'function' && !ctx.canEditItem(req.auth.user)) return res.status(403).json({ ok: false, error: '품목 수정 권한이 필요합니다.' });
+    const b = req.body || {};
+    const item_id = String(b.item_id || '').slice(0, 80), rec_id = String(b.rec_id || '').slice(0, 80);
+    if (!item_id || !rec_id) return res.status(400).json({ ok: false, error: 'item_id, rec_id 가 필요합니다.' });
+    const target = /^\d+$/.test(rec_id) ? 'sheet' : 'store';
+    const kind = target === 'store' ? String(b.kind || '').slice(0, 12) : null;
+    if (target === 'store' && !KIND_OK[kind] && kind !== 'assy') return res.status(400).json({ ok: false, error: 'store 연결은 kind(single/weld/assy)가 필요합니다.' });
+    const who = req.auth.user;
+    try {
+      const ins = DIALECT === 'mssql'
+        ? 'IF NOT EXISTS (SELECT 1 FROM costdbi_link WHERE item_id=? AND target=? AND rec_id=?) INSERT INTO costdbi_link (item_id, target, kind, rec_id, linked_by, linked_by_name) VALUES (?,?,?,?,?,?)'
+        : 'INSERT INTO costdbi_link (item_id, target, kind, rec_id, linked_by, linked_by_name) VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE kind = VALUES(kind), linked_by = VALUES(linked_by), linked_by_name = VALUES(linked_by_name)';
+      const p = DIALECT === 'mssql' ? [item_id, target, rec_id, item_id, target, kind, rec_id, who.id, who.name || ''] : [item_id, target, kind, rec_id, who.id, who.name || ''];
+      await run(ins, p);
+    } catch (e) { return res.status(500).json({ ok: false, error: '연결 저장 실패: ' + e.message }); }
+    logAct('원가계산서(품목 연결)', item_id + ' → ' + target + '/' + (kind ? kind + '/' : '') + rec_id);
+    res.json({ ok: true });
+  }));
+
+  app.delete('/api/costdbi/link', needAuth(async (req, res) => {
+    if (typeof ctx.canEditItem === 'function' && !ctx.canEditItem(req.auth.user)) return res.status(403).json({ ok: false, error: '품목 수정 권한이 필요합니다.' });
+    const item_id = String(req.query.item_id || ''), rec_id = String(req.query.rec_id || '');
+    if (!item_id || !rec_id) return res.status(400).json({ ok: false, error: 'item_id, rec_id 가 필요합니다.' });
+    const target = /^\d+$/.test(rec_id) ? 'sheet' : 'store';
+    await run('DELETE FROM costdbi_link WHERE item_id = ? AND target = ? AND rec_id = ?', [item_id, target, rec_id]);
+    res.json({ ok: true });
   }));
 
   //  화면  (std·edit 를 :id 보다 먼저 — express 는 먼저 걸린 게 이김)

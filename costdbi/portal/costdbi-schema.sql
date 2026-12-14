@@ -76,3 +76,18 @@ CREATE TABLE costdbi_seq (                      -- 전체 변경 순번(쓰기�
   value BIGINT    NOT NULL DEFAULT 0
 );
 INSERT INTO costdbi_seq (one, value) VALUES (1, 0);
+
+-- ── 품목 ↔ 원가 수동 연결 (품번·포털ID 로 못 찾을 때 사람이 직접 이음) ──
+--   target: 'sheet'(올라온 원가계산서 id) / 'store'(공유자료 레코드).  품목수정 권한자만 만든다.
+CREATE TABLE costdbi_link (
+  id          BIGINT AUTO_INCREMENT PRIMARY KEY,
+  item_id     VARCHAR(80)  NOT NULL,              -- 품목 마스터 id
+  target      VARCHAR(10)  NOT NULL,              -- 'sheet' | 'store'
+  kind        VARCHAR(12)  NULL,                  -- store 일 때 single/weld/assy (sheet 는 그 자체로 충분)
+  rec_id      VARCHAR(80)  NOT NULL,              -- sheet id(숫자문자열) 또는 store 레코드 id
+  linked_by   INT          NULL,
+  linked_by_name VARCHAR(80) NULL,
+  linked_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (item_id, target, rec_id)
+);
+CREATE INDEX ix_costdbi_link_item ON costdbi_link(item_id);

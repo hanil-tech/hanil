@@ -35,6 +35,8 @@
         hasQuote:    (u) => u.perm_quote === true,  // 견적·원가 권한 확인 (없으면 모두 통과)
         searchItems: faxSearchItems,                // ← 품목 마스터 검색 (아래 ★)
         itemImage:   (id) => '/data/items/'+id+'.jpg', // ← 품목 사진(경로 또는 {buffer,contentType}) — 없으면 생략
+        itemById:    (id) => faxDb('SELECT id, part_no, part_name, customer FROM item_master WHERE id=?',[id]).then(r=>r[0]||null), // ← by-item 연결용(품목 1개). 없으면 by-item 은 수동연결만.
+        // canEditItem: (u) => u.perm_item === true, // ← 품목 수정 권한(수동 연결/끊기). 없으면 quote 권한자 모두 가능.
         // tx: (fn) => pool.transaction(fn),         // (선택) 공유자료 쓰기를 트랜잭션으로 — 동시 저장이 많으면 권장
       });
 
@@ -81,6 +83,11 @@
     PUT    /api/costdbi/store/:kind/:id  {base_rev,data}   저장(충돌이면 409 + 현재값)
     DELETE /api/costdbi/store/:kind/:id?base_rev=N        소프트 삭제(409 가능)
     GET    /api/costdbi/status?q=&customer=&kind=   품목 마스터 + 레코드 + 확정본 → 상태(없음/작성중/확정). searchItems 필요.
+  품목 → 원가 보기 연결 (품목 창의 [원가 보기]·「원가」 칸이 이 한 경로만 부르면 됩니다):
+    GET    /api/costdbi/by-item/:itemId            그 품목에 연결된 원가 모두 → matches:[{source:'sheet'|'store',kind,id,rec_id,품번,품명,price,rev,updated_at,how:'manual'|'id'|'partno',url}]
+                                                   (올라온 원가계산서 sheet 먼저 → 공유자료 store → 수동연결은 맨 위. 품번은 정규화 비교: 대문자·공백/-/_/. 제거·앞 (K0) 떼기. itemById 필요.)
+    POST   /api/costdbi/link   {item_id, kind?, rec_id}   수동 연결(품목수정 권한자). rec_id 가 숫자면 sheet, 아니면 store(kind 필요).
+    DELETE /api/costdbi/link?item_id=&rec_id=             연결 끊기.
   화면(로그인):
     GET  /costdbi                                   품목 현황 · 확정본 목록 · 기준정보 · 프로그램 연결(탭)
     GET  /costdbi/edit/:kind/:id                    작성/수정 (입력만 — 계산 없음)
@@ -100,4 +107,6 @@
   · 오류 형식: {ok:false, error:"사람이 읽을 문장"} + 401/403/404/409/413.
   · 경로·필드명을 바꿔야 하면 알려 주세요 — 프로그램 쪽을 맞추겠습니다(이 연동은 양쪽이 맞아야 돕니다).
   · 작성 화면은 입력만 저장합니다(공유자료 '작성중'). 금액·확정은 프로그램 몫이라, 포털엔 /calc·/confirm 같은 계산 엔드포인트가 없습니다.
-  · 운영 버전: costdbi-portal 1.1  (1.0=결과 보기 전용 → 1.1=작성·수정·기준정보 입력 화면 추가, 계산은 여전히 프로그램 전담).
+  · 품목 창에 원가가 안 보이던 문제: 품목 창(=포털 코드, 이 저장소 밖)이 costdbi 를 안 보던 탓입니다. 포털팀이 품목 창의 「원가」 칸·[원가 보기]를
+    GET /api/costdbi/by-item/:itemId 하나로 그리게 바꿔 주세요. (올라온 원가계산서 costdbi_sheet 를 먼저 봅니다 — 이 경로가 그렇게 돌려줍니다.)
+  · 운영 버전: costdbi-portal 1.2  (1.0 결과 보기 → 1.1 작성·수정·기준정보 입력 → 1.2 품목↔원가 연결 by-item·link). 계산은 여전히 프로그램 전담.
