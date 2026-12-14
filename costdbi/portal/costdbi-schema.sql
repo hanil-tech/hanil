@@ -38,9 +38,14 @@ CREATE TABLE costdbi_sheet (
   calc_at       VARCHAR(20)  NULL,
   created_by    INT          NULL,
   created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  item_id          VARCHAR(80) NULL,            -- 품목 마스터 id (프로그램이 연결해 올림 — 품번보다 확실)
+  program_part_no  VARCHAR(80) NULL,            -- 프로그램 안 원래 품번(참고용, 마스터 품번과 다를 때 표시)
   is_latest     TINYINT      NOT NULL DEFAULT 1 -- (part_no, kind) 중 최신만 1
 );
-CREATE INDEX ix_costdbi_sheet_key ON costdbi_sheet(part_no, kind, is_latest);
+CREATE INDEX ix_costdbi_sheet_key  ON costdbi_sheet(part_no, kind, is_latest);
+CREATE INDEX ix_costdbi_sheet_item ON costdbi_sheet(item_id, is_latest);
+-- 이미 만든 DB 라면 (MySQL):  ALTER TABLE costdbi_sheet ADD COLUMN item_id VARCHAR(80) NULL, ADD COLUMN program_part_no VARCHAR(80) NULL;
+--                             CREATE INDEX ix_costdbi_sheet_item ON costdbi_sheet(item_id, is_latest);
 
 -- ── 공유 원가 자료 (기준정보 판·단품·용접품) v2 ───────────────
 --   kind: set(기준정보 판) / single(단품) / weld(용접품).  id: [A-Za-z0-9_-]{1,40}

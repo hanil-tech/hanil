@@ -20,7 +20,7 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 
-const VERSION = 'costdbi-portal 1.2';
+const VERSION = 'costdbi-portal 1.3';
 const MB = 1024 * 1024;
 
 module.exports = function mountCostdbi(app, ctx) {
@@ -141,8 +141,10 @@ module.exports = function mountCostdbi(app, ctx) {
     //  각 품목에 올라온 원가계산서(최신)가 있으면 붙인다
     const out = [];
     for (const it of (items || [])) {
-      let sheet = null;
-      if (it.part_no) { const s = await one('SELECT id, price, rev, updated_at FROM costdbi_sheet WHERE part_no = ? AND is_latest = 1 ORDER BY id DESC', [it.part_no]).catch(() => null); if (s) sheet = { id: s.id, price: s.price, rev: s.rev, updated_at: s.updated_at }; }
+      let sheet = null, s = null;
+      if (it.id != null) s = await one('SELECT id, price, rev, updated_at, program_part_no FROM costdbi_sheet WHERE item_id = ? AND is_latest = 1 ORDER BY id DESC', [String(it.id)]).catch(() => null);
+      if (!s && it.part_no) s = await one('SELECT id, price, rev, updated_at, program_part_no FROM costdbi_sheet WHERE part_no = ? AND is_latest = 1 ORDER BY id DESC', [it.part_no]).catch(() => null);
+      if (s) sheet = { id: s.id, price: s.price, rev: s.rev, updated_at: s.updated_at, program_part_no: s.program_part_no || null };
       out.push(Object.assign({}, it, { sheet }));
     }
     jsonGz(req, res, { ok: true, items: out });
@@ -174,9 +176,10 @@ module.exports = function mountCostdbi(app, ctx) {
     const prev = await one('SELECT rev FROM costdbi_sheet WHERE part_no = ? AND kind = ? AND is_latest = 1', [b.part_no, b.kind]);
     const rev = prev ? (prev.rev + 1) : 1;
     await run('UPDATE costdbi_sheet SET is_latest = 0 WHERE part_no = ? AND kind = ?', [b.part_no, b.kind]);
-    await run('INSERT INTO costdbi_sheet (part_no, kind, part_name, model, customer, price, rev, summary_json, errors_json, doc_json, photo_file, xlsx_file, client, calc_at, created_by, is_latest) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)',
+    await run('INSERT INTO costdbi_sheet (part_no, kind, part_name, model, customer, price, rev, summary_json, errors_json, doc_json, photo_file, xlsx_file, client, calc_at, created_by, item_id, program_part_no, is_latest) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)',
       [b.part_no, String(b.kind).slice(0, 12), b.part_name || null, b.model || null, b.customer || null, b.price != null ? +b.price : null, rev,
-       JSON.stringify(b.summary || null), JSON.stringify(b.errors || null), JSON.stringify(b.doc || null), photoFile, xlsxFile, (b.client || '').slice(0, 40), (b.calc_at || '').slice(0, 20), req.auth.user.id]);
+       JSON.stringify(b.summary || null), JSON.stringify(b.errors || null), JSON.stringify(b.doc || null), photoFile, xlsxFile, (b.client || '').slice(0, 40), (b.calc_at || '').slice(0, 20), req.auth.user.id,
+       b.item_id != null ? String(b.item_id).slice(0, 80) : null, b.program_part_no ? String(b.program_part_no).slice(0, 80) : null]);
     const row = await one('SELECT id FROM costdbi_sheet WHERE part_no = ? AND kind = ? AND is_latest = 1', [b.part_no, b.kind]);
     logAct('원가계산서 프로그램', '원가계산서 올림: ' + b.part_no + ' / ' + b.kind + ' rev' + rev);
     res.json({ ok: true, id: row ? row.id : null, rev, url: '/costdbi/' + (row ? row.id : '') });
@@ -195,7 +198,7 @@ module.exports = function mountCostdbi(app, ctx) {
     const r = await one('SELECT * FROM costdbi_sheet WHERE id = ?', [+req.params.id]);
     if (!r) return res.status(404).json({ ok: false, error: '없는 원가계산서' });
     const revs = await all('SELECT id, rev, price, created_at FROM costdbi_sheet WHERE part_no = ? AND kind = ? ORDER BY rev DESC', [r.part_no, r.kind]);
-    res.json({ ok: true, sheet: { id: r.id, part_no: r.part_no, kind: r.kind, part_name: r.part_name, model: r.model, customer: r.customer, price: r.price, rev: r.rev, client: r.client, calc_at: r.calc_at, created_at: r.created_at, has_photo: !!r.photo_file, has_xlsx: !!r.xlsx_file, doc: parse(r.doc_json), summary: parse(r.summary_json), errors: parse(r.errors_json) }, revisions: revs.map((x) => Object.assign({}, x, { url: '/costdbi/' + x.id })) });
+    res.json({ ok: true, sheet: { id: r.id, part_no: r.part_no, kind: r.kind, part_name: r.part_name, model: r.model, customer: r.customer, price: r.price, rev: r.rev, client: r.client, calc_at: r.calc_at, created_at: r.created_at, item_id: r.item_id || null, program_part_no: r.program_part_no || null, has_photo: !!r.photo_file, has_xlsx: !!r.xlsx_file, doc: parse(r.doc_json), summary: parse(r.summary_json), errors: parse(r.errors_json) }, revisions: revs.map((x) => Object.assign({}, x, { url: '/costdbi/' + x.id })) });
   });
   app.get('/api/costdbi/sheets/:id/xlsx', fileServe('xlsx_file', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.xlsx'));
   app.get('/api/costdbi/sheets/:id/photo', fileServe('photo_file', 'image/png', '.png'));
@@ -351,8 +354,10 @@ module.exports = function mountCostdbi(app, ctx) {
     const out = [];
     for (const it of (items || [])) {
       const rec = (it.id != null && byPortal[String(it.id)]) || (it.part_no && byPart[String(it.part_no).trim().toUpperCase()]) || null;
-      let sheet = null, sheetRaw = null;
-      if (it.part_no) { const s = await one('SELECT id, price, rev, kind, created_at FROM costdbi_sheet WHERE part_no = ? AND is_latest = 1 ORDER BY id DESC', [it.part_no]).catch(() => null); if (s) { sheetRaw = s.created_at; sheet = { id: s.id, price: s.price, rev: s.rev, kind: s.kind, created_at: fmtDt(s.created_at) }; } }
+      let sheet = null, sheetRaw = null, s = null;
+      if (it.id != null) s = await one('SELECT id, price, rev, kind, created_at FROM costdbi_sheet WHERE item_id = ? AND is_latest = 1 ORDER BY id DESC', [String(it.id)]).catch(() => null);
+      if (!s && it.part_no) s = await one('SELECT id, price, rev, kind, created_at FROM costdbi_sheet WHERE part_no = ? AND is_latest = 1 ORDER BY id DESC', [it.part_no]).catch(() => null);
+      if (s) { sheetRaw = s.created_at; sheet = { id: s.id, price: s.price, rev: s.rev, kind: s.kind, created_at: fmtDt(s.created_at) }; }
       let status = '없음';
       if (rec && sheetRaw) status = (new Date(rec.updated_at).getTime() > new Date(sheetRaw).getTime()) ? '작성중' : '확정';
       else if (rec) status = '작성중';
@@ -378,7 +383,7 @@ module.exports = function mountCostdbi(app, ctx) {
     const matches = [];
     const seen = {};
     const pushSheet = (s, how) => { const key = 'sheet:' + s.id; if (seen[key]) return; seen[key] = 1;
-      matches.push({ source: 'sheet', kind: s.kind, id: s.id, rec_id: String(s.id), 품번: s.part_no, 품명: s.part_name || '', price: s.price, rev: s.rev, updated_by_name: s.created_by_name || null, updated_at: fmtDt(s.created_at), how, stale: false, url: '/costdbi/' + s.id }); };
+      matches.push({ source: 'sheet', kind: s.kind, id: s.id, rec_id: String(s.id), 품번: s.part_no, 품명: s.part_name || '', program_part_no: s.program_part_no || null, price: s.price, rev: s.rev, updated_by_name: s.created_by_name || null, updated_at: fmtDt(s.created_at), how, stale: false, url: '/costdbi/' + s.id }); };
     const pushRec = (r, how) => { const key = 'store:' + r.kind + ':' + r.id; if (seen[key]) return; seen[key] = 1; const d = parse(r.data_json) || {};
       matches.push({ source: 'store', kind: r.kind, id: r.id, rec_id: r.id, 품번: d['품번'] || null, 품명: d['품명'] || '', price: null, rev: r.rev, updated_by_name: r.updated_by_name || null, updated_at: fmtDt(r.updated_at), how, stale: false, url: '/costdbi/edit/' + r.kind + '/' + r.id });
     };
@@ -386,13 +391,16 @@ module.exports = function mountCostdbi(app, ctx) {
     //  1) 수동 연결 먼저
     const links = await all('SELECT target, kind, rec_id FROM costdbi_link WHERE item_id = ?', [itemId]).catch(() => []);
     for (const lk of links) {
-      if (lk.target === 'sheet') { const s = await one('SELECT id, part_no, kind, part_name, price, rev, created_at FROM costdbi_sheet WHERE id = ?', [+lk.rec_id]); if (s) pushSheet(s, 'manual'); }
+      if (lk.target === 'sheet') { const s = await one('SELECT id, part_no, kind, part_name, price, rev, created_at, program_part_no FROM costdbi_sheet WHERE id = ?', [+lk.rec_id]); if (s) pushSheet(s, 'manual'); }
       else { const r = await one('SELECT kind, id, rev, data_json, updated_by_name, updated_at FROM costdbi_record WHERE kind = ? AND id = ? AND deleted = 0', [lk.kind, lk.rec_id]); if (r) pushRec(r, 'manual'); }
     }
-    //  2) 올라온 원가계산서 — 정규화 품번 일치(최신본만)
-    if (partNorm) {
-      const sheets = await all('SELECT id, part_no, kind, part_name, price, rev, created_at FROM costdbi_sheet WHERE is_latest = 1', []);
-      for (const s of sheets) if (normPart(s.part_no) === partNorm) pushSheet(s, 'partno');
+    //  2) 올라온 원가계산서 — item_id 먼저, 그다음 정규화 품번(최신본만)
+    {
+      const sheets = await all('SELECT id, part_no, kind, part_name, price, rev, created_at, item_id, program_part_no FROM costdbi_sheet WHERE is_latest = 1', []);
+      for (const s of sheets) {
+        if (s.item_id != null && String(s.item_id) === itemId) pushSheet(s, 'id');
+        else if (partNorm && normPart(s.part_no) === partNorm) pushSheet(s, 'partno');
+      }
     }
     //  3) 공유자료 — 포털ID 먼저, 그다음 정규화 품번
     const recs = await all("SELECT kind, id, rev, data_json, updated_by_name, updated_at FROM costdbi_record WHERE kind IN ('single','weld','assy') AND deleted = 0", []);

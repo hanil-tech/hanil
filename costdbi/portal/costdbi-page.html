@@ -482,6 +482,7 @@ function showDetail(id){
       +'<span style="flex:1"></span><span class="pill">'+esc(KN[s.kind]||s.kind)+' · rev'+s.rev+'</span></div>';
     h+='<div class="doc">';
     h+='<h1>'+esc(doc.title||'원 가 계 산 서')+'</h1>';
+    if(s.program_part_no&&s.program_part_no!==s.part_no)h+='<div style="text-align:center;color:#8a93a3;font-size:12px;margin:-8px 0 12px">프로그램 품번 '+esc(s.program_part_no)+'</div>';
     if(s.has_photo)h+='<div style="text-align:center;margin-bottom:14px"><img src="/api/costdbi/sheets/'+id+'/photo" style="max-width:260px;max-height:200px;border:1px solid #e3e8f0;border-radius:8px"></div>';
     if(doc.header&&doc.header.length)h+='<div class="hdr">'+doc.header.map(function(r){return '<div class="row"><b>'+esc(r[0])+'</b><span>'+esc(r[1])+'</span></div>';}).join('')+'</div>';
     (doc.tables||[]).forEach(function(t){
