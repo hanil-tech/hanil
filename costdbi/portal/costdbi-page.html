@@ -43,6 +43,13 @@
   .et td,.et th{padding:5px 6px;}
   .et input,.et select{padding:6px 7px;border-radius:7px;font-size:13px;width:100%;min-width:62px;}
   .et .xx{color:var(--red);cursor:pointer;background:none;border:0;font-size:16px;padding:0 4px;}
+  .et td.autocell{position:relative;}
+  .et td.autocell input.auto{background:#fafbfc;}
+  .et td.autocell input.auto::placeholder{color:#b8c0cc;font-style:italic;}
+  .et td.autocell i{position:absolute;right:9px;top:50%;transform:translateY(-50%);color:var(--blue);font-style:normal;display:none;pointer-events:none;font-size:11px;}
+  .et td.autocell.on i{display:inline;}
+  .et td.autocell.on input.auto{background:#fff;border-color:var(--blue);}
+  .autohint{color:#8a93a3;font-size:12px;font-weight:400;}
   .savebar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:10px 16px;display:flex;gap:10px;align-items:center;z-index:6;box-shadow:0 -2px 10px rgba(0,0,0,.04);}
   .savebar .msg{flex:1;font-size:13px;color:var(--dim);}
   .ph{max-width:200px;max-height:150px;border:1px solid var(--line);border-radius:8px;display:block;margin-top:6px;}
@@ -155,15 +162,15 @@ function makeRec(kind,it){
     data={id:id,고객사:it.customer||'',모델:it.model||'',품번:it.part_no||'',품명:it.part_name||'',유형:'미도장',도장구분:'',
       년간소요량:'',LOT:null,용기당수량:'',차량당용기:'',생산처:'완주',작성일자:today(),작성자:(ME&&ME.name)||'',업체명:'한일특장',
       치형구비:'',도장비_수동:'',운반비_수동:'',임율_수동:'',비고:'포털 품목 마스터에서 불러옴'+(it.spec?' · 규격 '+it.spec:''),사진:null,포털ID:it.id,
-      components:[{구분:'단품',품번:null,품명:'',US:1,단가:null}],
-      processes:[{공정:'MAIN W/D',기계:'WELDING M/C',인원:1,UPH:'',공수:null,준비:10,CVT:1,LOT:null}]};
+      components:[{구분:'단품',품번:null,품명:'',US:1}],
+      processes:[{공정:'MAIN W/D',기계:'WELDING M/C',UPH:''}]};
   } else {
     data={id:id,고객사:it.customer||'',구분:it.customer||'',유형:'미도장',모델:it.model||'',품번:it.part_no||'',품명:it.part_name||'',
       난이도:'D',생산:'小',용도:'內',공법:it.process||'',년간소요량:'',LOT:null,레이저가공시간:'',레이저배열수량:'',용기당수량:'',차량당용기:'',생산처:'완주',
       작성일자:today(),작성자:(ME&&ME.name)||'',업체명:'한일특장',치형구비:'',도장비:'',운반비_수동:'',임율_수동:'',
       비고:'포털 품목 마스터에서 불러옴'+(it.spec?' · 규격 '+it.spec:''),사진:null,포털ID:it.id,
-      materials:[{재질:it.material||'',규격:'',두께:it.thk||'',시트가로:1219,시트세로:2438,BL가로:'',BL세로:'',NT_WT:null,동시:'N',US:1,CVT:null,RMWT:null,단가:'',스크랩단가:'',LOSS율:'',불량율:''}],
-      processes:[{공정:'SHEARING',기계:'SH M/C',인원:null,횟수:'',공수:'',준비:null,CVT:null,LOT:null}],
+      materials:[{재질:it.material||'',규격:'',두께:it.thk||'',시트가로:1219,시트세로:2438,BL가로:'',BL세로:'',동시:'N',US:1}],
+      processes:[{공정:'SHEARING',기계:'SH M/C',횟수:''}],
       outsource:[]};
   }
   api('/api/costdbi/store/'+kind+'/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_rev:0,data:data})})
@@ -251,6 +258,7 @@ function tableInner(key,cols,tpl){
     cols.forEach(function(c){
       var col=c[0],type=c[2],opts=c[3],v=row[col]==null?'':row[col];
       if(type==='sel')h+='<td><select onchange="setCell(\''+key+'\','+i+',\''+col+'\',this.value)">'+opts.map(function(o){return '<option'+(String(v)===String(o)?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select></td>';
+      else if(type==='auto')h+='<td class="autocell'+(v!==''?' on':'')+'"><input class="auto" placeholder="자동" value="'+esc(v)+'" title="비우면 프로그램이 자동계산 · 값을 넣으면 직접입력(✎)" oninput="setCell(\''+key+'\','+i+',\''+col+'\',this.value);this.parentNode.classList.toggle(\'on\',this.value!=\'\')"><i>✎</i></td>';
       else h+='<td><input value="'+esc(v)+'" onchange="setCell(\''+key+'\','+i+',\''+col+'\',this.value)"></td>';
     });
     h+='<td><button class="xx" title="행 삭제" onclick="delRow(\''+key+'\','+i+')">×</button></td></tr>';
@@ -286,10 +294,10 @@ function formSingle(){
     ['년간소요량','년간 소요량'],['치형구비','치형구비'],['도장비','도장비'],['운반비_수동','운반비 직접입력'],['임율_수동','임율 직접입력'],
     ['작성일자','작성일자'],['작성자','작성자']];
   var matCols=[['재질','재질'],['두께','두께'],['규격','규격'],['시트가로','시트가로/기장'],['시트세로','시트세로'],['BL가로','BL가로/제품길이'],['BL세로','BL세로'],
-    ['NT_WT','NT/WT'],['동시','동시','sel',['N','Y']],['US','U/S'],['CVT','CVT(자동)'],['RMWT','RM/WT(자동)'],['단가','단가'],['스크랩단가','스크랩단가'],['LOSS율','LOSS율'],['불량율','불량율']];
-  var matTpl={재질:'',두께:'',규격:'',시트가로:1219,시트세로:2438,BL가로:'',BL세로:'',NT_WT:null,동시:'N',US:1,CVT:null,RMWT:null,단가:'',스크랩단가:'',LOSS율:'',불량율:''};
-  var pCols=[['공정','공정'],['기계','사용기계'],['인원','인원'],['횟수','횟수'],['공수','공수'],['준비','준비'],['CVT','CVT'],['LOT','LOT']];
-  var pTpl={공정:'',기계:'',인원:null,횟수:'',공수:'',준비:null,CVT:null,LOT:null};
+    ['NT_WT','NT/WT','auto'],['동시','동시','sel',['N','Y']],['US','U/S'],['CVT','CVT','auto'],['RMWT','RM/WT','auto'],['단가','단가','auto'],['스크랩단가','스크랩단가','auto'],['LOSS율','LOSS율','auto'],['불량율','불량율','auto']];
+  var matTpl={재질:'',두께:'',규격:'',시트가로:1219,시트세로:2438,BL가로:'',BL세로:'',동시:'N',US:1};
+  var pCols=[['공정','공정'],['기계','사용기계'],['인원','인원','auto'],['횟수','횟수'],['공수','공수','auto'],['준비','준비','auto'],['CVT','CVT','auto'],['LOT','LOT','auto']];
+  var pTpl={공정:'',기계:'',횟수:''};
   var oCols=[['업체','외주 업체'],['내용','가공 내용'],['비고','규격/견적 메모'],['단가','단가(원/개)'],['수량','수량']];
   var oTpl={업체:'',내용:'',비고:'',단가:'',수량:1};
   $('form').innerHTML=
@@ -307,10 +315,10 @@ function formWeld(){
     ['제품면적','제품면적(㎡)'],['용기당수량','용기당 수량'],['차량당용기','차량당 용기'],['생산처','생산처','sel',['완주','화성']],['LOT','기본 LOT'],
     ['년간소요량','년간 소요량'],['치형구비','치형구비'],['도장비_수동','도장비 직접입력'],['운반비_수동','운반비 직접입력'],['임율_수동','임율 직접입력'],
     ['작성일자','작성일자'],['작성자','작성자']];
-  var cCols=[['구분','구분','sel',['단품','구매품','용접품']],['품번','품번'],['품명','품명'],['US','U/S'],['단가','단가(자동)']];
-  var cTpl={구분:'단품',품번:'',품명:'',US:1,단가:null};
-  var pCols=[['공정','공정'],['기계','사용기계'],['인원','인원'],['UPH','시간당수량'],['공수','공수(초)'],['준비','준비'],['CVT','CVT'],['LOT','LOT(자동)']];
-  var pTpl={공정:'',기계:'',인원:1,UPH:'',공수:'',준비:'',CVT:null,LOT:null};
+  var cCols=[['구분','구분','sel',['단품','구매품','용접품']],['품번','품번'],['품명','품명'],['US','U/S'],['단가','단가','auto']];
+  var cTpl={구분:'단품',품번:'',품명:'',US:1};
+  var pCols=[['공정','공정'],['기계','사용기계'],['인원','인원','auto'],['UPH','시간당수량'],['공수','공수(초)','auto'],['준비','준비','auto'],['CVT','CVT'],['LOT','LOT','auto']];
+  var pTpl={공정:'',기계:'',UPH:'',CVT:''};
   $('form').innerHTML=
     '<div class="sec"><div class="t">머리말</div>'+headerGrid(head)
       +'<div class="fld" style="margin-top:10px"><label>비고</label><textarea rows="2" onchange="setH(\'비고\',this.value)">'+esc(H('비고'))+'</textarea></div></div>'
@@ -319,7 +327,17 @@ function formWeld(){
     +photoBox();
 }
 
+// 자동(✎) 칸: 비어 있으면 data 에서 키를 뺀다(=프로그램이 자동계산). 값이 있으면 그대로 둔다(수동 ✎).
+// 계산값은 애초에 폼에 없으므로 data 에 쓰이지 않는다. (프로그램 자동계산이 멈추는 것을 막는 가장 중요한 규칙)
+var AUTO_KEYS={single:{materials:['NT_WT','CVT','RMWT','단가','스크랩단가','LOSS율','불량율'],processes:['인원','공수','준비','CVT','LOT']},
+               weld:{processes:['인원','공수','준비','LOT'],components:['단가']}};
+function pruneAuto(){
+  var map=AUTO_KEYS[ED.kind]; if(!map)return;
+  Object.keys(map).forEach(function(tbl){ var rows=ED.data[tbl]; if(!Array.isArray(rows))return;
+    rows.forEach(function(r){ map[tbl].forEach(function(k){ if(r[k]===''||r[k]==null) delete r[k]; }); }); });
+}
 function saveRec(){
+  pruneAuto();
   $('smsg').textContent='저장 중…';
   api('/api/costdbi/store/'+ED.kind+'/'+ED.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({base_rev:ED.rev,data:ED.data})})
     .then(function(r){
