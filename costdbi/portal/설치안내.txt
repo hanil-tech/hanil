@@ -37,6 +37,11 @@
         itemImage:   (id) => '/data/items/'+id+'.jpg', // ← 품목 사진(경로 또는 {buffer,contentType}) — 없으면 생략
         itemById:    (id) => faxDb('SELECT id, part_no, part_name, customer FROM item_master WHERE id=?',[id]).then(r=>r[0]||null), // ← by-item 연결용(품목 1개). 없으면 by-item 은 수동연결만.
         // canEditItem: (u) => u.perm_item === true, // ← 품목 수정 권한(수동 연결/끊기). 없으면 quote 권한자 모두 가능.
+        // ★★ 프로그램에서 품목 등록(POST /api/costdbi/items)을 쓰려면 ↓ 두 개를 포털 품목 마스터에 맞춰 넣으세요.
+        //    이 고리가 없으면 등록 요청은 501 로 거절됩니다(라우트가 혼자 품목 마스터에 쓰지 않습니다).
+        // findItem:   (partNo, norm) => faxDb('SELECT id, part_no, part_name, customer, kind, model, spec FROM item_master WHERE UPPER(REPLACE(REPLACE(REPLACE(REPLACE(part_no," ",""),"-",""),"_",""),".","")) = ?',[norm]).then(r=>r[0]||null), // 정규화 품번(norm)으로 기존 품목 찾기
+        // createItem: async (draft, who) => { /* draft: {part_no,part_name,model,customer,kind,spec,process,vendor,photo(dataURL|null),note,source,created_by,created_by_name}. 구분: 단품→[부재료]/용접품→[제품]. 사진은 기존 품목사진과 같은 처리. 유일키로 중복 막기. */ return {id, part_no, part_name, customer, kind, model, spec}; }, // 만든 품목(id 필수) 반환
+        // canCreateItem: (u) => hasQuote(u),       // ← 품목 등록 권한. 없으면 quote 권한자 모두 가능.
         // tx: (fn) => pool.transaction(fn),         // (선택) 공유자료 쓰기를 트랜잭션으로 — 동시 저장이 많으면 권장
       });
 
@@ -72,6 +77,7 @@
   연결 키(Bearer) 또는 로그인:
     GET  /api/costdbi/ping                         연결 확인
     GET  /api/costdbi/items?q=&customer=&kind=      품목 검색(올라온 원가계산서가 있으면 함께)
+    POST /api/costdbi/items                         ★ 프로그램에서 새 품목 등록 — 포털팀이 ctx.createItem 을 넣어야 동작(아래 ★★). 같은 품번이면 안 만들고 {existed:true} 반환.
     GET  /api/costdbi/items/:id/img                품목 사진
     POST /api/costdbi/sheets                        원가계산서 올리기(같은 품번·구분이면 새 rev). 추가 필드 item_id·program_part_no 받음(없어도 됨, 모르는 필드는 무시 → 400 안 남).
     GET  /api/costdbi/sheets?q=&part_no=            목록(최신)
@@ -111,4 +117,6 @@
     GET /api/costdbi/by-item/:itemId 하나로 그리게 바꿔 주세요. (올라온 원가계산서 costdbi_sheet 를 먼저 봅니다 — 이 경로가 그렇게 돌려줍니다.)
   · 품목 연결은 item_id(품목 마스터 id)를 품번보다 먼저 씁니다 — 프로그램이 SIN_003 을 마스터 J5046 에 연결해 올리면 part_no=J5046, program_part_no=SIN_003 으로 와서
     J5046 품목에 바로 붙습니다. 보기·목록에 프로그램 품번이 다르면 작게 「프로그램 품번 …」을 보입니다. rev 는 지금처럼 (part_no, kind) 로 쌓습니다.
-  · 운영 버전: costdbi-portal 1.3  (1.0 보기 → 1.1 작성·입력 → 1.2 by-item·link → 1.3 sheets 에 item_id·program_part_no, 연결은 item_id 우선). 계산은 여전히 프로그램 전담.
+  · 품목 등록(POST /items)은 포털 품목 마스터(이 저장소 밖, 포털팀 영역)에 쓰는 일이라, 라우트는 창구·검증·중복검사만 하고 실제 생성은 ctx.createItem 에 맡깁니다.
+    그 고리가 없으면 501("품목 등록 연결이 아직 없습니다")로 거절합니다 — 라우트가 혼자 품목을 만들지 않습니다. 구분 매핑·사진·유일키·권한은 포털팀이 정합니다.
+  · 운영 버전: costdbi-portal 1.4  (…1.3 item_id → 1.4 POST /items 품목 등록 창구[ctx.createItem 필요]). 계산은 여전히 프로그램 전담.

@@ -20,7 +20,7 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 
-const VERSION = 'costdbi-portal 1.3';
+const VERSION = 'costdbi-portal 1.4';
 const MB = 1024 * 1024;
 
 module.exports = function mountCostdbi(app, ctx) {
@@ -159,6 +159,50 @@ module.exports = function mountCostdbi(app, ctx) {
       if (im.contentType) res.setHeader('Content-Type', im.contentType);
       res.end(im.buffer);
     } catch (e) { res.status(404).end(); }
+  }));
+
+  //  프로그램에서 품목 등록 — 포털에 없는 부품을 만든다.
+  //  ⚠ 실제 생성은 포털 품목 마스터(이 저장소 밖)에 쓰는 일이라, 포털팀이 ctx.createItem 을 넣어야 동작한다.
+  //     이 창구는 검증·중복검사만 하고 생성은 ctx.createItem 에 맡긴다(혼자서는 품목을 만들지 않는다).
+  app.post('/api/costdbi/items', body(16), needAuth(async (req, res) => {
+    if (typeof ctx.canCreateItem === 'function' && !ctx.canCreateItem(req.auth.user)) return res.status(403).json({ ok: false, error: '품목을 등록할 권한이 없습니다.' });
+    const b = req.body || {};
+    const partNo = (b.part_no == null ? '' : String(b.part_no)).trim();
+    if (!partNo) return res.status(400).json({ ok: false, error: '품번이 없습니다.' });
+    //  이미 있으면 새로 만들지 않고 돌려준다(정규화 품번 비교).
+    const pn = normPart(partNo);
+    try {
+      let existing = null;
+      if (typeof ctx.findItem === 'function') existing = await ctx.findItem(partNo, pn);
+      else if (typeof ctx.searchItems === 'function') { const cand = await ctx.searchItems(partNo, { limit: 50 }); existing = (cand || []).find((it) => normPart(it.part_no) === pn) || null; }
+      if (existing) return res.json({ ok: true, item: existing, existed: true });
+    } catch (e) { /* 검색 실패는 생성 시도로 넘어간다 */ }
+    if (typeof ctx.createItem !== 'function') return res.status(501).json({ ok: false, error: '포털에 품목 등록 연결(ctx.createItem)이 아직 없습니다. 포털 관리자에게 알려 주세요.' });
+    const who = req.auth.user;
+    const draft = {
+      part_no: partNo,
+      part_name: (b.part_name || '').toString().slice(0, 200),
+      model: (b.model || '').toString().slice(0, 80),
+      customer: (b.customer || '').toString().slice(0, 120),
+      kind: (b.kind || '').toString().slice(0, 12),          // 단품 / 용접품 — 포털이 [부재료]/[제품] 등으로 매핑
+      spec: (b.spec || '').toString().slice(0, 200),
+      process: (b.process || '').toString().slice(0, 200),
+      vendor: (b.vendor || '').toString().slice(0, 120),
+      photo: (b.photo && /^data:.*;base64,/.test(b.photo)) ? b.photo : null,
+      note: (b.note || '원가계산서 프로그램에서 등록').toString().slice(0, 300),
+      source: '원가계산서 프로그램',
+      created_by: who.id, created_by_name: who.name || '',
+    };
+    let item;
+    try { item = await ctx.createItem(draft, who); }
+    catch (e) {
+      //  유일키 충돌 등 — 다시 찾아 돌려준다(동시 등록 방지)
+      if (typeof ctx.findItem === 'function') { try { const again = await ctx.findItem(partNo, pn); if (again) return res.json({ ok: true, item: again, existed: true }); } catch (e2) {} }
+      return res.status(500).json({ ok: false, error: '품목 등록 실패: ' + e.message });
+    }
+    if (!item || item.id == null) return res.status(500).json({ ok: false, error: '품목 등록은 됐으나 포털이 id 를 돌려주지 않았습니다(ctx.createItem 확인).' });
+    logAct('품목 등록 (원가계산서 프로그램)', partNo + ' ' + (draft.part_name || ''));
+    res.json({ ok: true, item, existed: false });
   }));
 
   //  원가계산서 올리기 — (part_no, kind) 열쇠, 다시 오면 새 리비전
