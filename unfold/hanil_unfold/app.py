@@ -1245,6 +1245,9 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, "열기 실패", msg)
             return None
         self._preloaded = (worker.model, worker.polylines, worker.meshes)
+        if worker.big:
+            self.statusBar().showMessage(f"큰 파일 ({size_mb:.0f} MB, 부품 {len(worker.model.solids)} 개): 3D 음영을 생략하고 선만 그립니다 "
+                                         "(메모리 · 그래픽 카드 보호)", 20000)
         return worker.model
 
     def _ask_surface_thickness(self, path, model):
@@ -2469,6 +2472,7 @@ class _UnfoldThread(QThread):
 
     def __init__(self, model, idx, thickness, settings, mode):
         super().__init__()
+        self.setStackSize(THREAD_STACK)
         self.model, self.idx, self.thickness, self.settings_, self.mode = model, idx, thickness, settings, mode
         self.solid = self.result = self.mesh = self.lines = None
         self.error = None
@@ -2497,6 +2501,11 @@ class _UnfoldThread(QThread):
             self.error = ("fail", str(e))
 
 
+THREAD_STACK = 256 * 1024 * 1024     # 뒤 스레드 스택 (윈도우 기본 1 MB — 큰 STEP 의 깊은 재귀에서 모자람; 예약만 하므로 메모리를 먹지 않음)
+BIG_FILE_MB = 150.0                  # 이보다 큰 파일 · 많은 부품은 3D 음영 그물을 만들지 않는다 (선만)
+BIG_FILE_PARTS = 2500
+
+
 class _LoadThread(QThread):
     """파일 읽기 + 조립품 선 · 그물 만들기를 뒤에서. error = (종류, 글) 또는 None."""
     progress = Signal(str)
@@ -2506,6 +2515,8 @@ class _LoadThread(QThread):
         self.path, self.sheet_thickness, self.use_gl = path, sheet_thickness, use_gl
         self.model = self.polylines = self.meshes = None
         self.error = None
+        self.big = False                                 # 큰 파일: 3D 음영 그물 생략 (선만), 곡선 점 줄임
+        self.setStackSize(THREAD_STACK)                  # OpenCASCADE 의 깊은 재귀가 기본 1 MB 스택을 넘어 죽지 않게
 
     def run(self):
         try:
@@ -2520,11 +2531,17 @@ class _LoadThread(QThread):
             return                                   # 두께를 물은 뒤 다시 읽는다
         try:
             n = len(self.model.solids)
-            self.progress.emit(f"부품 {n} 개 — 조립품 그림 만드는 중…")
-            self.polylines = assembly_polylines(self.model.raw_solids)
+            size_mb = os.path.getsize(self.path) / 1e6 if os.path.isfile(self.path) else 0.0
+            self.big = size_mb >= BIG_FILE_MB or n >= BIG_FILE_PARTS
+            self.progress.emit(f"부품 {n} 개 — 조립품 그림 만드는 중…" + (" (큰 파일: 간단히)" if self.big else ""))
+            self.polylines = assembly_polylines(self.model.raw_solids, samples=4 if self.big else 10)
             if self.use_gl:
-                self.progress.emit(f"부품 {n} 개 — 3D 그물 만드는 중…")
-                self.meshes = mesh_parts_cached(self.model.raw_solids, self.model.cache_dir)
+                if self.big:                             # 음영 그물은 생략 — 선만으로 보여 메모리 · 그래픽 카드를 아낌
+                    empty = np.zeros((0, 3), np.float32)
+                    self.meshes = [(empty, empty) for _ in range(n)]
+                else:
+                    self.progress.emit(f"부품 {n} 개 — 3D 그물 만드는 중…")
+                    self.meshes = mesh_parts_cached(self.model.raw_solids, self.model.cache_dir)
         except Exception:  # noqa: BLE001
             traceback.print_exc()
             self.polylines = self.meshes = None

@@ -123,12 +123,24 @@ def mesh_parts_cached(solids, cache_dir=""):
     return meshes
 
 
-def mesh_parts(solids, deflection=None):
+MAX_TRIANGLES = 2_000_000      # 3D 화면에 올리는 삼각형 상한 (6 백만 꼭짓점 × 24 B ≈ 144 MB) — 넘으면 더 성기게 다시 나눔
+
+
+def _stl_triangle_count(path):
+    try:
+        return max((os.path.getsize(path) - 84) // 50, 0)
+    except OSError:
+        return 0
+
+
+def mesh_parts(solids, deflection=None, max_tris=MAX_TRIANGLES):
     """부품마다 (삼각형 꼭짓점 (n,3), 삼각형 법선 (n,3)). 무거운 일은 C++ 가 한다.
 
-    BRepMesh 로 나누고, 이진 STL 로 써서 numpy 로 바로 읽는다 (파이썬 반복문 없이)."""
+    BRepMesh 로 나누고, 이진 STL 로 써서 numpy 로 바로 읽는다 (파이썬 반복문 없이).
+    큰 조립품은 삼각형이 max_tris 를 넘으면 (메모리 · 그래픽 카드가 버티지 못해 죽음) 더 성긴 허용 오차로 다시 나눈다."""
     from OCP.BRep import BRep_Builder
     from OCP.BRepBndLib import BRepBndLib
+    from OCP.BRepTools import BRepTools
     from OCP.Bnd import Bnd_Box
     from OCP.BRepMesh import BRepMesh_IncrementalMesh
     from OCP.StlAPI import StlAPI_Writer
@@ -144,7 +156,15 @@ def mesh_parts(solids, deflection=None):
         BRepBndLib.Add_s(comp, box)
         diag = box.CornerMin().Distance(box.CornerMax()) if not box.IsVoid() else 100.0
         deflection = max(diag / 2000.0, 0.02)
-    BRepMesh_IncrementalMesh(comp, deflection, False, 0.5, True)
+    for attempt in range(4):
+        BRepMesh_IncrementalMesh(comp, deflection, False, 0.5, True)
+        if attempt == 3 or max_tris <= 0:
+            break
+        total = _triangle_total(solids)
+        if total <= max_tris:
+            break
+        BRepTools.Clean_s(comp)                                  # 지우고 더 성기게 (삼각형 수 ≈ 1/오차)
+        deflection *= max((total / max_tris) * 1.3, 1.5)
 
     out = []
     fd, tmp = tempfile.mkstemp(suffix=".stl")
@@ -173,6 +193,25 @@ def mesh_parts(solids, deflection=None):
         except OSError:
             pass
     return out
+
+
+def _triangle_total(solids):
+    """지금 그물의 삼각형 수 (OCC 삼각 분할을 직접 세어 — STL 쓰기 전에)."""
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopLoc import TopLoc_Location
+    from OCP.TopoDS import TopoDS
+    total = 0
+    loc = TopLoc_Location()
+    for s in solids:
+        exp = TopExp_Explorer(s, TopAbs_FACE)
+        while exp.More():
+            tri = BRep_Tool.Triangulation_s(TopoDS.Face(exp.Current()), loc)
+            if tri is not None:
+                total += tri.NbTriangles()
+            exp.Next()
+    return total
 
 
 def lines_to_segments(polylines):
@@ -643,7 +682,11 @@ class GLView(QOpenGLWidget):
             start += len(tri) + len(ln)
         data = np.ascontiguousarray(np.vstack(chunks) if chunks else np.zeros((0, 6)), dtype=np.float32)
         self.vbo.bind()
-        self.vbo.allocate(data.tobytes(), data.nbytes)
+        try:
+            self.vbo.allocate(data.tobytes(), data.nbytes)
+        except Exception:  # noqa: BLE001  — 그래픽 메모리 부족: 빈 버퍼로 두고 (죽지 않게) 선 · 삼각형을 안 그림
+            self._ranges = [(0, 0, 0, 0) for _ in self.parts]
+            self.vbo.allocate(0)
         self.vbo.release()
         self._dirty_gpu = False
 
