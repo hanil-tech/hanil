@@ -26,6 +26,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -130,6 +131,15 @@ var staticOK = map[string]bool{
 	"/wm.js": true,
 }
 var staticPrefix = []string{"/css/", "/js/", "/fonts/", "/img/", "/app-icons/"}
+
+// 라벨 화면 HTML 안의 워터마크 스크립트 줄
+var wmTagRE = regexp.MustCompile(`(?is)<script[^>]*\ssrc\s*=\s*["']?[^"'>\s]*/(?:wm(?:[.\-][^"'>\s/]*)?|[^"'>\s/]*watermark[^"'>\s/]*)\.js[^"'>\s]*["']?[^>]*>\s*</script>`)
+
+// 포털 워터마크 스크립트인가 — /wm.js · /js/wm.js · …/watermark*.js
+func isWatermark(p string) bool {
+	b := strings.ToLower(path.Base(p))
+	return path.Ext(b) == ".js" && (b == "wm.js" || strings.HasPrefix(b, "wm.") || strings.HasPrefix(b, "wm-") || strings.Contains(b, "watermark"))
+}
 
 func rule(method, p string) verdict {
 	get := method == http.MethodGet || method == http.MethodHead
@@ -296,6 +306,15 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	//  🏷 간편 발행 화면 — 이 프로그램 안에 들어 있다(라벨 그리기·인쇄는 숨겨 둔 포털 라벨 화면이 한다)
+	//  🚫 포털 인쇄 워터마크(/wm.js) — 사용자 「갑자기 라벨프로그램 인쇄가 이렇게」(라벨 위에 「한일특장(주) · 관리자 날짜」 무늬가
+	//   깔리고 라벨 글자가 사라짐). 라벨은 제품에 붙는 표라 워터마크를 넣으면 안 된다 → 이 키오스크 안에서만 빈 조각으로 준다.
+	//   (포털 쪽: 라벨 화면 /labels · /kiosk/label 은 워터마크에서 빼 주세요 — portal-patches/포털-연동-약속.md)
+	if isWatermark(p) {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		fmt.Fprint(w, "/* 한일 라벨 발행기: 라벨에는 워터마크를 넣지 않습니다 */\n")
+		return
+	}
 	if p == startPath && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -429,6 +448,8 @@ func (g *gateway) fixResponse(res *http.Response, up *url.URL) error {
 			return err
 		}
 		html := string(body)
+		//  🚫 라벨 화면이 부르는 워터마크 스크립트 줄을 뺀다(예전에 받아 둔 것이 창에 남아 있어도 안 돌게)
+		html = wmTagRE.ReplaceAllString(html, "<!-- 라벨 발행기: 워터마크 뺌 -->")
 		if i := strings.Index(strings.ToLower(html), "</head>"); i >= 0 {
 			html = html[:i] + swKill + detailTag + html[i:]
 		} else {
