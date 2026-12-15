@@ -45,14 +45,17 @@
         // tx: (fn) => pool.transaction(fn),         // (선택) 공유자료 쓰기를 트랜잭션으로 — 동시 저장이 많으면 권장
       });
 
-  ★ searchItems(q, {customer, kind, limit, offset, updated_since}) → item_master 검색 결과.
+  ★ searchItems(q, {customer, kind, limit, offset, updated_since, include_inactive}) → item_master 검색 결과.
+    (include_inactive=true 면 active=NO·deleted 품목도 포함 — item-one 의 「사라진 품목(off)」 판단에 씁니다. 안 받아도 동작하되 off 판단은 느슨해집니다.)
+    (선택) itemOpts() → { models:[{canon,v}], customers:[{canon,v}] } : item-opts 창구가 끝까지 채우도록. 없으면 품목 표본으로 대비(partial).
     한 줄에:  { id, part_no, part_name, customer, kind, model, spec, material, thk, w, h, us, process, note, has_img, updated_at }
     ◆ 품목 마스터 목록 칸을 프로그램이 그대로 쓰려면 아래 키도 넣어 주세요(이 라우트는 searchItems 가 주는 칸을 그대로 흘려보냅니다 — 라우트 수정 불필요):
         vendor(협력사,문자), outsource(외주,문자 없으면 ""), keywords(검색어,문자), active(사용,true/false), label(라벨,문자),
         agreed(단가합의 건수,정수 없으면 0),
         sale_price(출고단가,숫자|null), buy_price(입고단가,숫자|null), customer_prices([{customer,price},…] 거래처별)  ← ⚠ 가격 민감: 아래 권한 결정 따름.
       값이 없어도 키를 빼지 말고 null 또는 "" 로. 숫자는 JSON 숫자로("455" 아님).
-    ⚠ 권한 결정(사용자): 출고단가·입고단가·거래처별 단가를 quote 연결키 사용자에게 보일지. 안 보이기로 하면 그 세 칸만 null 로 주세요(프로그램은 null=빈칸).
+    ✔ 권한 결정(사용자, 2026-12-15): 출고단가·입고단가·거래처별 단가를 quote 연결키 사용자에게 **보이기로 함**. searchItems 에 세 칸을 넣어 주세요(값 없으면 null).
+      (나중에 숨기려면 그 세 칸만 null 로 주면 됩니다 — 라우트 수정 불필요. 프로그램은 null=빈칸.)
     ◆ 페이지 나누기(품목이 수천 건일 때 프로그램이 끝까지 받으려면):
       - offset 을 지켜 id 오름차순으로 돌려주세요(한 번 최대 1000건).
       - 전체 건수를 알려 주려면 배열 대신 { items:[...], total:<조건에 맞는 전체 수> } 를 돌려주세요.
@@ -99,7 +102,14 @@
     GET  /api/costdbi/ping                         연결 확인
     GET  /api/costdbi/items?q=&customer=&kind=      품목 검색(올라온 원가계산서가 있으면 함께)
     POST /api/costdbi/items                         ★ 프로그램에서 새 품목 등록 — 포털팀이 ctx.createItem 을 넣어야 동작(아래 ★★). 같은 품번이면 안 만들고 {existed:true} 반환.
-    GET  /api/costdbi/items/:id/img                품목 사진
+    GET  /api/costdbi/items/:id/img                품목 사진  ← 프로그램이 쓰는 정식 주소(1.8 확인). item-img/{id} 는 없음.
+    GET  /api/costdbi/item-opts                     ★ 모델·고객사 고르개 채우기(1.8). 응답 { ok, models:[{canon,v}], customers:[{canon,v}], partial? }.
+                                                    canon=화면에 보일 글, v=포털로 보낼 값. 포털이 ctx.itemOpts() 를 주면 그대로(권장),
+                                                    없으면 품목 1,000건 표본에서 뽑아 partial:true 를 붙입니다(끝까지면 itemOpts 를 넣어 주세요).
+    GET  /api/costdbi/item-one?part_no=…           ★ 품번 단건 조회(1.8) — 프로그램이 자동 등록 전에 확인.
+                                                    part_no 없이 부르면 400(창구 살아있는지 확인용) · 정확히 1건 200 {item} · 여러 건 409 {many:[…]}
+                                                    · 없음 404: off:true 면 꺼진(사라진) 품목이니 새로 만들지 말 것, off:false 면 처음 보는 품번이니 POST /items 로 만들어도 됨.
+                                                    (정규화 품번 비교. 꺼진 품목까지 보려면 searchItems 가 f.include_inactive 를 받아 active=NO·deleted 도 돌려줘야 off 판단이 정확.)
     POST /api/costdbi/sheets                        원가계산서 올리기(같은 품번·구분이면 새 rev). 추가 필드 item_id·program_part_no 받음(없어도 됨, 모르는 필드는 무시 → 400 안 남).
     GET  /api/costdbi/sheets?q=&part_no=            목록(최신)
     GET  /api/costdbi/sheets/:id/xlsx | /photo      엑셀·사진
@@ -149,4 +159,5 @@
   · calc(계산 결과) 보관은 아직 없습니다 — /store 는 data 만 받습니다. 「원가 조회(calc 저장·조회)」 화면은 별도 승인 후 만듭니다.
   · GET /items 페이지 나누기(1.7): offset·limit(최대 1000)·total·kind=__none__·updated_since. 끝까지 받으려면 포털 searchItems 가 offset 을 지키고 total 을({items,total}) 줘야 합니다(위 ★).
     1000건을 줘도 원가계산서 붙이기는 질의 한 번으로 처리합니다. ‑ 운영에서 「offset 무시·1000 고정」은 아직 그 버전 포털이 이 코드를 안 받았거나 searchItems 가 offset 을 안 지켜서입니다(포털팀 배포·wiring).
-  · 운영 버전: costdbi-portal 1.7  (…1.6 입력/자동/계산 잠금 → 1.7 items 페이지 나누기). 계산은 여전히 프로그램 전담.
+  · 운영 버전: costdbi-portal 1.8  (…1.7 items 페이지 나누기 → 1.8 item-opts·item-one 창구 + 가격칸 보이기 결정). 계산은 여전히 프로그램 전담.
+    ‑ item-opts·item-one 은 읽기 전용·연결키(Bearer) 인증. 포털 데이터가 필요한 부분은 ctx.itemOpts / searchItems(include_inactive) 에 맡기고, 없으면 품목 표본으로 대비합니다(혼자 품목 마스터를 안 바꿉니다).

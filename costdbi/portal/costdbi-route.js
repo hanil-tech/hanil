@@ -20,7 +20,7 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 
-const VERSION = 'costdbi-portal 1.7';
+const VERSION = 'costdbi-portal 1.8';
 const MB = 1024 * 1024;
 
 module.exports = function mountCostdbi(app, ctx) {
@@ -152,7 +152,7 @@ module.exports = function mountCostdbi(app, ctx) {
     for (const s of sheets) { if (s.item_id != null && byItem[String(s.item_id)] == null) byItem[String(s.item_id)] = s; if (s.part_no && byPart[String(s.part_no)] == null) byPart[String(s.part_no)] = s; }
     const out = (items || []).map((it) => {
       const s = (it.id != null && byItem[String(it.id)]) || (it.part_no && byPart[String(it.part_no)]) || null;
-      return Object.assign({}, it, { sheet: s ? { id: s.id, price: s.price, rev: s.rev, updated_at: s.updated_at, program_part_no: s.program_part_no || null } : null });
+      return Object.assign(shapeItem(it), { sheet: s ? { id: s.id, price: s.price, rev: s.rev, updated_at: s.updated_at, program_part_no: s.program_part_no || null } : null });
     });
     jsonGz(req, res, { ok: true, total, offset, limit, items: out });
   }));
@@ -166,6 +166,42 @@ module.exports = function mountCostdbi(app, ctx) {
       if (im.contentType) res.setHeader('Content-Type', im.contentType);
       res.end(im.buffer);
     } catch (e) { res.status(404).end(); }
+  }));
+
+  //  모델·고객사 고르개 채우기 — 화면엔 canon(보이는 글), 포털엔 v(그대로 보낼 값).
+  //    포털이 ctx.itemOpts() 를 주면 그대로 돌려주고(권장), 없으면 품목 1,000건 표본에서 distinct 를 뽑아 대비한다(partial:true).
+  app.get('/api/costdbi/item-opts', needAuth(async (req, res) => {
+    if (typeof ctx.itemOpts === 'function') {
+      try { const o = await ctx.itemOpts(); return jsonGz(req, res, Object.assign({ ok: true }, o || {})); }
+      catch (e) { return res.status(500).json({ ok: false, error: 'item-opts 실패: ' + e.message }); }
+    }
+    if (typeof ctx.searchItems !== 'function') return res.status(501).json({ ok: false, error: 'searchItems 또는 itemOpts 를 연결해 주세요(설치안내).' });
+    const r = await ctx.searchItems('', { limit: 1000 }).catch(() => []);
+    const rows = Array.isArray(r) ? r : (r && r.items) || [];
+    const uniq = (key) => { const m = new Map(); for (const it of rows) { const v = it[key]; if (v == null || v === '') continue; const canon = String(v).trim(); if (!m.has(canon)) m.set(canon, { canon, v: canon }); } return [...m.values()].sort((a, b) => a.canon < b.canon ? -1 : 1); };
+    jsonGz(req, res, { ok: true, models: uniq('model'), customers: uniq('customer'), partial: true }); // partial: 1,000건 표본에서만 뽑음 — 끝까지 채우려면 포털이 ctx.itemOpts 를 붙여 주세요
+  }));
+
+  //  품번 단건 조회 — 프로그램이 자동 등록 전에 확인한다.
+  //    part_no 없이 부르면 400 (창구가 살아 있는지 확인용) · 정확히 1건 200 · 여러 건 409 many · 없음 404
+  //    404 는 off 로 갈린다: off:true = 꺼진(사라진) 품목이니 새로 만들지 말 것 · off:false = 처음 보는 품번이니 POST /items 로 만들어도 됨.
+  app.get('/api/costdbi/item-one', needAuth(async (req, res) => {
+    const partNo = (req.query.part_no == null ? '' : String(req.query.part_no)).trim();
+    if (!partNo) return res.status(400).json({ ok: false, error: 'part_no 가 필요합니다.' });
+    if (typeof ctx.searchItems !== 'function' && typeof ctx.findItem !== 'function') return res.status(501).json({ ok: false, error: 'searchItems 또는 findItem 를 연결해 주세요(설치안내).' });
+    const pn = normPart(partNo);
+    let cands = [];
+    try {
+      if (typeof ctx.searchItems === 'function') { const r = await ctx.searchItems(partNo, { limit: 50, include_inactive: true }); cands = Array.isArray(r) ? r : (r && r.items) || []; }
+      else { const one = await ctx.findItem(partNo, pn); if (one) cands = [one]; }
+    } catch (e) { return res.status(500).json({ ok: false, error: '조회 실패: ' + e.message }); }
+    const match = (cands || []).filter((it) => normPart(it.part_no) === pn);
+    const live = match.filter((it) => !isOff(it));
+    if (live.length === 1) return jsonGz(req, res, { ok: true, item: shapeItem(live[0]) });
+    if (live.length > 1) return res.status(409).json({ ok: false, many: live.map(shapeItem) });
+    const off = match.filter(isOff);
+    if (off.length) return res.status(404).json({ ok: false, off: true, items: off.map(shapeItem) });
+    return res.status(404).json({ ok: false, off: false });
   }));
 
   //  프로그램에서 품목 등록 — 포털에 없는 부품을 만든다.
@@ -425,6 +461,15 @@ module.exports = function mountCostdbi(app, ctx) {
   //    올라온 원가계산서(costdbi_sheet)를 먼저, 공유자료(costdbi_record)를 그다음, 수동 연결(costdbi_link)을 맨 위.
   // ════════════════════════════════════════════════════════════
   function normPart(s) { if (!s) return ''; let t = String(s).trim().toUpperCase(); t = t.replace(/^\([^)]*\)/, ''); return t.replace(/[\s._-]/g, ''); }
+
+  //  품목이 꺼진(비활성·삭제) 것인가 — item-one 의 「사라진 품목」 판단용. 포털이 active/deleted 를 줘야 정확하다.
+  function isOff(it) { if (!it) return false; const a = it.active; if (a === false || a === 0 || a === 'NO' || a === 'N' || a === 'off' || a === '사용안함') return true; return it.deleted === 1 || it.deleted === true; }
+  //  품목 응답 다듬기 — 값 없는 가격·부가 칸은 0 이 아니라 null 로(화면에 「-」). 실제 숫자(0 포함)·그 밖의 키는 그대로 둔다(프로그램이 다음 판에서 칸을 더해도 안 버린다).
+  function shapeItem(it) {
+    const o = Object.assign({}, it || {});
+    for (const k of ['sale_price', 'buy_price', 'agreed', 'customer_prices', 'vendor', 'outsource', 'keywords', 'label', 'active']) { if (o[k] === undefined || o[k] === '') o[k] = null; }
+    return o;
+  }
 
   app.get('/api/costdbi/by-item/:itemId', needAuth(async (req, res) => {
     const itemId = String(req.params.itemId);
