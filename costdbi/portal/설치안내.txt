@@ -1,0 +1,152 @@
+💰 한일 포털 — 원가계산서(DBI) 연동 설치 안내
+=================================================
+
+윈도우 「원가계산서」 프로그램이 포털의 품목 자료를 불러와 원가계산서를 쓰고,
+그 결과와 공유 원가자료(기준정보·단품·용접품)를 포털에 올려 포털에서 보게 하는 조각입니다.
+또한 포털 화면에서도 원가계산서의 **입력(머리말·재료·공정·기준정보)을 작성·수정**할 수 있습니다.
+
+⚠⚠ 계산은 한 곳에서만 — 포털은 **입력만 받아 저장**합니다. 원가 **금액 계산과 「확정」은 윈도우 프로그램이 전담**합니다.
+   (사용자 결정 2026-12-12 「(가) 윈도우 프로그램이 유일한 계산기」. 포털엔 계산식 코드가 한 줄도 없습니다 —
+    두 곳 계산이 어긋날 일을 원천 차단. 프로그램의 반올림·관리비율이 DBI 엑셀과 일치해야 하므로 계산은 프로그램에서만.)
+
+  흐름:  포털에서 [원가계산서 만들기]→입력 저장(=공유자료 '작성중')  →  프로그램이 그 품번을 열어 계산·[포털에 올리기](=확정본)
+         →  포털 목록·상세에서 확정본(금액)을 봄.   상태표시:  없음 / 작성중(입력만 있음) / 확정(프로그램이 올린 최신본).
+
+이 폴더의 파일
+    costdbi-route.js     포털에 넣는 길(엔드포인트)
+    costdbi-page.html    원가계산서 화면(/costdbi)
+    costdbi-schema.sql   DB 표 6개
+    설치안내.txt         (이 글)
+
+─────────────────────────────────────────────────────
+1. DB 표 만들기
+─────────────────────────────────────────────────────
+  costdbi-schema.sql 을 포털 DB 에 한 번 돌립니다(표 6개 + costdbi_seq 한 줄).
+  ⚠ 파일은 MySQL 기준입니다. MSSQL 이면 파일 맨 위 주석의 타입 바꾸기를 따르고 2번 ctx 에 dialect:'mssql'.
+
+─────────────────────────────────────────────────────
+2. 포털에 길 붙이기 (server.js)
+─────────────────────────────────────────────────────
+  costdbi-route.js · costdbi-page.html 을 포털 폴더(server.js 옆)에 두고, 세션 뒤에:
+
+      require('./costdbi-route')(app, {
+        db: faxDb,                                  // async (sql, params[]) => rows  (fax 와 같은 실행기, '?' 자리표시)
+        // dialect: 'mssql',
+        hasQuote:    (u) => u.perm_quote === true,  // 견적·원가 권한 확인 (없으면 모두 통과)
+        searchItems: faxSearchItems,                // ← 품목 마스터 검색 (아래 ★)
+        itemImage:   (id) => '/data/items/'+id+'.jpg', // ← 품목 사진(경로 또는 {buffer,contentType}) — 없으면 생략
+        itemById:    (id) => faxDb('SELECT id, part_no, part_name, customer FROM item_master WHERE id=?',[id]).then(r=>r[0]||null), // ← by-item 연결용(품목 1개). 없으면 by-item 은 수동연결만.
+        // canEditItem: (u) => u.perm_item === true, // ← 품목 수정 권한(수동 연결/끊기). 없으면 quote 권한자 모두 가능.
+        // ★★ 프로그램에서 품목 등록(POST /api/costdbi/items)을 쓰려면 ↓ 두 개를 포털 품목 마스터에 맞춰 넣으세요.
+        //    이 고리가 없으면 등록 요청은 501 로 거절됩니다(라우트가 혼자 품목 마스터에 쓰지 않습니다).
+        // findItem:   (partNo, norm) => faxDb('SELECT id, part_no, part_name, customer, kind, model, spec FROM item_master WHERE UPPER(REPLACE(REPLACE(REPLACE(REPLACE(part_no," ",""),"-",""),"_",""),".","")) = ?',[norm]).then(r=>r[0]||null), // 정규화 품번(norm)으로 기존 품목 찾기
+        // createItem: async (draft, who) => { /* draft: {part_no,part_name,model,customer,kind,spec,process,vendor,photo(dataURL|null),note,source,created_by,created_by_name}. 구분: 단품→[부재료]/용접품→[제품]. 사진은 기존 품목사진과 같은 처리. 유일키로 중복 막기. */ return {id, part_no, part_name, customer, kind, model, spec}; }, // 만든 품목(id 필수) 반환
+        // canCreateItem: (u) => hasQuote(u),       // ← 품목 등록 권한. 없으면 quote 권한자 모두 가능.
+        // tx: (fn) => pool.transaction(fn),         // (선택) 공유자료 쓰기를 트랜잭션으로 — 동시 저장이 많으면 권장
+      });
+
+  ★ searchItems(q, {customer, kind, limit, offset, updated_since}) → item_master 검색 결과.
+    한 줄에:  { id, part_no, part_name, customer, kind, model, spec, material, thk, w, h, us, process, note, has_img, updated_at }
+    ◆ 품목 마스터 목록 칸을 프로그램이 그대로 쓰려면 아래 키도 넣어 주세요(이 라우트는 searchItems 가 주는 칸을 그대로 흘려보냅니다 — 라우트 수정 불필요):
+        vendor(협력사,문자), outsource(외주,문자 없으면 ""), keywords(검색어,문자), active(사용,true/false), label(라벨,문자),
+        agreed(단가합의 건수,정수 없으면 0),
+        sale_price(출고단가,숫자|null), buy_price(입고단가,숫자|null), customer_prices([{customer,price},…] 거래처별)  ← ⚠ 가격 민감: 아래 권한 결정 따름.
+      값이 없어도 키를 빼지 말고 null 또는 "" 로. 숫자는 JSON 숫자로("455" 아님).
+    ⚠ 권한 결정(사용자): 출고단가·입고단가·거래처별 단가를 quote 연결키 사용자에게 보일지. 안 보이기로 하면 그 세 칸만 null 로 주세요(프로그램은 null=빈칸).
+    ◆ 페이지 나누기(품목이 수천 건일 때 프로그램이 끝까지 받으려면):
+      - offset 을 지켜 id 오름차순으로 돌려주세요(한 번 최대 1000건).
+      - 전체 건수를 알려 주려면 배열 대신 { items:[...], total:<조건에 맞는 전체 수> } 를 돌려주세요.
+        (그냥 배열만 주면 응답 total 은 마지막 쪽에서만 정확하고 아니면 null 입니다.)
+      - kind='__none__' : 구분이 비었거나 null 인 품목만.  updated_since='YYYY-MM-DD HH:MM:SS' : 그 뒤 바뀐 것만(5분 증분 동기화용).
+      - 지운·숨긴 품목을 포함하려면 줄에 excluded:true / deleted:true 를 넣어 주세요(그대로 응답에 흘려보냅니다).
+    예 (total 과 offset 지원):
+      async function faxSearchItems(q, f){
+        const like = '%'+(q||'')+'%';
+        const where = ["(part_no LIKE ? OR part_name LIKE ? OR model LIKE ? OR old_part_no LIKE ? OR keyword LIKE ?)"];
+        const p = [like,like,like,like,like];
+        if (f.customer) { where.push("customer = ?"); p.push(f.customer); }
+        if (f.kind === '__none__') where.push("(kind IS NULL OR kind = '')");
+        else if (f.kind) { where.push("kind = ?"); p.push(f.kind); }
+        if (f.updated_since) { where.push("updated_at > ?"); p.push(f.updated_since); }
+        const W = where.join(" AND ");
+        const total = (await faxDb("SELECT COUNT(*) AS n FROM item_master WHERE "+W, p))[0].n;
+        const items = await faxDb(
+          "SELECT id, part_no, part_name, customer, kind, model, spec, material, thk, w, h, us, process, note, "+
+          "(img IS NOT NULL) AS has_img, updated_at FROM item_master WHERE "+W+
+          " ORDER BY id ASC LIMIT ? OFFSET ?", p.concat([f.limit||1000, f.offset||0]));
+        return { items, total };
+      }
+    (표·칸 이름은 포털에 맞춰 고치세요. 옛 방식대로 배열만 돌려줘도 동작합니다 — 다만 offset/total 은 위처럼 해야 완전합니다.)
+    응답: { ok, total, offset, limit, items:[ …품목…, sheet:{id,price,rev,...}|null ] }  (기존 호출 GET /items?q= 는 그대로 동작)
+
+  포털 메뉴에 「원가계산서(DBI)」를 /costdbi 로 달아 주세요(권한 quote). 로그인해야 열립니다.
+  올라온 사진·엑셀은 포털 폴더 옆 costdbi-store\ 에 쌓입니다(백업 대상). 다른 곳:  dir: 'D:/portal-data/costdbi'
+
+  ⚠⚠ CSRF·페이지권한 미들웨어가 **/api/costdbi/* 의 Bearer 요청을 막지 않도록** 예외를 주세요.
+     프로그램은 세션·2FA·문지기를 타지 않고 연결 키(Bearer)로만 들어옵니다. (이 라우트가 스스로 키를 검사합니다.)
+
+─────────────────────────────────────────────────────
+3. 연결 키 (프로그램이 포털에 들어오는 열쇠)
+─────────────────────────────────────────────────────
+  사람이 /costdbi 화면 「프로그램 연결 키」에서 자기 키를 만듭니다(형식 hk_… , 만들 때 한 번만 보임, DB엔 해시만).
+  프로그램 설정에:  포털 주소(-ApiBase, 기본 https://work.hanil-steel.com) + 그 연결 키.
+  · 업로드·보고 권한만 · 키 주인이 활성·견적권한이어야 통과 · 폐기(revoke) 가능 · 활동기록에 「원가계산서 프로그램」.
+
+─────────────────────────────────────────────────────
+4. 엔드포인트 (요약)
+─────────────────────────────────────────────────────
+  연결 키(Bearer) 또는 로그인:
+    GET  /api/costdbi/ping                         연결 확인
+    GET  /api/costdbi/items?q=&customer=&kind=      품목 검색(올라온 원가계산서가 있으면 함께)
+    POST /api/costdbi/items                         ★ 프로그램에서 새 품목 등록 — 포털팀이 ctx.createItem 을 넣어야 동작(아래 ★★). 같은 품번이면 안 만들고 {existed:true} 반환.
+    GET  /api/costdbi/items/:id/img                품목 사진
+    POST /api/costdbi/sheets                        원가계산서 올리기(같은 품번·구분이면 새 rev). 추가 필드 item_id·program_part_no 받음(없어도 됨, 모르는 필드는 무시 → 400 안 남).
+    GET  /api/costdbi/sheets?q=&part_no=            목록(최신)
+    GET  /api/costdbi/sheets/:id/xlsx | /photo      엑셀·사진
+  공유 원가 자료(v2) — kind = set(기준정보 판) / single(단품) / weld(용접품):
+    GET    /api/costdbi/store?since=0               since 보다 뒤 레코드 전부(gzip) — 프로그램 동기화
+    GET    /api/costdbi/store/:kind/:id             레코드 하나 (작성 화면이 연다)
+    GET    /api/costdbi/list/:kind                  종류별 요약 목록 (기준정보 판 고르기 등)
+    PUT    /api/costdbi/store/:kind/:id  {base_rev,data}   저장(충돌이면 409 + 현재값)
+    DELETE /api/costdbi/store/:kind/:id?base_rev=N        소프트 삭제(409 가능)
+    GET    /api/costdbi/status?q=&customer=&kind=   품목 마스터 + 레코드 + 확정본 → 상태(없음/작성중/확정). searchItems 필요.
+  품목 → 원가 보기 연결 (품목 창의 [원가 보기]·「원가」 칸이 이 한 경로만 부르면 됩니다):
+    GET    /api/costdbi/by-item/:itemId            그 품목에 연결된 원가 모두 → matches:[{source:'sheet'|'store',kind,id,rec_id,품번,품명,price,rev,updated_at,how:'manual'|'id'|'partno',url}]
+                                                   (올라온 원가계산서 sheet 먼저 → 공유자료 store → 수동연결은 맨 위. 품번은 정규화 비교: 대문자·공백/-/_/. 제거·앞 (K0) 떼기. itemById 필요.)
+    POST   /api/costdbi/link   {item_id, kind?, rec_id}   수동 연결(품목수정 권한자). rec_id 가 숫자면 sheet, 아니면 store(kind 필요).
+    DELETE /api/costdbi/link?item_id=&rec_id=             연결 끊기.
+  화면(로그인):
+    GET  /costdbi                                   품목 현황 · 확정본 목록 · 기준정보 · 프로그램 연결(탭)
+    GET  /costdbi/edit/:kind/:id                    작성/수정 (입력만 — 계산 없음)
+    GET  /costdbi/std                               기준정보 판 관리
+    GET  /costdbi/:id                               확정 원가계산서 상세(프로그램이 올린 것)
+    GET  /api/costdbi/store/admin · /store/:kind/:id/hist · POST /store/:kind/:id/restore/:rev  (관리자)
+
+  레코드(data) 필드명은 프로그램 명세(v1~v3)와 같은 한글 키입니다. 포털 입력칸이 그대로 그 키에 들어갑니다.
+  (단품: 품번·품명·고객사·materials[]·processes[]·outsource[]·포털ID …,  용접품: components[]·processes[] …,
+   기준정보 set: params{}·materials[]·machines[]·proc_small/large[]·purchase[].  CVT·RM/WT·단가 등 '자동' 칸은 비우면 프로그램이 채움.)
+
+─────────────────────────────────────────────────────
+5. 메모
+─────────────────────────────────────────────────────
+  · 기존 cost_sheet / cost_part 와 섞지 않습니다 — 별도 표(costdbi_*)·별도 화면(/costdbi).
+  · 공유자료는 레코드마다 리비전을 모두 보관합니다(costdbi_record_hist). 관리자 화면에서 되살릴 수 있습니다.
+  · 오류 형식: {ok:false, error:"사람이 읽을 문장"} + 401/403/404/409/413.
+  · 경로·필드명을 바꿔야 하면 알려 주세요 — 프로그램 쪽을 맞추겠습니다(이 연동은 양쪽이 맞아야 돕니다).
+  · 작성 화면은 입력만 저장합니다(공유자료 '작성중'). 금액·확정은 프로그램 몫이라, 포털엔 /calc·/confirm 같은 계산 엔드포인트가 없습니다.
+  · 품목 창에 원가가 안 보이던 문제: 품목 창(=포털 코드, 이 저장소 밖)이 costdbi 를 안 보던 탓입니다. 포털팀이 품목 창의 「원가」 칸·[원가 보기]를
+    GET /api/costdbi/by-item/:itemId 하나로 그리게 바꿔 주세요. (올라온 원가계산서 costdbi_sheet 를 먼저 봅니다 — 이 경로가 그렇게 돌려줍니다.)
+  · 품목 연결은 item_id(품목 마스터 id)를 품번보다 먼저 씁니다 — 프로그램이 SIN_003 을 마스터 J5046 에 연결해 올리면 part_no=J5046, program_part_no=SIN_003 으로 와서
+    J5046 품목에 바로 붙습니다. 보기·목록에 프로그램 품번이 다르면 작게 「프로그램 품번 …」을 보입니다. rev 는 지금처럼 (part_no, kind) 로 쌓습니다.
+  · 품목 등록(POST /items)은 포털 품목 마스터(이 저장소 밖, 포털팀 영역)에 쓰는 일이라, 라우트는 창구·검증·중복검사만 하고 실제 생성은 ctx.createItem 에 맡깁니다.
+    그 고리가 없으면 501("품목 등록 연결이 아직 없습니다")로 거절합니다 — 라우트가 혼자 품목을 만들지 않습니다. 구분 매핑·사진·유일키·권한은 포털팀이 정합니다.
+  · 작성 폼 필드 키는 프로그램 사전(v4.8)에 맞췄습니다 — 한글 키 그대로(품번·NT_WT·기계·UPH 등), 단품 공정에 횟수, 머리말에 레이저배열수량·임율_수동, 용접품에 임율_수동,
+    유형 값(단품 미도장/용접/도장·용접품 미도장/분체/도장), 난이도 A/B/C/D, 기준정보에 용접 공정(proc_weld) 추가. 포털이 data 에 계산값을 써 넣지 않습니다(자동 칸은 비움=프로그램이 채움).
+  · 작성 폼의 「자동(✎)」 칸(단품 재료 NT_WT·CVT·RMWT·단가·스크랩단가·LOSS율·불량율 / 공정 인원·공수·준비·CVT·LOT / 용접 공정 인원·공수·준비·LOT / 구성품 단가):
+    비우면 저장 때 data 에서 그 키를 빼서 프로그램이 자동계산하게 둡니다. 값을 넣으면(0 포함) 수동입력 ✎ 로 그대로 보냅니다.
+    계산 칸(스크랩WT·재료비·C/TIME·노무비·경비·공정원가·집계)은 폼에 아예 없어 data 에 쓰이지 않습니다 — 프로그램 자동계산이 멈추지 않습니다.
+  · ⚠ 포털 「본체」 버전(예 v19.x, work.hanil-steel.com)은 이 모듈과 다릅니다. 이 폴더는 포털 본체가 아니라 붙이는 조각이며, 운영 배포는 포털 세션/운영 담당이 합니다.
+  · calc(계산 결과) 보관은 아직 없습니다 — /store 는 data 만 받습니다. 「원가 조회(calc 저장·조회)」 화면은 별도 승인 후 만듭니다.
+  · GET /items 페이지 나누기(1.7): offset·limit(최대 1000)·total·kind=__none__·updated_since. 끝까지 받으려면 포털 searchItems 가 offset 을 지키고 total 을({items,total}) 줘야 합니다(위 ★).
+    1000건을 줘도 원가계산서 붙이기는 질의 한 번으로 처리합니다. ‑ 운영에서 「offset 무시·1000 고정」은 아직 그 버전 포털이 이 코드를 안 받았거나 searchItems 가 offset 을 안 지켜서입니다(포털팀 배포·wiring).
+  · 운영 버전: costdbi-portal 1.7  (…1.6 입력/자동/계산 잠금 → 1.7 items 페이지 나누기). 계산은 여전히 프로그램 전담.

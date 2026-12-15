@@ -158,7 +158,7 @@ func allowed(method, p string) bool {
 	case apiOK[p], reApprDoc.MatchString(p), reApprPrint.MatchString(p), strings.HasPrefix(p, "/api/appr/file/"):
 		return true
 	//  📅 포털에 원래 있는 달력 — 스스로 찾아낸 그 주소(읽기만)
-	case p != "" && p == discoveredAPI():
+	case isDiscoveredAPI(p):
 		return true
 	case staticOK[p]:
 		return true
@@ -204,6 +204,14 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		http.Redirect(w, r, startPath, http.StatusFound)
 		return
+	}
+	//  🔑 포털 로그인 화면에서 보낸 로그인 — 성공하면 30일 자동 로그인으로 저장(autologin.go)
+	if p == "/login" && r.Method == http.MethodPost {
+		g.captureLogin(r)
+	}
+	//  🔑 세션 쿠키가 하나도 없는데 저장해 둔 로그인이 있으면 먼저 로그인해 둔다(PC 를 켠 아침 등)
+	if isAPI && g.box.empty() {
+		g.relogin(up)
 	}
 	g.proxy(up).ServeHTTP(w, r)
 }
@@ -268,8 +276,9 @@ func (g *gateway) serveLocal(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"ok": true, "version": VERSION, "portal": portal, "tried": tried,
 			"session": !g.box.empty(), "pinned": isPinned(), "desktop": hasDesktop(), "alpha": currentAlpha(),
+			"autoLoginUser": alUser(), "autoLoginDays": alDays(),
 			"update": updReadyVer(), "updateNotes": updNotesText(), "autostart": conf.Autostart,
-			"portalCal": discoveredAPI(), "portalCalPage": discNow.Page, "portalCalAt": discNow.At,
+			"portalCal": discoveredAPI(), "portalCals": discoveredAPIs(), "portalCalPage": discNow.Page, "portalCalAt": discNow.At,
 		})
 	case "/__cal/update":
 		//  🔄 받아 둔 새 판으로 바꾸기(화면이 한가할 때 부른다)
@@ -349,6 +358,7 @@ func (g *gateway) serveLocal(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		g.box.clear()
+		clearLogin() //  🔑 로그아웃하면 30일 자동 로그인도 지운다
 		logf("로그아웃")
 		fmt.Fprint(w, `{"ok":true}`)
 	default:
@@ -429,11 +439,20 @@ func (g *gateway) fixResponse(res *http.Response, up *url.URL) error {
 		res.Header.Del("Set-Cookie")
 	}
 	isAPI := strings.HasPrefix(req.URL.Path, "/api/")
-	//  ② 로그인이 풀렸다(401 · 로그인 화면으로 보냄) → API 는 «로그인 필요» 로 고쳐 준다(화면이 로그인 단추를 띄운다)
+	if req.URL.Path == "/login" && req.Method == http.MethodPost {
+		g.loginAnswered(res)
+	}
+	//  ② 로그인이 풀렸다(401 · 로그인 화면으로 보냄)
+	//    🔑 30일 자동 로그인이 있으면 조용히 다시 로그인해 같은 것을 한 번 더 받는다(사람은 모른다)
+	//    없거나 실패하면 API 는 «로그인 필요» 로 고쳐 준다(화면이 로그인 단추를 띄운다)
 	loc := res.Header.Get("Location")
 	lu, _ := url.Parse(loc)
-	if isAPI && (res.StatusCode == http.StatusUnauthorized || (loc != "" && lu != nil && isLoginLoc(lu))) {
-		return replaceJSON(res, http.StatusUnauthorized, `{"ok":false,"login":true,"error":"로그인이 필요합니다"}`)
+	if (isAPI || reApprPrint.MatchString(req.URL.Path)) && (res.StatusCode == http.StatusUnauthorized || (loc != "" && lu != nil && isLoginLoc(lu))) {
+		if g.relogin(up) && g.refetch(res, up) {
+			loc, lu = "", nil
+		} else if isAPI {
+			return replaceJSON(res, http.StatusUnauthorized, `{"ok":false,"login":true,"error":"로그인이 필요합니다"}`)
+		}
 	}
 	//  ③ 옮겨 가는 주소 — 포털 주소를 관문 주소로, 달력이 못 여는 곳은 달력으로
 	if loc != "" && lu != nil {
