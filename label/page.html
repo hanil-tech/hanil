@@ -1388,7 +1388,22 @@ function nativePrint(html, printer){
 }
 //  발행 — 정해 둔 프린터가 있으면 그리로, 없거나 실패하면 예전처럼(라벨 화면의 printHere)
 //   ⚠ 실패해서 인쇄 창으로 물러설 때는 아직 한 장도 안 나간 때뿐이다(인쇄 시작 전 실패·프린터 없음).
+//  🚫 라벨 HTML 안에 포털이 넣은 워터마크(그림 칸·스크립트)를 걷어낸다 — 라벨 자체는 건드리지 않는다
+var WM_RE=/(^|[\s_-])(wm|watermark)([\s_-]|$)/i;
+function stripWm(html){
+  html=String(html||''); if(!/wm|watermark/i.test(html)) return {html:html, n:0};
+  var d=new DOMParser().parseFromString(html, 'text/html'), n=0;
+  [].slice.call(d.querySelectorAll('[id],[class]')).forEach(function(e){
+    if(WM_RE.test(e.id||'') || WM_RE.test(e.getAttribute('class')||'')){ e.parentNode && e.parentNode.removeChild(e); n++; }
+  });
+  [].slice.call(d.querySelectorAll('script')).forEach(function(e){
+    var src=e.getAttribute('src')||'';
+    if(/(^|\/)(wm([.\-][^\/]*)?|[^\/]*watermark[^\/]*)\.js/i.test(src) || (!src && /watermark/i.test(e.textContent))){ e.parentNode.removeChild(e); n++; }
+  });
+  return n ? {html:'<!doctype html>'+d.documentElement.outerHTML, n:n} : {html:html, n:0};
+}
 async function doPrint(w){
+  var sw=stripWm(w.__lastHtml); if(sw.n){ w.__lastHtml=sw.html; diag({what:'watermark-stripped', n:sw.n}); }
   var pr=printerFor($('form').value);
   if(pr && typeof window.hanilPrint==='function'){
     try{ await nativePrint(w.__lastHtml, pr); return pr; }
