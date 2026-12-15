@@ -20,7 +20,7 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 
-const VERSION = 'costdbi-portal 1.6';
+const VERSION = 'costdbi-portal 1.7';
 const MB = 1024 * 1024;
 
 module.exports = function mountCostdbi(app, ctx) {
@@ -136,18 +136,25 @@ module.exports = function mountCostdbi(app, ctx) {
   app.get('/api/costdbi/items', needAuth(async (req, res) => {
     if (typeof ctx.searchItems !== 'function') return res.status(501).json({ ok: false, error: 'searchItems 를 연결해 주세요(설치안내).' });
     const q = (req.query.q || '').toString().slice(0, 100);
-    const limit = Math.min(300, +req.query.limit || 300);
-    const items = await ctx.searchItems(q, { customer: req.query.customer, kind: req.query.kind, limit });
-    //  각 품목에 올라온 원가계산서(최신)가 있으면 붙인다
-    const out = [];
-    for (const it of (items || [])) {
-      let sheet = null, s = null;
-      if (it.id != null) s = await one('SELECT id, price, rev, updated_at, program_part_no FROM costdbi_sheet WHERE item_id = ? AND is_latest = 1 ORDER BY id DESC', [String(it.id)]).catch(() => null);
-      if (!s && it.part_no) s = await one('SELECT id, price, rev, updated_at, program_part_no FROM costdbi_sheet WHERE part_no = ? AND is_latest = 1 ORDER BY id DESC', [it.part_no]).catch(() => null);
-      if (s) sheet = { id: s.id, price: s.price, rev: s.rev, updated_at: s.updated_at, program_part_no: s.program_part_no || null };
-      out.push(Object.assign({}, it, { sheet }));
-    }
-    jsonGz(req, res, { ok: true, items: out });
+    const limit = Math.min(1000, Math.max(1, +req.query.limit || 1000));
+    const offset = Math.max(0, +req.query.offset || 0);
+    //  opts 로 넘김: 포털 searchItems 가 offset·정렬(id 오름차순)·total 을 지원하면 끝까지 받는다.
+    //  kind=__none__ : 구분이 비었거나 null 인 품목. updated_since : 그 뒤 바뀐 것만.
+    const opts = { q, customer: req.query.customer, kind: req.query.kind, limit, offset };
+    if (req.query.updated_since) opts.updated_since = String(req.query.updated_since).slice(0, 25);
+    const result = await ctx.searchItems(q, opts);
+    let items, total;
+    if (result && Array.isArray(result.items)) { items = result.items; total = (typeof result.total === 'number') ? result.total : null; }
+    else { items = result || []; total = (items.length < limit) ? (offset + items.length) : null; } // 배열만 주는 옛 searchItems: 마지막 쪽이면 total 정확, 아니면 null(= 모름)
+    //  최신 원가계산서를 한 번에 읽어 붙인다 (품목 1,000개여도 질의는 한 번)
+    const sheets = await all('SELECT id, part_no, item_id, price, rev, updated_at, program_part_no FROM costdbi_sheet WHERE is_latest = 1', []).catch(() => []);
+    const byItem = {}, byPart = {};
+    for (const s of sheets) { if (s.item_id != null && byItem[String(s.item_id)] == null) byItem[String(s.item_id)] = s; if (s.part_no && byPart[String(s.part_no)] == null) byPart[String(s.part_no)] = s; }
+    const out = (items || []).map((it) => {
+      const s = (it.id != null && byItem[String(it.id)]) || (it.part_no && byPart[String(it.part_no)]) || null;
+      return Object.assign({}, it, { sheet: s ? { id: s.id, price: s.price, rev: s.rev, updated_at: s.updated_at, program_part_no: s.program_part_no || null } : null });
+    });
+    jsonGz(req, res, { ok: true, total, offset, limit, items: out });
   }));
 
   app.get('/api/costdbi/items/:id/img', needAuth(async (req, res) => {
