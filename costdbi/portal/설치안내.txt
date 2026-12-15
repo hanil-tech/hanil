@@ -47,6 +47,12 @@
 
   ★ searchItems(q, {customer, kind, limit, offset, updated_since}) → item_master 검색 결과.
     한 줄에:  { id, part_no, part_name, customer, kind, model, spec, material, thk, w, h, us, process, note, has_img, updated_at }
+    ◆ 품목 마스터 목록 칸을 프로그램이 그대로 쓰려면 아래 키도 넣어 주세요(이 라우트는 searchItems 가 주는 칸을 그대로 흘려보냅니다 — 라우트 수정 불필요):
+        vendor(협력사,문자), outsource(외주,문자 없으면 ""), keywords(검색어,문자), active(사용,true/false), label(라벨,문자),
+        agreed(단가합의 건수,정수 없으면 0),
+        sale_price(출고단가,숫자|null), buy_price(입고단가,숫자|null), customer_prices([{customer,price},…] 거래처별)  ← ⚠ 가격 민감: 아래 권한 결정 따름.
+      값이 없어도 키를 빼지 말고 null 또는 "" 로. 숫자는 JSON 숫자로("455" 아님).
+    ⚠ 권한 결정(사용자): 출고단가·입고단가·거래처별 단가를 quote 연결키 사용자에게 보일지. 안 보이기로 하면 그 세 칸만 null 로 주세요(프로그램은 null=빈칸).
     ◆ 페이지 나누기(품목이 수천 건일 때 프로그램이 끝까지 받으려면):
       - offset 을 지켜 id 오름차순으로 돌려주세요(한 번 최대 1000건).
       - 전체 건수를 알려 주려면 배열 대신 { items:[...], total:<조건에 맞는 전체 수> } 를 돌려주세요.
