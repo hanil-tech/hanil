@@ -48,7 +48,7 @@ CREATE INDEX ix_costdbi_sheet_item ON costdbi_sheet(item_id, is_latest);
 --                             CREATE INDEX ix_costdbi_sheet_item ON costdbi_sheet(item_id, is_latest);
 
 -- ── 공유 원가 자료 (기준정보 판·단품·용접품) v2 ───────────────
---   kind: set(기준정보 판) / single(단품) / weld(용접품).  id: [A-Za-z0-9_-]{1,40}
+--   kind: set(기준정보 판) / single(단품) / weld(용접품) / assy(조립품).  id: [A-Za-z0-9_-]{1,40}
 CREATE TABLE costdbi_record (
   kind            VARCHAR(10)  NOT NULL,
   id              VARCHAR(40)  NOT NULL,

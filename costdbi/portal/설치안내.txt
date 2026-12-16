@@ -113,12 +113,16 @@
     POST /api/costdbi/sheets                        원가계산서 올리기(같은 품번·구분이면 새 rev). 추가 필드 item_id·program_part_no 받음(없어도 됨, 모르는 필드는 무시 → 400 안 남).
     GET  /api/costdbi/sheets?q=&part_no=            목록(최신)
     GET  /api/costdbi/sheets/:id/xlsx | /photo      엑셀·사진
-  공유 원가 자료(v2) — kind = set(기준정보 판) / single(단품) / weld(용접품):
+  공유 원가 자료(v2) — kind = set(기준정보 판) / single(단품) / weld(용접품) / assy(조립품, 1.9):
     GET    /api/costdbi/store?since=0               since 보다 뒤 레코드 전부(gzip) — 프로그램 동기화
     GET    /api/costdbi/store/:kind/:id             레코드 하나 (작성 화면이 연다)
     GET    /api/costdbi/list/:kind                  종류별 요약 목록 (기준정보 판 고르기 등)
-    PUT    /api/costdbi/store/:kind/:id  {base_rev,data}   저장(충돌이면 409 + 현재값)
+    PUT    /api/costdbi/store/:kind/:id  {base_rev,data}   저장(충돌이면 409 + 현재값). 한 레코드 본문 최대 20MB(사진 포함도 넉넉). 넘으면 413.
     DELETE /api/costdbi/store/:kind/:id?base_rev=N        소프트 삭제(409 가능)
+    ◆ data 는 통째로 보관하고 모르는 키도 안 버리고 그대로 돌려줍니다. 그래서 프로그램이 판마다 더하는 키
+      (v4.20: single/weld/assy 의 `기준판`, set 의 `전용`, materials 행의 `단가기준`, outsource 행 등)는 포털 수정 없이 저장·동기화됩니다.
+      ⚠ 「판 고르기·견적가 계산」 규칙은 포털이 하지 않습니다 — 계산은 프로그램 전담(가 결정). 포털은 받은 값만 저장·표시.
+      엑셀 원가계산서 합쳐넣기도 프로그램이 처리해 결과만 store 로 올립니다. 한 번에 수백 건이 PUT 로 오며, 각 건은 위 409/20MB 규칙을 그대로 탑니다.
     GET    /api/costdbi/status?q=&customer=&kind=   품목 마스터 + 레코드 + 확정본 → 상태(없음/작성중/확정). searchItems 필요.
   품목 → 원가 보기 연결 (품목 창의 [원가 보기]·「원가」 칸이 이 한 경로만 부르면 됩니다):
     GET    /api/costdbi/by-item/:itemId            그 품목에 연결된 원가 모두 → matches:[{source:'sheet'|'store',kind,id,rec_id,품번,품명,price,rev,updated_at,how:'manual'|'id'|'partno',url}]
@@ -159,5 +163,5 @@
   · calc(계산 결과) 보관은 아직 없습니다 — /store 는 data 만 받습니다. 「원가 조회(calc 저장·조회)」 화면은 별도 승인 후 만듭니다.
   · GET /items 페이지 나누기(1.7): offset·limit(최대 1000)·total·kind=__none__·updated_since. 끝까지 받으려면 포털 searchItems 가 offset 을 지키고 total 을({items,total}) 줘야 합니다(위 ★).
     1000건을 줘도 원가계산서 붙이기는 질의 한 번으로 처리합니다. ‑ 운영에서 「offset 무시·1000 고정」은 아직 그 버전 포털이 이 코드를 안 받았거나 searchItems 가 offset 을 안 지켜서입니다(포털팀 배포·wiring).
-  · 운영 버전: costdbi-portal 1.8  (…1.7 items 페이지 나누기 → 1.8 item-opts·item-one 창구 + 가격칸 보이기 결정). 계산은 여전히 프로그램 전담.
+  · 운영 버전: costdbi-portal 1.9  (…1.8 item-opts·item-one + 가격칸 → 1.9 store 에 assy(조립품) 받기 + v4.20 전용판/기준판 키 통과). 계산은 여전히 프로그램 전담.
     ‑ item-opts·item-one 은 읽기 전용·연결키(Bearer) 인증. 포털 데이터가 필요한 부분은 ctx.itemOpts / searchItems(include_inactive) 에 맡기고, 없으면 품목 표본으로 대비합니다(혼자 품목 마스터를 안 바꿉니다).

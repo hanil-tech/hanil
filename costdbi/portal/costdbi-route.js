@@ -20,7 +20,7 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 
-const VERSION = 'costdbi-portal 1.8';
+const VERSION = 'costdbi-portal 1.9';
 const MB = 1024 * 1024;
 
 module.exports = function mountCostdbi(app, ctx) {
@@ -304,9 +304,9 @@ module.exports = function mountCostdbi(app, ctx) {
   }
 
   // ════════════════════════════════════════════════════════════
-  //  v2 — 공유 원가 자료 store (set/single/weld), rev·seq·충돌(409)
+  //  v2 — 공유 원가 자료 store (set/single/weld/assy), rev·seq·충돌(409)
   // ════════════════════════════════════════════════════════════
-  const KIND_OK = { set: 1, single: 1, weld: 1 };
+  const KIND_OK = { set: 1, single: 1, weld: 1, assy: 1 }; // assy=조립품 (by-item·link·화면이 이미 다룸 — 저장도 받도록)
   const idOk = (s) => /^[A-Za-z0-9_-]{1,40}$/.test(s || '');
   async function bumpSeq() {
     //  전체 변경 순번 +1 (한 줄짜리 표). 엄밀히는 트랜잭션 권장 — ctx.tx 를 주면 그 안에서 부른다.
