@@ -120,7 +120,8 @@
     PUT    /api/costdbi/store/:kind/:id  {base_rev,data}   저장(충돌이면 409 + 현재값). 한 레코드 본문 최대 20MB(사진 포함도 넉넉). 넘으면 413.
     DELETE /api/costdbi/store/:kind/:id?base_rev=N        소프트 삭제(409 가능)
     ◆ data 는 통째로 보관하고 모르는 키도 안 버리고 그대로 돌려줍니다. 그래서 프로그램이 판마다 더하는 키
-      (v4.20: single/weld/assy 의 `기준판`, set 의 `전용`, materials 행의 `단가기준`, outsource 행 등)는 포털 수정 없이 저장·동기화됩니다.
+      (v4.20: single/weld/assy 의 `기준판`, set 의 `전용`, materials 행의 `단가기준`, outsource 행 등
+       · v4.24: single/weld/assy 의 `제외`=true(안 씀 표시, 없으면 제외 아님) — store 안에서만 쓰는 표시이니 품목 마스터 active 는 건드리지 않습니다)는 포털 수정 없이 저장·동기화됩니다.
       ⚠ 「판 고르기·견적가 계산」 규칙은 포털이 하지 않습니다 — 계산은 프로그램 전담(가 결정). 포털은 받은 값만 저장·표시.
       엑셀 원가계산서 합쳐넣기도 프로그램이 처리해 결과만 store 로 올립니다. 한 번에 수백 건이 PUT 로 오며, 각 건은 위 409/20MB 규칙을 그대로 탑니다.
     GET    /api/costdbi/status?q=&customer=&kind=   품목 마스터 + 레코드 + 확정본 → 상태(없음/작성중/확정). searchItems 필요.
