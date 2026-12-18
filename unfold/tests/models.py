@@ -775,3 +775,51 @@ def channel_holes(t=2.0):
     s = drill(s, 20, 50, 30, 8, axis=(0, 1, 0))
     s = drill(s, 43, 9, 90, 6, axis=(1, 0, 0))
     return drill(s, 43, 52, 60, 10, axis=(1, 0, 0))
+
+
+def faceted_bracket(t=2.0, r=2.0, l1=60.0, l2=30.0, width=50.0, n_seg=12, slant_deg=0.0):
+    """Blender 처럼 절곡 R 을 n_seg 개 평면 조각으로 그린 ㄱ자 (평면만으로 된 솔리드).
+    slant_deg 만큼 양 끝을 비스듬히 자른다 (끝면은 평면). 메시 되살리기 (meshload) 시험용."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_Sewing
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
+    from OCP.ShapeFix import ShapeFix_Solid
+    # 단면 (xy): 바깥 윤곽을 한 바퀴 — 안쪽 R = r, 바깥 R = r + t
+    ro = r + t
+    pts = [(-l1, 0.0), (0.0, 0.0)]
+    for k in range(1, n_seg):                       # 안쪽 호 (중심 (0, r))
+        a = -math.pi / 2 + math.pi / 2 * k / n_seg
+        pts.append((r * math.cos(a), r + r * math.sin(a)))
+    pts += [(r, r), (r, l2), (r + t, l2), (r + t, r)]
+    for k in range(n_seg - 1, 0, -1):               # 바깥 호 되돌아오기
+        a = -math.pi / 2 + math.pi / 2 * k / n_seg
+        pts.append((ro * math.cos(a), r + ro * math.sin(a)))
+    pts += [(0.0, -t), (-l1, -t)]
+    s = math.tan(math.radians(slant_deg))
+
+    def z0(p):
+        return s * p[0]
+
+    def z1(p):
+        return width + s * p[0]
+
+    sew = BRepBuilderAPI_Sewing(1e-4)
+    n = len(pts)
+    for i in range(n):
+        a, b = pts[i], pts[(i + 1) % n]
+        poly = BRepBuilderAPI_MakePolygon(gp_Pnt(a[0], a[1], z0(a)), gp_Pnt(b[0], b[1], z0(b)),
+                                          gp_Pnt(b[0], b[1], z1(b)), gp_Pnt(a[0], a[1], z1(a)), True)
+        sew.Add(BRepBuilderAPI_MakeFace(poly.Wire(), True).Face())
+    for zf in (z0, z1):
+        poly = BRepBuilderAPI_MakePolygon()
+        for p in pts:
+            poly.Add(gp_Pnt(p[0], p[1], zf(p)))
+        poly.Close()
+        sew.Add(BRepBuilderAPI_MakeFace(poly.Wire(), True).Face())
+    sew.Perform()
+    from OCP.TopoDS import TopoDS
+    from OCP.TopAbs import TopAbs_SHELL
+    from OCP.TopExp import TopExp_Explorer
+    exp = TopExp_Explorer(sew.SewedShape(), TopAbs_SHELL)
+    fix = ShapeFix_Solid(BRepBuilderAPI_MakeSolid(TopoDS.Shell(exp.Current())).Solid())
+    fix.Perform()
+    return fix.Solid()

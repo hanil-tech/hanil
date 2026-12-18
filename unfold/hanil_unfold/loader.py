@@ -52,7 +52,11 @@ CONVERT_GUIDE = """\
 판금 부품 하나씩 저장하시면 가장 정확합니다.
 """
 
-SUPPORTED_EXTENSIONS = (".stp", ".step", ".igs", ".iges", ".brep", ".brp", ".dxf", ".dwg")
+from .blenderbridge import BLENDER_EXTENSIONS  # noqa: E402
+from .meshload import MESH_EXTENSIONS  # noqa: E402
+
+SUPPORTED_EXTENSIONS = ((".stp", ".step", ".igs", ".iges", ".brep", ".brp", ".dxf", ".dwg")
+                        + MESH_EXTENSIONS + BLENDER_EXTENSIONS)
 FLAT_EXTENSIONS = (".dxf", ".dwg")          # 2D 도면 → 블랭크 평판 (dxf2d)
 
 
@@ -120,7 +124,8 @@ class LoadedModel:
     flat_thickness: float = 0.0
     surface_t: float = 0.0      # 두께 없는 곡면 (판 한 겹) 을 이 두께로 두껍게 만들어 열었으면 그 두께
     hardware: dict = None       # 부품 번호 → 체결품 종류 (볼트 · 너트 · 와셔 …, hardware.find) — 기본으로 제외할 것
-    converted_from: str = ""    # CAD 고유 형식을 STEP 으로 바꿔 열었으면 그 STEP 경로 (cadconvert)
+    converted_from: str = ""    # CAD 고유 형식을 STEP 으로 바꿔 열었으면 그 STEP 경로 (cadconvert) · Blender 형식이면 OBJ
+    note: str = ""              # 열 때 알려 줄 것 (메시 단위 짐작 · 되살린 원통 수 …)
 
     @property
     def recognized(self):
@@ -179,6 +184,17 @@ def load(path: str, use_cache: bool = True, flat: dict | None = None,
     if not os.path.isfile(path):
         raise FileNotFoundError(f"파일이 없습니다: {path}")
     from . import cadconvert
+    if ext in BLENDER_EXTENSIONS:
+        # Blender · FBX · Collada · USD: 이 PC 의 Blender 로 OBJ (메시) 를 만들어 연다
+        from . import blenderbridge
+        try:
+            obj = blenderbridge.to_obj(path, progress=progress)
+        except blenderbridge.BlenderError as e:
+            raise UnsupportedFormat(f"{os.path.basename(path)} 은(는) Blender 형식입니다.\n\n{e}") from e
+        m = load(obj, use_cache=use_cache, sheet_thickness=sheet_thickness, progress=progress)
+        m.path = path
+        m.converted_from = obj
+        return m
     if ext in _CONVERT_HELP or cadconvert.is_cad(path):
         # CAD 고유 형식: 외부 변환기 또는 그 PC 의 CAD (CATIA · 솔리드웍스 · 인벤터) 로 STEP 을 만들어 연다
         try:
@@ -204,6 +220,7 @@ def load(path: str, use_cache: bool = True, flat: dict | None = None,
     names = None
     paths = None
     surface_t = 0.0
+    note = ""
     if ext in (".stp", ".step"):
         parts = _read_step_parts(path)
         if parts is not None:
@@ -217,10 +234,41 @@ def load(path: str, use_cache: bool = True, flat: dict | None = None,
         shape = _read_iges(path)
     elif ext in (".brep", ".brp"):
         shape = _read_brep(path)
+    elif ext in MESH_EXTENSIONS:
+        # 삼각형 메시 (Blender · 3D 프린터 파일): 평면을 합치고 절곡 R 을 원통으로 되살려 솔리드로
+        from . import meshload
+        try:
+            parts, scale, n_cyl = meshload.brep_parts(path, progress=progress)
+        except meshload.MeshError as e:
+            raise ValueError(f"메시 파일을 읽지 못했습니다: {e}") from e
+        solids, names, notes = [], [], []
+        t_open = float(sheet_thickness or SURFACE_T)
+        for k, (name, shp, closed) in enumerate(parts, 1):
+            nm = name or f"부품 {k}"
+            if closed:
+                solids.append(shp)
+                names.append(nm)
+            else:
+                # 두께 없이 그린 판 (열린 메시): 가운데 면으로 보고 두께를 준다
+                thick = sheets_from_surfaces(shp, t_open)
+                if thick:
+                    solids += thick
+                    names += [nm] * len(thick)
+                    surface_t = t_open
+                    cdir = ""
+        if surface_t:
+            notes.append(f"두께 없는 메시를 {surface_t:g} mm 로 두껍게 함")
+        if scale != 1.0:
+            notes.append(f"단위를 {'m' if scale == 1000.0 else '?'} 로 보고 {scale:g} 배 (mm)")
+        if n_cyl:
+            notes.append(f"절곡 R {n_cyl} 곳을 원통으로 되살림")
+        shape = _compound(solids) if solids else TopoDS_Shape()
+        note = " · ".join(notes)
     else:
         raise UnsupportedFormat(
             f"알 수 없는 파일 형식입니다: {ext or '(확장자 없음)'}\n"
-            "STEP(.stp, .step) 파일을 열어 주세요."
+            "여는 형식: STEP · IGES · BREP · DXF/DWG · STL · OBJ · PLY · glTF · 3MF · Blender (.blend · FBX · DAE · USD) · "
+            "CAD 고유 형식 (CATIA · 솔리드웍스 · 인벤터 …)"
         )
 
     if names is None:
@@ -255,6 +303,7 @@ def load(path: str, use_cache: bool = True, flat: dict | None = None,
     m = LoadedModel(path=path, shape=shape, solids=LazySolids(solids), names=names,
                     paths=paths, cache_dir=cdir)
     m.surface_t = surface_t
+    m.note = note
     m.hardware = _find_hardware(names, solids)
     return m
 

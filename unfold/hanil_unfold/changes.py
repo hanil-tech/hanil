@@ -1,6 +1,12 @@
 """버전별로 바뀐 것. [도움말] 창과 README 에 보인다. 새 버전을 낼 때 맨 위에 추가한다."""
 
 CHANGES = [
+    ("1.65.0", ["Blender · 메시 파일 열기: STL · OBJ · PLY · glTF/GLB · 3MF · OFF 를 바로 연다 — 삼각형을 면으로 합치고, 잘게 쪼갠 절곡 R 띠는 "
+                "원통으로 되살려 보통 STEP 처럼 R · 각도 · 전개 길이를 계산 (되살리지 못한 꺾임은 날카로운 절곡으로)",
+                ".blend · FBX · DAE (Collada) · USD · X3D 는 이 PC 에 깔린 Blender 를 화면 없이 돌려 메시를 뽑아 연다 (장면 단위 m/mm 자동, "
+                "Solidify · Bevel 수정자 적용) — 없으면 [설정·도움말 → Blender 위치 설정] 또는 Blender 에서 STL/OBJ 로 내보내기 안내",
+                "단위 없는 메시 (STL · OBJ · PLY) 는 가장 얇은 치수를 보아 m 로 그린 것이면 1000 배 (mm), 두께 없이 그린 판은 두께를 물어 두껍게 — "
+                "상태 줄에 알려 줌; OBJ 의 o 이름 · 3MF 의 object 이름이 부품 이름"]),
     ("1.64.0", ["CAD 고유 형식 열기: CATIA (.CATPart · .CATProduct) · 솔리드웍스 (.sldprt · .sldasm) · 인벤터 (.ipt · .iam) 는 그 PC 에 깔린 "
                 "CAD 를 자동으로 돌려 (COM 자동화, CATIA 는 ExportData stp) STEP 을 만들어 연다 — CAD 가 켜졌다 꺼짐, 바꾼 STEP 은 "
                 "AppData/Local/HanilUnfold/cache/converted 에 남아 다음에는 바로 열림",
