@@ -59,7 +59,7 @@ a = Analysis(
            # OCP 는 시작할 때 vtk.libs 폴더를 DLL 경로에 넣는데, 폴더가 없으면 오류가 난다.
            (os.path.join(HERE, "vtk.libs.txt"), "vtk.libs")],
     # scipy 는 안에 넣어 둔 array_api_compat 를 실행 중에 불러와 PyInstaller 가 놓친다.
-    hiddenimports=(collect_submodules("OCP") + collect_submodules("scipy._external")
+    hiddenimports=(["win32com.client", "pythoncom", "pywintypes"] + collect_submodules("OCP") + collect_submodules("scipy._external")
                    + collect_submodules("scipy.sparse") + collect_submodules("scipy.spatial")
                    + collect_submodules("scipy.ndimage") + collect_submodules("scipy.fft")
                    + ["ezdxf", "numpy", "numpy.fft", "numpy.linalg", "openpyxl", "PIL"]),

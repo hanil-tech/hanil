@@ -1347,6 +1347,7 @@ Windows [앱 및 기능]·DXF 의 NOTE 글씨·PDF/엑셀 보고서·전개 기�
 
 | 버전 | 바뀐 것 |
 |---|---|
+| 1.64.0 | CATIA · 솔리드웍스 · 인벤터 파일을 그 PC 의 CAD 로 자동 STEP 변환해 열기, [CAD 변환기 설정] 으로 NX · Creo · Parasolid 등 외부 변환기 연결 |
 | 1.63.1 | 큰 파일 열기 보호: 3D 삼각형 상한 · 그래픽 메모리 부족 보호 · 150 MB / 2,500 부품 넘으면 선만 · 뒤 스레드 스택 256 MB |
 | 1.63.0 | [레이저·절곡·용접 견적] 인터넷 참고 시세 탭 (두께·재질별 m당 단가, 절곡 회당, 임률, 국내 어림, 출처) 와 [인터넷 시세로 채우기]; 레이저 [m당 단가표] 계산 방식 — 출처: [zemlaser](https://zemlaser.com/laser-cutting-cost-per-meter/), [getlaserquote](https://getlaserquote.com/blog/how-much-does-laser-cutting-cost.html), [jushunmetal](https://www.jushunmetal.com/blog/laser-cutting-sheet-metal-cost-per-meter-europe/), [cncprotolabs 절단](https://www.cncprotolabs.com/blog/laser-cutting-sheet-metal-cost) · [절곡](https://www.cncprotolabs.com/blog/sheet-metal-bending-cost), [axhera 절곡](https://axhera.com/brake-press/cost-guide), [artizono](https://artizono.com/laser-cutting-cost/), [동경판금 어림](http://www.dk-metal.co.kr/products_7.htm), [MakeIT 절곡](https://makeit.ai.kr/guide/sheet-bending), [크몽 예시](https://kmong.com/gig/629577) |
 | 1.62.0 | [원가 계산하기]: 레이저+절곡 / 프레스 금형 자동 판정과 원가 (손익 분기); 전개도 선·구멍 한 번 눌러 치수; 부품 목록 오른쪽 단추 제외 (여럿); 도면 용접 기호 (ISO 2553 · AWS A2.4) 읽어 용접 견적 — 참고: [koyda 용접 기호](https://koyda.com/guides/welding-symbols), [weld symbol chart](https://steelcalculator.app/reference/weld-symbol-chart), [spawacz 기호](https://spawacz.waw.pl/en/welding-symbols), [필릿 용착량](https://weldfabworld.com/fillet-weld-consumable-calculation), [wrenze 기호](https://wrenze.com/blog/welding-symbols) |

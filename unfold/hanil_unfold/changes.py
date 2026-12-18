@@ -1,6 +1,12 @@
 """버전별로 바뀐 것. [도움말] 창과 README 에 보인다. 새 버전을 낼 때 맨 위에 추가한다."""
 
 CHANGES = [
+    ("1.64.0", ["CAD 고유 형식 열기: CATIA (.CATPart · .CATProduct) · 솔리드웍스 (.sldprt · .sldasm) · 인벤터 (.ipt · .iam) 는 그 PC 에 깔린 "
+                "CAD 를 자동으로 돌려 (COM 자동화, CATIA 는 ExportData stp) STEP 을 만들어 연다 — CAD 가 켜졌다 꺼짐, 바꾼 STEP 은 "
+                "AppData/Local/HanilUnfold/cache/converted 에 남아 다음에는 바로 열림",
+                "[설정·도움말 → CAD 변환기 설정]: 변환 명령 틀 ({in} → {out}) 을 넣으면 NX · Creo (.prt) · Parasolid (.x_t) · ACIS (.sat) · JT 같은 "
+                "형식도 CAD Exchanger · Datakit 같은 변환기로 바꿔 연다; 변환이 안 되면 까닭과 함께 STEP 으로 저장해 달라는 안내 (단추로 바로 설정)",
+                "열기 창 · 끌어다 놓기에 CAD 고유 형식 확장자 추가 (여는 형식: STEP · IGES · BREP · DXF/DWG · CAD 고유 형식)"]),
     ("1.63.1", ["큰 파일을 열 때 죽던 것 막기: 3D 화면 삼각형 상한 (2 백만 — 넘으면 더 성기게 다시 나눔), 그래픽 메모리 부족이면 죽지 않고 "
                 "빈 화면, 150 MB 넘거나 부품 2,500 개 넘는 파일은 음영 그물을 생략하고 선만 (상태줄 안내), 파일 읽기 · 전개 뒤 스레드 스택을 "
                 "256 MB 로 (OpenCASCADE 깊은 재귀가 기본 1 MB 를 넘어 죽던 것) — 그래도 죽으면 AppData\\Local\\HanilUnfold\\crash.log 를 보내 주세요"]),

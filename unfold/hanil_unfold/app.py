@@ -34,7 +34,9 @@ from .drawing import (DARK, FlatTransform, assembly_polylines, paint_assembly, p
 from .unfolder import AUTO, MODE_NAMES, UnfoldError, unfold
 
 APP_NAME = company.PRODUCT          # 판 (전체 / 전개 전용) 에 따라
-OPEN_FILTER = ("도면 (*.stp *.step *.igs *.iges *.brep *.dxf *.dwg);;3D 도면 (*.stp *.step *.igs *.iges *.brep);;"
+CAD_GLOB = "*.CATPart *.CATProduct *.sldprt *.sldasm *.ipt *.iam *.prt *.x_t *.x_b *.sat *.jt"
+OPEN_FILTER = (f"도면 (*.stp *.step *.igs *.iges *.brep *.dxf *.dwg {CAD_GLOB});;3D 도면 (*.stp *.step *.igs *.iges *.brep);;"
+               f"CAD 고유 형식 — STEP 으로 바꿔 열기 ({CAD_GLOB});;"
                "2D 도면 — 블랭크 (*.dxf *.dwg);;STEP (*.stp *.step);;모든 파일 (*.*)")
 
 BG = QColor(32, 34, 38)
@@ -708,6 +710,8 @@ class MainWindow(QMainWindow):
         self.history = History(self.settings.value("history_dir") or None)
         from . import dxf2d
         dxf2d.USER_CONVERTER = self.settings.value("dwg_converter", "") or ""
+        from . import cadconvert
+        cadconvert.USER_COMMAND = self.settings.value("cad_converter_cmd", "") or ""
         if not edition.unfold_only():
             from . import calibration, flcdata
             calibration.load(self.history.calib)    # 실적 보정 계수 (전체판)
@@ -856,6 +860,9 @@ class MainWindow(QMainWindow):
 
         self.act_open = QAction("열기", self, shortcut="Ctrl+O", triggered=self.open_dialog)
         self.act_open.setToolTip("3D 도면 (STEP·IGES) 또는 2D 도면 (DXF·DWG — 블랭크 윤곽을 평판으로)")
+        self.act_cad_conv = QAction("CAD 변환기 설정 (CATIA · 솔리드웍스 …)", self, triggered=self.pick_cad_converter)
+        self.act_cad_conv.setToolTip("CATPart · sldprt 같은 CAD 고유 형식을 STEP 으로 바꾸는 명령 — 비워 두면 이 PC 에 깔린 CATIA · 솔리드웍스 · "
+                                     "인벤터를 자동으로 씀")
         self.act_dwg_conv = QAction("DWG 변환기 위치", self, triggered=self.pick_dwg_converter)
         self.act_dwg_conv.setToolTip("DWG 를 여는 무료 ODA File Converter (ODAFileConverter.exe) 가 기본 폴더가 아닌 곳에 있을 때")
         self.act_save = QAction("전개도 저장 (DXF·DWG·STEP)", self, shortcut="Ctrl+S", triggered=self.save_dxf)
@@ -1004,14 +1011,14 @@ class MainWindow(QMainWindow):
                    self.act_die_cost, self.act_doc_log],
             "품질": [self.act_sim, self.act_quality, self.act_inspect],
             "기록": [self.act_history, self.act_doc_log, self.act_items, self.act_calib],
-            "설정·도움말": [self.act_help, self.act_dwg_conv, self.act_update, self.act_about],
+            "설정·도움말": [self.act_help, self.act_cad_conv, self.act_dwg_conv, self.act_update, self.act_about],
         }
         if edition.unfold_only():                    # 전개 전용판: 전개에 쓰는 것만
             groups = {
                 "파일": [self.act_open, self.act_batch, self.act_zip],
                 "전개": [self.act_save, self.act_pdf, self.act_xlsx, self.act_laser, self.act_assy],
                 "기록": [self.act_history],
-                "설정·도움말": [self.act_help, self.act_dwg_conv, self.act_update, self.act_about],
+                "설정·도움말": [self.act_help, self.act_cad_conv, self.act_dwg_conv, self.act_update, self.act_about],
             }
         self.ribbon = QTabWidget()
         self.ribbon.setDocumentMode(True)
@@ -1187,6 +1194,23 @@ class MainWindow(QMainWindow):
         BendPanel._select(self.bend_panel.material, dlg.material())
         return loader.load(path, flat={"thickness": dlg.thickness(), "parts": dlg.parts(), "drawing": fd})
 
+    def pick_cad_converter(self):
+        """CAD 고유 형식 → STEP 변환 명령 틀 ({in} · {out} 자리)."""
+        from PySide6.QtWidgets import QInputDialog
+        from . import cadconvert
+        cur = self.settings.value("cad_converter_cmd", "") or ""
+        text, ok = QInputDialog.getMultiLineText(
+            self, "CAD 변환기 설정",
+            "CATPart · CATProduct · sldprt · sldasm · ipt · iam · prt · x_t · sat … 를 STEP 으로 바꾸는 명령을 적으세요.\n"
+            "{in} 자리에 원본 파일, {out} 자리에 만들 STEP 경로가 들어갑니다. 예:\n"
+            '  "C:\\Program Files\\CAD Exchanger\\bin\\ExchangerConv.exe" -i "{in}" -e "{out}"\n'
+            "비워 두면 이 PC 에 깔린 CATIA V5 · 솔리드웍스 · 인벤터를 자동으로 써서 STEP 을 만듭니다 (CAD 가 켜졌다 꺼짐).\n"
+            f"바꾼 STEP 은 {cadconvert.converted_dir()} 에 남습니다.", cur)
+        if ok:
+            self.settings.setValue("cad_converter_cmd", text.strip())
+            cadconvert.USER_COMMAND = text.strip()
+        return ok
+
     def pick_dwg_converter(self):
         from . import dxf2d
         exe, _ = QFileDialog.getOpenFileName(self, "ODA File Converter (ODAFileConverter.exe) 또는 dwg2dxf",
@@ -1240,7 +1264,12 @@ class MainWindow(QMainWindow):
         if worker.error is not None:
             kind, msg = worker.error
             if kind == "unsupported":
-                QMessageBox.information(self, "STEP 으로 저장해 주세요", msg)
+                box = QMessageBox(QMessageBox.Information, "STEP 으로 저장해 주세요", msg, parent=self)
+                pick = box.addButton("CAD 변환기 설정…", QMessageBox.ActionRole)
+                box.addButton(QMessageBox.Close)
+                box.exec()
+                if box.clickedButton() is pick and self.pick_cad_converter():
+                    return self._load_with_progress(path, sheet_thickness)
             else:
                 QMessageBox.warning(self, "열기 실패", msg)
             return None
@@ -2520,7 +2549,7 @@ class _LoadThread(QThread):
 
     def run(self):
         try:
-            self.model = loader.load(self.path, sheet_thickness=self.sheet_thickness)
+            self.model = loader.load(self.path, sheet_thickness=self.sheet_thickness, progress=self.progress.emit)
         except loader.UnsupportedFormat as e:
             self.error = ("unsupported", str(e))
             return

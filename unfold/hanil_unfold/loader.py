@@ -39,8 +39,10 @@ _CONVERT_HELP = {
 }
 
 CONVERT_GUIDE = """\
-{name}은(는) 만든 회사 고유 형식이라 이 프로그램에서 바로 열 수 없습니다.
-쓰시는 CAD 에서 STEP 으로 저장한 뒤 그 파일을 열어 주세요.
+{name}은(는) 만든 회사 고유 형식이라 이 프로그램이 바로 읽을 수 없습니다.
+이 PC 에 그 CAD (CATIA · 솔리드웍스 · 인벤터) 가 깔려 있으면 자동으로 STEP 을 만들어 열고,
+[설정·도움말 → CAD 변환기 설정] 에 변환 명령을 넣어 두면 그것으로 바꿉니다.
+둘 다 없으면 쓰시는 CAD 에서 STEP 으로 저장한 뒤 그 파일을 열어 주세요.
 
   · 솔리드웍스 : 파일 → 다른 이름으로 저장 → 파일 형식 "STEP AP214 (*.step)"
   · NX         : 파일 → 내보내기 → STEP  (또는 STEP214)
@@ -118,6 +120,7 @@ class LoadedModel:
     flat_thickness: float = 0.0
     surface_t: float = 0.0      # 두께 없는 곡면 (판 한 겹) 을 이 두께로 두껍게 만들어 열었으면 그 두께
     hardware: dict = None       # 부품 번호 → 체결품 종류 (볼트 · 너트 · 와셔 …, hardware.find) — 기본으로 제외할 것
+    converted_from: str = ""    # CAD 고유 형식을 STEP 으로 바꿔 열었으면 그 STEP 경로 (cadconvert)
 
     @property
     def recognized(self):
@@ -164,7 +167,7 @@ SURFACE_T = 1.0     # 곡면만 있는 판금 파일의 기본 두께 (앱이 �
 
 
 def load(path: str, use_cache: bool = True, flat: dict | None = None,
-         sheet_thickness: float | None = None) -> LoadedModel:
+         sheet_thickness: float | None = None, progress=None) -> LoadedModel:
     """flat: 2D 도면 옵션 {thickness, parts, drawing, converter} (DXF·DWG 일 때).
     sheet_thickness: 솔리드 없이 곡면 (판 한 겹) 만 있는 파일을 두껍게 만들 두께 (없으면 SURFACE_T)."""
     ext = os.path.splitext(path)[1].lower()
@@ -173,10 +176,20 @@ def load(path: str, use_cache: bool = True, flat: dict | None = None,
             raise FileNotFoundError(f"파일이 없습니다: {path}")
         return load_flat(path, **(flat or {}))
 
-    if ext in _CONVERT_HELP:
-        raise UnsupportedFormat(CONVERT_GUIDE.format(name=_CONVERT_HELP[ext]))
     if not os.path.isfile(path):
         raise FileNotFoundError(f"파일이 없습니다: {path}")
+    from . import cadconvert
+    if ext in _CONVERT_HELP or cadconvert.is_cad(path):
+        # CAD 고유 형식: 외부 변환기 또는 그 PC 의 CAD (CATIA · 솔리드웍스 · 인벤터) 로 STEP 을 만들어 연다
+        try:
+            step = cadconvert.convert_to_step(path, progress=progress)
+        except cadconvert.ConvertError as e:
+            name = _CONVERT_HELP.get(ext, f"{ext} 파일")
+            raise UnsupportedFormat(CONVERT_GUIDE.format(name=name) + "\n\n[자동 변환을 해 보았지만]\n" + str(e)) from e
+        m = load(step, use_cache=use_cache, sheet_thickness=sheet_thickness, progress=progress)
+        m.path = path                                  # 이름 · 기록은 원래 파일로
+        m.converted_from = step
+        return m
 
     cdir = cache_dir_for(path) if use_cache else ""
     if cdir:
