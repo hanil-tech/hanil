@@ -1275,6 +1275,10 @@ class SheetMetalUnfolder:
         return lo, hi
 
 
+ARC_MAX_RADIUS = 1000.0        # 이보다 큰 R 의 호는 폴리라인으로 (판금 윤곽에 R 1 m 넘는 호는 사실상 직선)
+ARC_MAX_RADIUS_RATIO = 200.0   # 현 길이의 이 배수를 넘는 R 도 폴리라인으로
+
+
 def _fit_primitives(entities, tol=2e-3):
     """자유곡선을 잘게 나눈 폴리라인 가운데 사실상 직선·원호인 것을 LINE·ARC 로 바꾼다.
     (평면·원통이 B-스플라인으로 저장된 파일에서 나온 모서리. 가공기는 LINE·ARC 를 좋아한다.)"""
@@ -1296,7 +1300,9 @@ def _fit_primitives(entities, tol=2e-3):
             _circle_through(P[0], P[len(P) // 3], P[2 * len(P) // 3])
         if c is not None:
             ctr, r = c
-            if np.abs(np.linalg.norm(P - ctr, axis=1) - r).max() < tol:
+            # 반지름이 현 길이의 수백 배인 "거의 직선" 호는 호로 두지 않는다 (그리기 · 가공기에서 각도 반올림에 민감) → 폴리라인 그대로
+            if r <= max(ARC_MAX_RADIUS, 0.0) and r <= ARC_MAX_RADIUS_RATIO * max(L, 1e-9) \
+                    and np.abs(np.linalg.norm(P - ctr, axis=1) - r).max() < tol:
                 center = (float(ctr[0]), float(ctr[1]))
                 if L < tol:
                     out.append(Arc(center, float(r), full=True, layer=e.layer))

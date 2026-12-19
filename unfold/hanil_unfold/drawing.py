@@ -115,8 +115,13 @@ def paint_flat(p: QPainter, result, tf: FlatTransform, theme: Theme, strain=True
             if e.full:
                 p.drawEllipse(rect)
             else:
+                # drawArc 는 각도를 1/16° 정수로 받아 반지름이 큰 호 (비스듬히 자른 끝이 절곡부를 지나며 생기는 R 수천 mm) 에서
+                # 수 mm 어긋난다 — 소수점 각도 그대로 그리는 QPainterPath 로
                 span = (e.end_deg - e.start_deg) % 360
-                p.drawArc(rect, int(e.start_deg * 16), int(span * 16))
+                path = QPainterPath()
+                path.arcMoveTo(rect, e.start_deg)
+                path.arcTo(rect, e.start_deg, span)
+                p.drawPath(path)
 
     if labels:
         p.setPen(theme.note)

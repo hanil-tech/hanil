@@ -263,3 +263,19 @@ def test_zip_file(tmp_path):
     z = loader.zip_file(str(src))
     assert z.endswith("a.zip") and zipfile.ZipFile(z).namelist() == ["a.stp"]
     assert os.path.getsize(z) < os.path.getsize(src) / 10
+
+
+def test_nearly_straight_curve_stays_polyline():
+    """비스듬히 자른 끝이 절곡부를 지나며 생기는 R 수천 mm 호: 호로 맞추지 않고 폴리라인으로 둔다 (그릴 때 각도 반올림으로 끊겨 보이던 것)."""
+    import math
+    import numpy as np
+    from hanil_unfold.unfolder import Arc, Polyline, _fit_primitives
+    R, c = 4400.0, (4556.0, -329.6)
+    a0, a1 = math.radians(175.34), math.radians(175.66)
+    pts = [(c[0] + R * math.cos(a), c[1] + R * math.sin(a)) for a in np.linspace(a0, a1, 25)]
+    out = _fit_primitives([Polyline(pts)])
+    assert isinstance(out[0], Polyline)
+    # 보통 크기의 호는 여전히 호로
+    pts = [(10 + 4 * math.cos(a), 4 + 4 * math.sin(a)) for a in np.linspace(math.radians(270), math.radians(355), 25)]
+    out = _fit_primitives([Polyline(pts)])
+    assert isinstance(out[0], Arc) and abs(out[0].radius - 4.0) < 1e-6
