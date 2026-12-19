@@ -1,0 +1,472 @@
+package com.hanilsteel.portal;
+
+// ════════════════════════════════════════════════════════════════════
+//   ✉️ 메일 확인 — 내 메일함(포털 webmail: 회사 메일 서버를 그대로 읽는다)
+// ════════════════════════════════════════════════════════════════════
+//   ⭐ 메일함(받은·보낸·임시…) 칩 · 안 읽음/별표/첨부 칩 · 찾기 · 끝까지 내리면 더 불러오기
+//   ⭐ 폰: 목록 → 누르면 본문 / 패드: 목록 | 본문 나란히
+//   ⭐ 본문에서 답장·전체 답장·전달·안 읽음으로·지우기(휴지통으로 — 영영 지우지 않는다)·첨부 열기
+//   ⚠ 메일을 열면 포털이 「읽음」으로 바꾼다(포털 화면과 같다).
+//   ⚠ 계정이 아직 없으면(428 NOACCT) 포털 메일 화면에서 한 번 설정하게 안내한다.
+
+import android.annotation.SuppressLint;
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
+
+public class MailActivity extends BaseActivity {
+
+    String box = "INBOX", only = "", q = "";
+    int page = 1, total = 0;
+    Rows rows;
+    Split split;
+    LinearLayout folderRow, onlyRow;
+    EditText search;
+    SwipeRefreshLayout swipe;
+    FrameLayout listHolder;
+    View listView;
+    JSONObject cur;
+    int curPos = -1;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        setTitles("메일", "받은 편지함");
+        addAction("🔍", v -> {
+            search.setVisibility(search.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+            if (search.getVisibility() == View.VISIBLE) search.requestFocus();
+        });
+        addAction("✏️", v -> startActivity(new Intent(this, ComposeActivity.class)));
+
+        LinearLayout col = Ui.vbox(this);
+        LinearLayout top = Ui.vbox(this);
+        int p = Ui.dp(this, 10);
+        top.setPadding(p, p, p, 0);
+        search = Ui.input(this, "보낸 사람 · 제목 · 내용으로 찾기");
+        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        search.setVisibility(View.GONE);
+        search.setOnEditorActionListener((v, a, e) -> {
+            q = search.getText().toString().trim();
+            Ui.hideKeyboard(this);
+            reload();
+            return true;
+        });
+        top.addView(search, Ui.fillW());
+        folderRow = new LinearLayout(this);
+        Ui.add(top, Ui.chipRow(this, folderRow), 8);
+        onlyRow = new LinearLayout(this);
+        Ui.add(top, Ui.chipRow(this, onlyRow), 8);
+        String[][] onlys = {{"", "전체"}, {"unseen", "안 읽음"}, {"flagged", "⭐ 별표"}, {"att", "📎 첨부"}};
+        for (String[] o : onlys) {
+            TextView c = Ui.chip(this, o[1], o[0].equals(only));
+            c.setOnClickListener(v -> {
+                only = o[0];
+                for (int i = 0; i < onlyRow.getChildCount(); i++) Ui.chipOn((TextView) onlyRow.getChildAt(i), onlys[i][0].equals(only));
+                reload();
+            });
+            Ui.addChip(onlyRow, c);
+        }
+        col.addView(top);
+
+        rows = new Rows(new Rows.Binder() {
+            public View make(android.content.Context c) {
+                return row();
+            }
+
+            public void bind(View v, JSONObject o, int pos) {
+                bindRow(v, o, pos);
+            }
+        });
+        rows.click = this::open;
+        swipe = new SwipeRefreshLayout(this);
+        swipe.setColorSchemeColors(Ui.ACC);
+        listHolder = new FrameLayout(this);
+        listView = Rows.list(this, rows);
+        listHolder.addView(listView);
+        swipe.addView(listHolder);
+        swipe.setOnRefreshListener(this::reload);
+        col.addView(swipe, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        split = new Split(col);
+        setBody(split.box);
+        loadFolders();
+        reload();
+    }
+
+    @Override
+    boolean onBack() {
+        return split.back();
+    }
+
+    // ── 메일함 ────────────────────────────────────────────────
+    void loadFolders() {
+        run(() -> Api.get("/api/webmail/folders"), j -> {
+            folderRow.removeAllViews();
+            JSONArray f = Api.arr(j, "folders");
+            for (int i = 0; i < f.length(); i++) {
+                JSONObject o = f.optJSONObject(i);
+                if (o == null) continue;
+                String path = Api.s(o, "path");
+                String kind = Api.s(o, "kind");
+                String label = Api.s(o, "label");
+                if (label.isEmpty()) label = path;
+                int un = o.optInt("unseen");
+                TextView c = Ui.chip(this, label + (un > 0 ? " " + un : ""), path.equals(box));
+                c.setTag(path);
+                final String lb = label;
+                c.setOnClickListener(v -> {
+                    box = path;
+                    setTitles("메일", lb);
+                    for (int k = 0; k < folderRow.getChildCount(); k++) {
+                        View ch = folderRow.getChildAt(k);
+                        Ui.chipOn((TextView) ch, path.equals(ch.getTag()));
+                    }
+                    reload();
+                });
+                if (kind.equals("INBOX")) folderRow.addView(c, 0, chipLp());
+                else Ui.addChip(folderRow, c);
+            }
+        }, this::noAccount);
+    }
+
+    LinearLayout.LayoutParams chipLp() {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.rightMargin = Ui.dp(this, 8);
+        return p;
+    }
+
+    boolean noAccount(Api.Err e) {
+        if (e.code != 428) return false;
+        swipe.setRefreshing(false);
+        listHolder.removeAllViews();
+        LinearLayout l = Ui.vbox(this);
+        l.addView(Ui.empty(this, "📭", "내 메일 계정이 아직 없습니다", e.getMessage() + "\n포털 메일 화면에서 한 번만 설정하면 앱에서도 바로 보입니다."));
+        LinearLayout.LayoutParams bp = Ui.margins(this, 24, 0, 24, 0);
+        l.addView(Ui.button(this, "포털 메일 화면에서 설정", true, v -> openWeb("/mail")), bp);
+        listHolder.addView(l);
+        return true;
+    }
+
+    // ── 목록 ────────────────────────────────────────────────
+    void reload() {
+        page = 1;
+        split.clear();
+        load(false);
+    }
+
+    void load(boolean more) {
+        String path = "/api/webmail/list?box=" + Api.enc(box) + "&page=" + page
+                + (q.isEmpty() ? "" : "&q=" + Api.enc(q)) + (only.isEmpty() ? "" : "&only=" + only);
+        run(() -> Api.get(path), j -> {
+            swipe.setRefreshing(false);
+            if (listView.getParent() == null) {
+                listHolder.removeAllViews();
+                listHolder.addView(listView);
+            }
+            total = j.optInt("total");
+            JSONArray a = Api.arr(j, "rows");
+            List<JSONObject> l = new ArrayList<>();
+            for (int i = 0; i < a.length(); i++) l.add(a.optJSONObject(i));
+            if (more) rows.append(l);
+            else rows.set(l);
+            rows.more = (rows.data.size() < total && !l.isEmpty()) ? () -> {
+                page++;
+                load(true);
+            } : null;
+            if (!more && l.isEmpty()) {
+                listHolder.removeAllViews();
+                listHolder.addView(Ui.empty(this, "📭", q.isEmpty() ? "메일이 없습니다" : "찾는 메일이 없습니다", null));
+            }
+        }, e -> {
+            swipe.setRefreshing(false);
+            return noAccount(e);
+        });
+    }
+
+    View row() {
+        LinearLayout v = Ui.vbox(this);
+        int p = Ui.dp(this, 12);
+        v.setPadding(p, Ui.dp(this, 10), p, Ui.dp(this, 10));
+        LinearLayout l1 = Ui.hbox(this);
+        TextView from = Ui.one(this, "", 15, Ui.TEXT, false);
+        from.setId(1);
+        l1.addView(from, Ui.weight(1));
+        TextView date = Ui.one(this, "", 12.5f, Ui.MUTE, false);
+        date.setId(2);
+        l1.addView(date);
+        v.addView(l1);
+        TextView subj = Ui.one(this, "", 14.5f, Ui.TEXT, false);
+        subj.setId(3);
+        subj.setPadding(0, Ui.dp(this, 3), 0, 0);
+        v.addView(subj);
+        return v;
+    }
+
+    void bindRow(View v, JSONObject o, int pos) {
+        Rows.rowBg(v, pos == rows.selected);
+        boolean seen = o.optBoolean("seen");
+        JSONObject f = o.optJSONObject("from");
+        String who = f == null ? "" : (Api.s(f, "name").isEmpty() ? Api.s(f, "address") : Api.s(f, "name"));
+        if (box.toLowerCase(Locale.ROOT).contains("sent")) {
+            JSONArray to = Api.arr(o, "to");
+            JSONObject t0 = to.optJSONObject(0);
+            if (t0 != null) who = "→ " + (Api.s(t0, "name").isEmpty() ? Api.s(t0, "address") : Api.s(t0, "name"));
+        }
+        TextView from = v.findViewById(1);
+        from.setText((seen ? "" : "● ") + who);
+        from.setTypeface(Typeface.DEFAULT, seen ? Typeface.NORMAL : Typeface.BOLD);
+        from.setTextColor(seen ? Ui.TEXT : Ui.ACC);
+        ((TextView) v.findViewById(2)).setText(shortDate(Api.s(o, "date")));
+        TextView s = v.findViewById(3);
+        String subj = Api.s(o, "subject");
+        s.setText((o.optBoolean("flagged") ? "⭐ " : "") + (o.optBoolean("att") ? "📎 " : "") + (o.optBoolean("answered") ? "↩ " : "")
+                + (subj.isEmpty() ? "(제목 없음)" : subj));
+        s.setTypeface(Typeface.DEFAULT, seen ? Typeface.NORMAL : Typeface.BOLD);
+    }
+
+    static Date parse(String iso) {
+        if (iso == null || iso.length() < 19) return null;
+        try {
+            SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.ROOT);
+            f.setTimeZone(TimeZone.getTimeZone("UTC"));
+            return f.parse(iso.substring(0, 19));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static String shortDate(String iso) {
+        Date d = parse(iso);
+        if (d == null) return iso == null ? "" : iso;
+        String day = new SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(d);
+        String today = new SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(new Date());
+        if (day.equals(today)) return new SimpleDateFormat("a h:mm", Locale.KOREA).format(d);
+        if (day.substring(0, 4).equals(today.substring(0, 4))) return new SimpleDateFormat("M월 d일", Locale.KOREA).format(d);
+        return new SimpleDateFormat("yy.M.d", Locale.KOREA).format(d);
+    }
+
+    static String longDate(String iso) {
+        Date d = parse(iso);
+        return d == null ? (iso == null ? "" : iso) : new SimpleDateFormat("yyyy년 M월 d일 (E) a h:mm", Locale.KOREA).format(d);
+    }
+
+    // ── 본문 ────────────────────────────────────────────────
+    void open(JSONObject row, int pos) {
+        String uid = Api.s(row, "uid");
+        String b = box;
+        run(() -> Api.get("/api/webmail/msg?box=" + Api.enc(b) + "&uid=" + Api.enc(uid)), m -> {
+            cur = m;
+            curPos = pos;
+            if (!row.optBoolean("seen")) {
+                try {
+                    row.put("seen", true);
+                } catch (Exception ignore) {
+                }
+                rows.changed(pos);
+            }
+            split.show(detail(m));
+            if (!split.wide) setTitles("메일", Api.s(m, "subject"));
+        }, this::noAccount);
+    }
+
+    static String addr(JSONObject a) {
+        if (a == null) return "";
+        String n = Api.s(a, "name"), ad = Api.s(a, "address");
+        return n.isEmpty() ? ad : n + " <" + ad + ">";
+    }
+
+    static String addrs(JSONArray a) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < a.length(); i++) {
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(addr(a.optJSONObject(i)));
+        }
+        return sb.toString();
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    View detail(JSONObject m) {
+        LinearLayout col = Ui.vbox(this);
+        LinearLayout head = Ui.vbox(this);
+        int p = Ui.dp(this, 14);
+        head.setPadding(p, p, p, Ui.dp(this, 8));
+        head.setBackgroundColor(Ui.CARD);
+        String subj = Api.s(m, "subject");
+        head.addView(Ui.text(this, subj.isEmpty() ? "(제목 없음)" : subj, 18, Ui.TEXT, true));
+        TextView from = Ui.text(this, addr(m.optJSONObject("from")), 14.5f, Ui.ACC, true);
+        from.setPadding(0, Ui.dp(this, 6), 0, 0);
+        head.addView(from);
+        String to = addrs(Api.arr(m, "to"));
+        String cc = addrs(Api.arr(m, "cc"));
+        head.addView(Ui.mute(this, "받는 사람: " + to + (cc.isEmpty() ? "" : "\n참조: " + cc)));
+        head.addView(Ui.mute(this, longDate(Api.s(m, "date"))));
+
+        LinearLayout acts = new LinearLayout(this);
+        Ui.add(head, Ui.chipRow(this, acts), 10);
+        Ui.addChip(acts, act("↩ 답장", v -> reply(m, false, false)));
+        Ui.addChip(acts, act("↩↩ 전체 답장", v -> reply(m, true, false)));
+        Ui.addChip(acts, act("➜ 전달", v -> reply(m, false, true)));
+        Ui.addChip(acts, act("● 안 읽음으로", v -> flag(m, "unseen")));
+        Ui.addChip(acts, act("⭐ 별표", v -> flag(m, "flag")));
+        Ui.addChip(acts, act("🗑 지우기", v -> confirm("메일 지우기", "이 메일을 휴지통으로 옮길까요?", "지우기", () -> flag(m, "trash"))));
+
+        JSONArray atts = Api.arr(m, "atts");
+        LinearLayout attRow = new LinearLayout(this);
+        int n = 0;
+        for (int i = 0; i < atts.length(); i++) {
+            JSONObject a = atts.optJSONObject(i);
+            if (a == null || a.optBoolean("inline")) continue;
+            String name = Api.s(a, "filename");
+            String path = "/api/webmail/att?box=" + Api.enc(Api.s(m, "box")) + "&uid=" + Api.enc(Api.s(m, "uid")) + "&i=" + a.optInt("i");
+            TextView c = Ui.chip(this, "📎 " + name + " (" + Ui.size(a.optDouble("size")) + ")", false);
+            c.setOnClickListener(v -> openFile(path, name));
+            Ui.addChip(attRow, c);
+            n++;
+        }
+        if (n > 0) Ui.add(head, Ui.chipRow(this, attRow), 8);
+        if (m.optBoolean("hasBlocked")) {
+            TextView w = Ui.text(this, "ⓘ 바깥 그림은 막아 두었습니다(포털 설정을 따름)", 12.5f, Ui.MUTE, false);
+            w.setPadding(0, Ui.dp(this, 6), 0, 0);
+            head.addView(w);
+        }
+        col.addView(head);
+        col.addView(Ui.line(this));
+
+        WebView w = new WebView(this);
+        WebSettings s = w.getSettings();
+        s.setJavaScriptEnabled(false);          //  ⚠ 메일 속 스크립트는 돌리지 않는다
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setBuiltInZoomControls(true);
+        s.setDisplayZoomControls(false);
+        s.setUserAgentString(s.getUserAgentString() + " HanilPortalApp/" + BuildConfig.VERSION_NAME);
+        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(w, true);
+        w.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                Uri u = req.getUrl();
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, u));
+                } catch (Exception ignore) {
+                }
+                return true;
+            }
+        });
+        String html = Api.s(m, "html");
+        String body;
+        if (html.trim().isEmpty()) {
+            body = "<pre style=\"white-space:pre-wrap;word-break:break-word;font-family:sans-serif;font-size:15px\">"
+                    + esc(Api.s(m, "text")) + "</pre>";
+        } else {
+            body = html;
+        }
+        String doc = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+                + "<style>body{margin:12px;font-family:sans-serif;font-size:15px;color:#111;word-break:break-word}img{max-width:100%;height:auto}"
+                + "table{max-width:100%}blockquote{margin:6px 0;padding-left:10px;border-left:3px solid #ddd;color:#555}</style></head><body>"
+                + body + "</body></html>";
+        w.loadDataWithBaseURL(Api.base + "/", doc, "text/html", "utf-8", null);
+        col.addView(w, new LinearLayout.LayoutParams(-1, 0, 1f));
+        return col;
+    }
+
+    static String esc(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    TextView act(String label, View.OnClickListener on) {
+        TextView c = Ui.chip(this, label, false);
+        c.setOnClickListener(on);
+        return c;
+    }
+
+    void flag(JSONObject m, String act) {
+        JSONObject body = new JSONObject();
+        try {
+            body.put("box", Api.s(m, "box"));
+            body.put("uids", new JSONArray().put(m.optInt("uid")));
+            body.put("act", act);
+        } catch (Exception ignore) {
+        }
+        run(() -> Api.post("/api/webmail/act", body), j -> {
+            if (act.equals("trash")) {
+                toast("휴지통으로 옮겼습니다");
+                if (curPos >= 0 && curPos < rows.data.size()) {
+                    rows.data.remove(curPos);
+                    rows.notifyItemRemoved(curPos);
+                    rows.selected = -1;
+                }
+                if (!split.back()) split.clear();
+            } else if (act.equals("unseen")) {
+                toast("안 읽음으로 바꿨습니다");
+                setSeen(false);
+            } else {
+                toast("별표를 달았습니다");
+            }
+        });
+    }
+
+    void setSeen(boolean seen) {
+        if (curPos < 0 || curPos >= rows.data.size()) return;
+        try {
+            rows.data.get(curPos).put("seen", seen);
+        } catch (Exception ignore) {
+        }
+        rows.changed(curPos);
+    }
+
+    void reply(JSONObject m, boolean all, boolean forward) {
+        Intent i = new Intent(this, ComposeActivity.class);
+        String subj = Api.s(m, "subject");
+        JSONObject from = m.optJSONObject("from");
+        String quote = "\n\n-------- 원본 메일 --------\n보낸 사람: " + addr(from) + "\n날짜: " + longDate(Api.s(m, "date"))
+                + "\n제목: " + subj + "\n\n" + Api.s(m, "text");
+        if (forward) {
+            i.putExtra("subject", subj.matches("(?i)^(fw|fwd)[:：].*") ? subj : "FW: " + subj);
+            i.putExtra("body", quote);
+            i.putExtra("note", "첨부 파일은 전달되지 않습니다 — 필요하면 포털 메일 화면에서 전달해 주세요.");
+        } else {
+            i.putExtra("to", from == null ? "" : Api.s(from, "address"));
+            if (all) {
+                List<String> cc = new ArrayList<>();
+                for (String k : new String[]{"to", "cc"}) {
+                    JSONArray a = Api.arr(m, k);
+                    for (int x = 0; x < a.length(); x++) {
+                        String ad = Api.s(a.optJSONObject(x), "address");
+                        if (!ad.isEmpty() && (from == null || !ad.equalsIgnoreCase(Api.s(from, "address")))) cc.add(ad);
+                    }
+                }
+                i.putExtra("cc", android.text.TextUtils.join(", ", cc));
+            }
+            i.putExtra("subject", subj.matches("(?i)^re[:：].*") ? subj : "RE: " + subj);
+            i.putExtra("body", quote);
+            i.putExtra("inReplyTo", Api.s(m, "messageId"));
+            i.putExtra("replyUid", Api.s(m, "uid"));
+            i.putExtra("replyBox", Api.s(m, "box"));
+        }
+        startActivity(i);
+    }
+}

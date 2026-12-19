@@ -1,0 +1,570 @@
+package com.hanilsteel.portal;
+
+// ════════════════════════════════════════════════════════════════════
+//   🏠 첫 화면 — 관리자가 「앱 메뉴 설정」에서 체크한 메뉴만 큰 단추로 보인다
+// ════════════════════════════════════════════════════════════════════
+//   ⭐ 메뉴 목록은 포털(/api/app/home)이 정한다: 사람별 → 부서별 → 전 직원 기본값.
+//      포털에 그 조각(appmenu-route.js)이 아직 없으면 기본 메뉴(메일·자재·입고·출고·품번·도면)로 돈다.
+//   ⭐ 주요 업무(메일·자재·입고·출고)는 크게, 보조(품번·도면)·관리자(생산)·기타(결재·메신저)는 아래에.
+//   ⭐ 폰 2칸 · 패드 4칸. 새 메일·결재·쪽지 수를 단추에 빨간 숫자로.
+//   ⭐ 켤 때마다 앱 새 판을 묻고(포털 「앱 받기」), 메신저 쪽지 알림(ChatWatch)을 켠다.
+
+import android.Manifest;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.GridLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.HashMap;
+import java.util.Map;
+
+public class MainActivity extends BaseActivity {
+
+    JSONObject home;
+    boolean fallback;          // 포털에 앱 메뉴 조각이 없다
+    final Map<String, TextView> badges = new HashMap<>();
+    SwipeRefreshLayout swipe;
+    LinearLayout page;
+    ActivityResultLauncher<String> notiLauncher;
+    long lastUpdateCheck;
+
+    static final String[][] DEFAULT_MENUS = {
+            {"mail", "메일 확인", "✉️", "main"}, {"stock", "자재관리", "📦", "main"},
+            {"in", "입고 관리", "📥", "main"}, {"out", "출고 관리", "🚚", "main"},
+            {"items", "품번 검색", "🔎", "sub"}, {"drawing", "도면 확인", "📐", "sub"},
+    };
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        backV.setVisibility(View.GONE);
+        titleV.setPadding(Ui.dp(this, 16), 0, 0, 0);
+        subV.setPadding(Ui.dp(this, 16), 0, 0, 0);
+        setTitles("한일특장 포털", "연결하는 중…");
+        addAction("⟳", v -> load());
+        addAction("⋮", v -> menu());
+        notiLauncher = registerForActivityResult(new ActivityResultContracts.RequestPermission(), ok -> askBattery());
+
+        swipe = new SwipeRefreshLayout(this);
+        swipe.setColorSchemeColors(Ui.ACC);
+        ScrollView sv = new ScrollView(this);
+        page = Ui.vbox(this);
+        int p = Ui.dp(this, 14);
+        page.setPadding(p, p, p, Ui.dp(this, 28));
+        sv.addView(page);
+        swipe.addView(sv);
+        swipe.setOnRefreshListener(this::load);
+        setBody(swipe);
+        splash("연결하는 중…");
+        takePath(getIntent());
+        connect();
+    }
+
+    //  🔔 쪽지 알림을 눌러 켰으면 — 첫 화면을 그린 뒤 그 대화방(포털 메신저)을 연다
+    String pendingPath;
+
+    void takePath(android.content.Intent i) {
+        if (i == null || i.getStringExtra("path") == null) return;
+        int cid = i.getIntExtra("cid", 0);
+        pendingPath = i.getStringExtra("path") + (cid > 0 ? "#hanilc=" + cid : "");
+        i.removeExtra("path");
+    }
+
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        takePath(intent);
+        if (pendingPath != null && home != null) {
+            String p = pendingPath;
+            pendingPath = null;
+            openWeb(p);
+        }
+    }
+
+    void splash(String msg) {
+        page.removeAllViews();
+        LinearLayout l = Ui.vbox(this);
+        l.setGravity(Gravity.CENTER_HORIZONTAL);
+        l.setPadding(0, Ui.dp(this, 80), 0, 0);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.splash_logo);
+        l.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 88), Ui.dp(this, 88)));
+        TextView t = Ui.text(this, msg, 15, Ui.MUTE, false);
+        t.setPadding(0, Ui.dp(this, 16), 0, 0);
+        l.addView(t);
+        TextView v = Ui.text(this, "v" + BuildConfig.VERSION_NAME, 13, Color.parseColor("#98A1B0"), false);
+        v.setPadding(0, Ui.dp(this, 24), 0, 0);
+        l.addView(v);
+        page.addView(l, Ui.fillW());
+    }
+
+    // ── 어느 주소로 · 누구인가 ─────────────────────────────────
+    void connect() {
+        busy(1);
+        Api.IO.execute(() -> {
+            String u = Api.pick(this);
+            runOnUiThread(() -> {
+                busy(-1);
+                if (u == null) {
+                    offline();
+                    return;
+                }
+                load();
+                checkUpdate();
+            });
+        });
+    }
+
+    void offline() {
+        swipe.setRefreshing(false);
+        setTitles("한일특장 포털", "연결 안 됨");
+        page.removeAllViews();
+        LinearLayout e = Ui.empty(this, "📡", "포털에 연결하지 못했습니다",
+                "회사 와이파이나 인터넷(데이터)을 확인해 주세요.\n회사 밖에서는 work.hanil-steel.com 으로 붙습니다.");
+        page.addView(e, Ui.fillW());
+        TextView again = Ui.button(this, "다시 연결", true, v -> {
+            splash("연결하는 중…");
+            connect();
+        });
+        Ui.add(page, again, 6);
+    }
+
+    void load() {
+        run(() -> {
+            try {
+                fallback = false;
+                return Api.get("/api/app/home");
+            } catch (Api.Err e) {
+                if (e.code != 404) throw e;
+                //  포털에 「앱 메뉴 설정」 조각이 아직 없다 — 기본 메뉴로
+                fallback = true;
+                JSONObject perms = Api.get("/api/my-perms");
+                JSONObject h = new JSONObject();
+                JSONObject u = new JSONObject();
+                u.put("isAdmin", perms.optBoolean("isAdmin"));
+                u.put("name", "");
+                h.put("user", u);
+                JSONArray m = new JSONArray();
+                for (String[] d : DEFAULT_MENUS) m.put(new JSONObject().put("key", d[0]).put("label", d[1]).put("icon", d[2]).put("group", d[3]).put("can", true));
+                if (perms.optBoolean("isAdmin")) m.put(new JSONObject().put("key", "prod").put("label", "생산 관리").put("icon", "🏭").put("group", "admin").put("can", true));
+                h.put("menus", m);
+                return h;
+            }
+        }, h -> {
+            swipe.setRefreshing(false);
+            home = h;
+            Session.set(h);
+            draw();
+            loadBadges();
+            startChatNotify();
+            if (pendingPath != null) {
+                String p = pendingPath;
+                pendingPath = null;
+                openWeb(p);
+            }
+        }, e -> {
+            swipe.setRefreshing(false);
+            if (e.code == 0) {
+                offline();
+                return true;
+            }
+            return false;
+        });
+    }
+
+    // ── 그리기 ───────────────────────────────────────────────
+    void draw() {
+        JSONObject u = home.optJSONObject("user");
+        String name = Api.s(u, "name");
+        String dept = Api.s(u, "dept");
+        setTitles("한일특장 포털", (name.isEmpty() ? "" : name + (dept.isEmpty() ? "" : " · " + dept) + " · ")
+                + (Api.isLan() ? "사내망" : "외부 접속"));
+        page.removeAllViews();
+        badges.clear();
+
+        JSONArray ms = Api.arr(home, "menus");
+        String[][] groups = {{"main", "주요 업무"}, {"sub", "찾아보기"}, {"admin", "관리자"}, {"etc", "그 밖에"}};
+        boolean any = false;
+        for (String[] g : groups) {
+            GridLayout grid = null;
+            for (int i = 0; i < ms.length(); i++) {
+                JSONObject m = ms.optJSONObject(i);
+                if (m == null || !g[0].equals(Api.s(m, "group"))) continue;
+                if (grid == null) {
+                    TextView h = Ui.text(this, g[1], 14, Ui.MUTE, true);
+                    h.setPadding(Ui.dp(this, 4), any ? Ui.dp(this, 18) : 0, 0, Ui.dp(this, 8));
+                    page.addView(h);
+                    grid = new GridLayout(this);
+                    grid.setColumnCount(cols(g[0]));
+                    page.addView(grid, Ui.fillW());
+                }
+                grid.addView(tile(m, g[0].equals("main")), cell());
+                any = true;
+            }
+        }
+        if (!any) {
+            page.addView(Ui.empty(this, "🗂", "보이는 메뉴가 없습니다", "관리자에게 「앱 메뉴 설정」에서 메뉴를 체크해 달라고 해 주세요."), Ui.fillW());
+        }
+        if (fallback) {
+            TextView n = Ui.text(this, "ⓘ 포털에 「앱 메뉴 설정」이 아직 없어 기본 메뉴를 보여 줍니다.", 13, Ui.ORANGE, false);
+            n.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+            n.setBackground(Ui.box(Ui.ORANGE_BG, 10, 0, this));
+            Ui.add(page, n, 18);
+        }
+        TextView foot = Ui.text(this, "앱 v" + BuildConfig.VERSION_NAME + (Api.s(home, "portal").isEmpty() ? "" : " · 포털 v" + Api.s(home, "portal"))
+                + "\n" + Api.base, 12, Color.parseColor("#98A1B0"), false);
+        foot.setGravity(Gravity.CENTER);
+        foot.setPadding(0, Ui.dp(this, 26), 0, 0);
+        page.addView(foot, Ui.fillW());
+    }
+
+    int cols(String group) {
+        boolean tab = Ui.isTablet(this);
+        boolean land = getResources().getConfiguration().screenWidthDp > getResources().getConfiguration().screenHeightDp;
+        if (group.equals("main")) return tab ? 4 : (land ? 4 : 2);
+        return tab ? 4 : (land ? 4 : 3);
+    }
+
+    GridLayout.LayoutParams cell() {
+        GridLayout.LayoutParams p = new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED, 1f));
+        p.width = 0;
+        int m = Ui.dp(this, 5);
+        p.setMargins(m, m, m, m);
+        return p;
+    }
+
+    View tile(JSONObject m, boolean big) {
+        String key = Api.s(m, "key");
+        boolean can = m.optBoolean("can", true);
+        FrameLayout f = new FrameLayout(this);
+        LinearLayout t = Ui.vbox(this);
+        t.setGravity(Gravity.CENTER);
+        int pv = Ui.dp(this, big ? 22 : 14);
+        t.setPadding(Ui.dp(this, 6), pv, Ui.dp(this, 6), pv);
+        Ui.pressable(t, can ? Color.WHITE : Color.parseColor("#F1F2F4"), 16, Ui.LINE);
+        TextView ic = Ui.text(this, Api.s(m, "icon"), big ? 38 : 28, Ui.TEXT, false);
+        ic.setGravity(Gravity.CENTER);
+        if (!can) ic.setAlpha(0.4f);
+        t.addView(ic);
+        TextView lb = Ui.one(this, Api.s(m, "label"), big ? 17 : 14.5f, can ? Ui.TEXT : Ui.MUTE, true);
+        lb.setGravity(Gravity.CENTER);
+        lb.setPadding(0, Ui.dp(this, 6), 0, 0);
+        t.addView(lb);
+        if (!can) {
+            TextView no = Ui.one(this, "🔒 포털 권한 필요", 12, Ui.MUTE, false);
+            no.setGravity(Gravity.CENTER);
+            t.addView(no);
+        }
+        f.addView(t, new FrameLayout.LayoutParams(-1, -2));
+        TextView bd = Ui.one(this, "", 12.5f, Color.WHITE, true);
+        bd.setGravity(Gravity.CENTER);
+        bd.setMinWidth(Ui.dp(this, 24));
+        bd.setPadding(Ui.dp(this, 7), Ui.dp(this, 2), Ui.dp(this, 7), Ui.dp(this, 2));
+        bd.setBackground(Ui.box(Ui.RED, 99, 0, this));
+        bd.setVisibility(View.GONE);
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        bp.setMargins(0, Ui.dp(this, 8), Ui.dp(this, 8), 0);
+        f.addView(bd, bp);
+        badges.put(key, bd);
+        t.setOnClickListener(v -> {
+            if (!can) {
+                alert(Api.s(m, "label"), "이 메뉴는 앱에 보이도록 설정되어 있지만, 포털에서 이 메뉴를 쓸 권한이 없습니다.\n관리자에게 직원 계정의 메뉴 권한을 요청해 주세요.");
+                return;
+            }
+            open(m);
+        });
+        return f;
+    }
+
+    void open(JSONObject m) {
+        String key = Api.s(m, "key");
+        String web = Api.s(m, "web");
+        Class<?> c = null;
+        switch (key) {
+            case "mail": c = MailActivity.class; break;
+            case "stock": c = StockActivity.class; break;
+            case "in": c = InActivity.class; break;
+            case "out": c = OutActivity.class; break;
+            case "items": c = ItemsActivity.class; break;
+            case "drawing": c = DrawingActivity.class; break;
+            case "prod": c = ProdActivity.class; break;
+            default: break;
+        }
+        if (c != null) startActivity(new Intent(this, c));
+        else if (!web.isEmpty()) openWeb(web);
+        else toast("이 앱 판에는 아직 없는 메뉴입니다 — 앱을 새 판으로 올려 주세요");
+    }
+
+    void badge(String key, int n) {
+        TextView b = badges.get(key);
+        if (b == null) return;
+        if (n > 0) {
+            b.setText(n > 99 ? "99+" : String.valueOf(n));
+            b.setVisibility(View.VISIBLE);
+        } else {
+            b.setVisibility(View.GONE);
+        }
+    }
+
+    /** 새 메일 · 결재 · 안 읽은 쪽지 · 업체 납품 대기 수 — 하나가 안 돼도 나머지는 */
+    void loadBadges() {
+        if (badges.containsKey("mail")) quiet("/api/webmail/folders", j -> {
+            JSONArray f = Api.arr(j, "folders");
+            for (int i = 0; i < f.length(); i++) {
+                JSONObject o = f.optJSONObject(i);
+                if (o != null && "INBOX".equals(Api.s(o, "kind"))) badge("mail", o.optInt("unseen"));
+            }
+        });
+        if (badges.containsKey("appr")) quiet("/api/deskmsg", j -> badge("appr", j.optInt("n_appr")));
+        if (badges.containsKey("chat")) quiet("/api/chat/unread", j -> badge("chat", j.optInt("n", j.optInt("unread"))));
+        if (badges.containsKey("in")) quiet("/api/pv/pending?state=wait", j -> badge("in", j.optInt("wait_n")));
+    }
+
+    void quiet(String path, Done<JSONObject> ok) {
+        Api.IO.execute(() -> {
+            try {
+                JSONObject j = Api.get(path);
+                runOnUiThread(() -> ok.ok(j));
+            } catch (Exception ignore) {
+                //  숫자는 못 받아도 그만
+            }
+        });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (home != null) {
+            loadBadges();
+            checkUpdate();
+        }
+    }
+
+    // ── ⋮ 메뉴 ───────────────────────────────────────────────
+    void menu() {
+        boolean admin = home != null && home.optJSONObject("user") != null && home.optJSONObject("user").optBoolean("isAdmin");
+        SharedPreferences sp = getSharedPreferences("hanil", MODE_PRIVATE);
+        boolean noti = sp.getBoolean("chatNotify", true);
+        java.util.List<String> items = new java.util.ArrayList<>();
+        java.util.List<Runnable> acts = new java.util.ArrayList<>();
+        if (admin) {
+            items.add("⚙ 앱 메뉴 설정 (관리자)");
+            acts.add(() -> openWeb("/appmenu"));
+        }
+        items.add("🌐 포털 화면으로 보기");
+        acts.add(() -> openWeb("/m"));
+        items.add(noti ? "🔕 쪽지 알림 끄기" : "🔔 쪽지 알림 켜기");
+        acts.add(() -> {
+            sp.edit().putBoolean("chatNotify", !noti).apply();
+            if (noti) {
+                ChatWatch.stop(this);
+                toast("쪽지 알림을 껐습니다");
+            } else {
+                startChatNotify();
+                toast("쪽지 알림을 켰습니다");
+            }
+        });
+        items.add("🔁 새 판 확인");
+        acts.add(() -> {
+            lastUpdateCheck = 0;
+            manualCheck = true;
+            checkUpdate();
+        });
+        items.add("🚪 로그아웃");
+        acts.add(() -> confirm("로그아웃", "이 폰에서 로그아웃할까요?", "로그아웃", () -> run(() -> {
+            Api.logout();
+            return true;
+        }, r -> {
+            ChatWatch.stop(this);
+            home = null;
+            load();
+        })));
+        items.add("ⓘ 앱 정보");
+        acts.add(() -> alert("한일특장 포털", "앱 v" + BuildConfig.VERSION_NAME + "\n연결: " + Api.base
+                + (home != null && !Api.s(home, "portal").isEmpty() ? "\n포털 v" + Api.s(home, "portal") : "")
+                + "\n\n안드로이드 전용 화면 — 메일·자재·입고·출고·품번·도면·생산"));
+        new AlertDialog.Builder(this).setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run()).show();
+    }
+
+    // ── 🔔 메신저 쪽지 알림 ───────────────────────────────────
+    void startChatNotify() {
+        SharedPreferences sp = getSharedPreferences("hanil", MODE_PRIVATE);
+        if (!sp.getBoolean("chatNotify", true)) return;
+        ChatWatch.channels(this);
+        ChatWatch.start(this);
+        if (Build.VERSION.SDK_INT >= 33
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                && !sp.getBoolean("askedNoti", false)) {
+            sp.edit().putBoolean("askedNoti", true).apply();
+            notiLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+            return;
+        }
+        askBattery();
+    }
+
+    void askBattery() {
+        SharedPreferences sp = getSharedPreferences("hanil", MODE_PRIVATE);
+        if (sp.getBoolean("askedBattery", false)) return;
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        if (pm.isIgnoringBatteryOptimizations(getPackageName())) return;
+        sp.edit().putBoolean("askedBattery", true).apply();
+        new AlertDialog.Builder(this)
+                .setTitle("쪽지 알림을 제때 받으려면")
+                .setMessage("화면이 꺼져 있을 때도 새 쪽지 알림이 늦지 않게, 다음 화면에서 「허용」을 눌러 주세요.\n(배터리는 거의 쓰지 않습니다)")
+                .setPositiveButton("다음", (d, w) -> {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (Exception ignore) {
+                    }
+                })
+                .setNegativeButton("나중에", null)
+                .show();
+    }
+
+    // ── 🔁 앱 새 판 ──────────────────────────────────────────
+    //  ⭐ 포털 「앱 받기」에 더 높은 번호의 hanil-staff.apk 가 올라오면 먼저 받아 두고 「지금 설치」를 묻는다.
+    //  ⚠ 안드로이드는 사람이 「설치」를 한 번 눌러야 바뀐다. 로그인·알림 설정은 그대로 남는다.
+    boolean apkBusy, manualCheck;
+    String apkAsked;
+    File pendingApk;
+
+    void checkUpdate() {
+        long now = System.currentTimeMillis();
+        if (now - lastUpdateCheck < 5 * 60 * 1000) return;
+        lastUpdateCheck = now;
+        boolean manual = manualCheck;
+        manualCheck = false;
+        Api.IO.execute(() -> {
+            try {
+                JSONObject a = Api.get("/api/app/version?app=staff").optJSONObject("app");
+                if (a == null || !a.optBoolean("ok")) {
+                    if (manual) runOnUiThread(() -> toast("새 판 정보를 받지 못했습니다"));
+                    return;
+                }
+                int code = a.optInt("code", 0);
+                if (code <= BuildConfig.VERSION_CODE) {
+                    if (manual) runOnUiThread(() -> toast("지금이 가장 새 판입니다 (v" + BuildConfig.VERSION_NAME + ")"));
+                    return;
+                }
+                String key = String.valueOf(code);
+                if (!manual && key.equals(apkAsked) || apkBusy) return;
+                File f = downloadApk(Api.url(a.optString("url", "/app/staff.apk")), code);
+                if (f == null) return;
+                String ver = a.optString("version", "");
+                String notes = a.optString("notes", "");
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    new AlertDialog.Builder(this)
+                            .setTitle("앱 새 판이 있습니다" + (ver.isEmpty() ? "" : " (v" + ver + ")"))
+                            .setMessage((notes.isEmpty() ? "" : notes + "\n\n") + "지금 쓰는 판: v" + BuildConfig.VERSION_NAME
+                                    + "\n설치해도 로그인은 그대로 남습니다.")
+                            .setPositiveButton("지금 설치", (d, w) -> installApk(f))
+                            .setNegativeButton("나중에", (d, w) -> apkAsked = key)
+                            .setCancelable(false)
+                            .show();
+                });
+            } catch (Exception ignore) {
+                //  못 물어봐도 앱은 그대로 쓴다
+            }
+        });
+    }
+
+    File downloadApk(String url, int code) {
+        apkBusy = true;
+        HttpURLConnection c = null;
+        try {
+            File dir = new File(getCacheDir(), "update");
+            dir.mkdirs();
+            File f = new File(dir, "hanil-staff-" + code + ".apk");
+            File[] olds = dir.listFiles();
+            if (olds != null) for (File o : olds) if (!o.equals(f)) o.delete();
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(30000);
+            int len = c.getContentLength();
+            if (f.exists() && len > 0 && f.length() == len) return f;
+            File tmp = new File(dir, f.getName() + ".part");
+            try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(tmp)) {
+                byte[] buf = new byte[16384];
+                int r;
+                while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
+            }
+            if (len > 0 && tmp.length() != len) {
+                tmp.delete();
+                return null;
+            }
+            if (!tmp.renameTo(f)) return null;
+            return f;
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+            apkBusy = false;
+        }
+    }
+
+    void installApk(File f) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
+            pendingApk = f;
+            toast("「이 출처 허용」을 켜고 뒤로 오면 설치가 이어집니다");
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                toast("설정을 열지 못했습니다");
+            }
+            return;
+        }
+        pendingApk = null;
+        try {
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".files", f);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            alert("설치 화면을 열지 못했습니다", String.valueOf(e.getMessage()));
+        }
+    }
+
+    @Override
+    protected void onRestart() {
+        super.onRestart();
+        if (pendingApk != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && getPackageManager().canRequestPackageInstalls()) {
+            installApk(pendingApk);
+        }
+    }
+
+    @Override
+    boolean onBack() {
+        return false;
+    }
+}
