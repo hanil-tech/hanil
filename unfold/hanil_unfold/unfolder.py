@@ -1301,7 +1301,7 @@ def _fit_primitives(entities, tol=2e-3):
         if c is not None:
             ctr, r = c
             # 반지름이 현 길이의 수백 배인 "거의 직선" 호는 호로 두지 않는다 (그리기 · 가공기에서 각도 반올림에 민감) → 폴리라인 그대로
-            if r <= max(ARC_MAX_RADIUS, 0.0) and r <= ARC_MAX_RADIUS_RATIO * max(L, 1e-9) \
+            if r <= ARC_MAX_RADIUS and (L < tol or r <= ARC_MAX_RADIUS_RATIO * L) \
                     and np.abs(np.linalg.norm(P - ctr, axis=1) - r).max() < tol:
                 center = (float(ctr[0]), float(ctr[1]))
                 if L < tol:
