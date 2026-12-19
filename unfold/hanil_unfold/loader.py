@@ -477,6 +477,7 @@ def _read_step_parts(path, sheet_t=None):
 
         counter = [0]
         n_sheet = [0]
+        n_solid = [0]
 
         def walk(label, loc, name, path, depth=0):
             if depth > 50:
@@ -497,6 +498,7 @@ def _read_step_parts(path, sheet_t=None):
                 if not loc.IsIdentity():
                     shape = shape.Moved(loc)
                 sols = list_solids(shape)
+                n_solid[0] += len(sols)
                 if not sols and TopExp_Explorer(shape, TopAbs_FACE).More():
                     # 곡면만 있는 부품: 닫힌 껍질 → 솔리드, 아니면 두께를 줘서
                     sols = solids_from_surfaces(shape)
@@ -512,6 +514,8 @@ def _read_step_parts(path, sheet_t=None):
         for i in range(1, free.Length() + 1):
             label = free.Value(i)
             walk(label, TopLoc_Location(), name_of(label), ())
+        if not n_solid[0]:
+            return None          # 솔리드가 하나도 없는 파일 (곡면 조각들뿐): 일반 읽기가 조각을 다 꿰매 판 하나로 만든다
         return (out, n_sheet[0]) if out else None
     except ValueError:
         raise
