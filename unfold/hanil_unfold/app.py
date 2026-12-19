@@ -1301,10 +1301,12 @@ class MainWindow(QMainWindow):
         """두께 없는 곡면 판금 파일: 판 두께를 물어 그 두께로 다시 연다 (곡면 = 판 두께 가운데 면)."""
         from PySide6.QtWidgets import QInputDialog
         last = float(self.settings.value("surface_t", model.surface_t) or model.surface_t)
+        n = getattr(model, "surface_parts", 0)
+        what = (f"이 조립품의 부품 {n} 개가 솔리드 없이 판 한 겹 (곡면) 으로만 그려져 있습니다 (문틀 · 펜더 같은 차체 판).\n"
+                if n else "이 파일에는 솔리드 없이 판 한 겹 (곡면) 만 들어 있습니다.\n")
         t, ok = QInputDialog.getDouble(
-            self, "곡면만 있는 판금 파일",
-            "이 파일에는 솔리드 없이 판 한 겹 (곡면) 만 들어 있습니다.\n"
-            "곡면을 판 두께의 가운데 면으로 보고 두껍게 만들어 엽니다. 판 두께 (mm):", last, 0.1, 30.0, 2)
+            self, "곡면만 있는 판금 부품",
+            what + "곡면을 판 두께의 가운데 면으로 보고 두껍게 만들어 엽니다. 판 두께 (mm):", last, 0.1, 30.0, 2)
         if not ok:
             return None
         self.settings.setValue("surface_t", t)

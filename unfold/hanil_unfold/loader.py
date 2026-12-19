@@ -17,7 +17,7 @@ from OCP.IFSelect import IFSelect_RetDone
 from OCP.IGESControl import IGESControl_Reader
 from OCP.ShapeFix import ShapeFix_Shape
 from OCP.STEPControl import STEPControl_Reader
-from OCP.TopAbs import TopAbs_SOLID
+from OCP.TopAbs import TopAbs_FACE, TopAbs_SOLID
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopoDS import TopoDS, TopoDS_Shape
 
@@ -126,6 +126,7 @@ class LoadedModel:
     hardware: dict = None       # 부품 번호 → 체결품 종류 (볼트 · 너트 · 와셔 …, hardware.find) — 기본으로 제외할 것
     converted_from: str = ""    # CAD 고유 형식을 STEP 으로 바꿔 열었으면 그 STEP 경로 (cadconvert) · Blender 형식이면 OBJ
     note: str = ""              # 열 때 알려 줄 것 (메시 단위 짐작 · 되살린 원통 수 …)
+    surface_parts: int = 0      # 조립품 안에서 곡면만 있어 두껍게 만든 부품 수 (0 이면 파일 전체가 그랬거나 없음)
 
     @property
     def recognized(self):
@@ -220,14 +221,21 @@ def load(path: str, use_cache: bool = True, flat: dict | None = None,
     names = None
     paths = None
     surface_t = 0.0
+    surface_parts = 0
     note = ""
     if ext in (".stp", ".step"):
-        parts = _read_step_parts(path)
-        if parts is not None:
+        read = _read_step_parts(path, sheet_t=sheet_thickness)
+        if read is not None:
+            parts, n_sheet = read
             solids = [s for s, _, _ in parts]
             names = _part_names([n for _, n, _ in parts])
             paths = [list(map(list, pth)) for _, _, pth in parts]
             shape = _compound(solids)
+            if n_sheet:
+                surface_t = float(sheet_thickness or SURFACE_T)
+                surface_parts = n_sheet
+                cdir = ""                      # 두께에 따라 달라지므로 보관하지 않음
+                note = f"두께 없는 곡면 부품 {n_sheet} 개를 {surface_t:g} mm 로 두껍게 함"
         else:
             shape = _read_step(path)
     elif ext in (".igs", ".iges"):
@@ -303,6 +311,7 @@ def load(path: str, use_cache: bool = True, flat: dict | None = None,
     m = LoadedModel(path=path, shape=shape, solids=LazySolids(solids), names=names,
                     paths=paths, cache_dir=cdir)
     m.surface_t = surface_t
+    m.surface_parts = surface_parts
     m.note = note
     m.hardware = _find_hardware(names, solids)
     return m
@@ -423,8 +432,11 @@ def _part_names(raw):
     return out
 
 
-def _read_step_parts(path):
-    """조립 구조를 살려 읽는다: [(솔리드, 부품 이름, 위 조립품 경로)]. 실패하면 None (일반 읽기로).
+def _read_step_parts(path, sheet_t=None):
+    """조립 구조를 살려 읽는다: ([(솔리드, 부품 이름, 위 조립품 경로)], 두께 없는 곡면 부품 수). 실패하면 None (일반 읽기로).
+
+    솔리드 없이 곡면 (서피스) 으로만 그린 부품도 버리지 않는다: 닫힌 껍질이면 솔리드로, 아니면 판 두께 가운데 면으로 보고
+    sheet_t (없으면 SURFACE_T) 만큼 두껍게 — 캐빈 · 차체 조립품의 문틀 · 펜더가 서피스로 들어오는 일이 많다.
 
     경로는 ((조립품 이름, 놓인 자리 번호), ...) — 같은 하위 조립품을 두 번 놓으면 이름은 같고 번호가 다르다."""
     try:
@@ -464,6 +476,7 @@ def _read_step_parts(path):
         out = []
 
         counter = [0]
+        n_sheet = [0]
 
         def walk(label, loc, name, path, depth=0):
             if depth > 50:
@@ -483,7 +496,15 @@ def _read_step_parts(path):
                 shape = XCAFDoc_ShapeTool.GetShape_s(label)
                 if not loc.IsIdentity():
                     shape = shape.Moved(loc)
-                for s in list_solids(shape):
+                sols = list_solids(shape)
+                if not sols and TopExp_Explorer(shape, TopAbs_FACE).More():
+                    # 곡면만 있는 부품: 닫힌 껍질 → 솔리드, 아니면 두께를 줘서
+                    sols = solids_from_surfaces(shape)
+                    if not sols:
+                        sols = sheets_from_surfaces(shape, float(sheet_t or SURFACE_T))
+                        if sols:
+                            n_sheet[0] += 1
+                for s in sols:
                     out.append((s, name or name_of(label), path))
 
         free = Sequence_TDF_Label()
@@ -491,7 +512,7 @@ def _read_step_parts(path):
         for i in range(1, free.Length() + 1):
             label = free.Value(i)
             walk(label, TopLoc_Location(), name_of(label), ())
-        return out or None
+        return (out, n_sheet[0]) if out else None
     except ValueError:
         raise
     except Exception:

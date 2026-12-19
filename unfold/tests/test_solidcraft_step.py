@@ -29,3 +29,49 @@ def test_solidcraft_sheet_step(name):
     assert sorted(b.allowance for b in r.bends) == pytest.approx(sorted(b["allowance"] for b in ref["bends"]), abs=1e-6)
     st = bc.BendSettings(material="SPCC", k=ref["k_factor"])
     assert dc.review(r, st, strip=False).press_tonf > 0 and fs.analyze(r, st).verdict
+
+
+def test_assembly_surface_parts_are_kept(tmp_path):
+    """조립품 안의 곡면 (서피스) 전용 부품도 버리지 않는다: 닫힌 껍질은 솔리드로, 열린 판은 두께를 줘서 (surface_t)."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.gp import gp_Pln, gp_Pnt, gp_Dir
+    from OCP.IFSelect import IFSelect_RetDone
+    from OCP.STEPCAFControl import STEPCAFControl_Writer
+    from OCP.STEPControl import STEPControl_AsIs
+    from OCP.TCollection import TCollection_ExtendedString
+    from OCP.TDataStd import TDataStd_Name
+    from OCP.TDocStd import TDocStd_Document
+    from OCP.TopLoc import TopLoc_Location
+    from OCP.XCAFDoc import XCAFDoc_DocumentTool
+    from hanil_unfold import loader
+
+    doc = TDocStd_Document(TCollection_ExtendedString("MDTV-XCAF"))
+    st = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
+
+    def named(label, name):
+        TDataStd_Name.Set_s(label, TCollection_ExtendedString(name))
+        return label
+
+    solid = named(st.AddShape(BRepPrimAPI_MakeBox(100, 60, 3).Shape(), False), "BASE")
+    face = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(0, 0, 50), gp_Dir(0, 0, 1)), 0, 120, 0, 80).Face()
+    sheet = named(st.AddShape(face, False), "FENDER SURF")
+    top = named(st.NewShape(), "CAB")
+    st.AddComponent(top, solid, TopLoc_Location())
+    st.AddComponent(top, sheet, TopLoc_Location())
+    st.UpdateAssemblies()
+    w = STEPCAFControl_Writer()
+    w.Transfer(doc, STEPControl_AsIs)
+    path = str(tmp_path / "cab.stp")
+    assert w.Write(path) == IFSelect_RetDone
+
+    m = loader.load(path, use_cache=False, sheet_thickness=1.5)
+    assert sorted(m.names) == ["BASE", "FENDER SURF"]
+    assert m.surface_t == 1.5 and m.surface_parts == 1 and "곡면 부품 1 개" in m.note
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+    i = m.names.index("FENDER SURF")
+    b = Bnd_Box()
+    BRepBndLib.Add_s(m.raw_solids[i], b, False)
+    lo, hi = b.CornerMin(), b.CornerMax()
+    assert abs((hi.Z() - lo.Z()) - 1.5) < 0.05 and abs((hi.X() - lo.X()) - 120) < 0.1
