@@ -53,7 +53,7 @@ jobs:
           CODE=$((100 + ${{ github.run_number }}))
           echo "code=$CODE" >> "$GITHUB_ENV"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
-          echo "ver=1.1.$CODE" >> "$GITHUB_OUTPUT"
+          echo "ver=2.0.$CODE" >> "$GITHUB_OUTPUT"
 
       - name: APK 만들기
         working-directory: android
@@ -67,7 +67,7 @@ jobs:
       - name: 이름 붙이기
         run: |
           mkdir -p out
-          #  🏷 파일 이름에 판 번호(hanil-staff-v1.1.112.apk) — 받은 파일만 보고도 몇 판인지 안다
+          #  🏷 파일 이름에 판 번호(hanil-staff-v2.0.112.apk) — 받은 파일만 보고도 몇 판인지 안다
           cp android/app/build/outputs/apk/release/app-release.apk "out/hanil-staff-v${{ steps.v.outputs.ver }}.apk"
           NOTES='새 판입니다 — 「지금 설치」만 누르세요. 로그인은 그대로 남습니다.'
           printf '{"version":"%s","code":%s,"notes":"%s"}\n' "${{ steps.v.outputs.ver }}" "$code" "$NOTES" > out/hanil-staff.json

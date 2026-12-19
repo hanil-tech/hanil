@@ -199,7 +199,7 @@ public class Viewer3dActivity extends Activity {
         @JavascriptInterface
         public void saveBase64(String name, String mime, String b64) {
             try {
-                MainActivity.saveToDownloads(Viewer3dActivity.this, name, mime, Base64.decode(b64, Base64.DEFAULT));
+                WebActivity.saveToDownloads(Viewer3dActivity.this, name, mime, Base64.decode(b64, Base64.DEFAULT));
                 toast("다운로드 폴더에 저장했습니다: " + name);
             } catch (Exception e) {
                 toast("저장하지 못했습니다: " + e.getMessage());

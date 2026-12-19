@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -35,18 +36,45 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="false">
 
+        <!-- 🏠 v2 첫 화면(앱 전용) — 관리자가 체크한 메뉴만. 이름(.MainActivity)은 v1 과 같게 둔다:
+             바꾸면 폰 바탕화면에 올려 둔 앱 아이콘이 사라진다. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="fullSensor"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 🔑 로그인 · ✉️ 메일 · 📦 자재 · 📥 입고 · 🚚 출고 · 🔎 품번 · 📐 도면 · 🏭 생산 -->
+        <activity android:name=".LoginActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".MailActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ComposeActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".StockActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".InActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".OutActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ItemsActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".DrawingActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ProdActivity" android:exported="false" android:screenOrientation="fullSensor" />
+
+        <!-- 🌐 포털 화면(결재·메신저·포털 전체) — 앱 화면이 없는 것만 여기서 -->
+        <activity
+            android:name=".WebActivity"
+            android:exported="false"
+            android:screenOrientation="fullSensor"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 📷 바코드·QR 찍기 — 폰을 세워서도 찍게(기본은 가로 고정) -->
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="fullSensor"
+            android:stateNotNeeded="true"
+            tools:replace="screenOrientation" />
 
         <!-- 🧊 도면 보기(3D STEP·IGES · 2D DWG·DXF) — 돌려도 다시 읽지 않게 -->
         <activity

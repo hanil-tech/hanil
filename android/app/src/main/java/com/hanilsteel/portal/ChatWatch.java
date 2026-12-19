@@ -67,6 +67,15 @@ public class ChatWatch extends Service {
         arm(c);
     }
 
+    //  🔕 끄기(앱 ⋮ 메뉴) — 알림 받는 중 표시도 함께 내린다
+    static void stop(Context c) {
+        try {
+            c.stopService(new Intent(c, ChatWatch.class));
+        } catch (Exception e) {
+            //  이미 꺼져 있으면 그만
+        }
+    }
+
     //  ⏰ 5분마다 깨우는 알람 — 폰이 잠들어 있어도 한 번씩 본다
     static void arm(Context c) {
         try {
@@ -181,9 +190,9 @@ public class ChatWatch extends Service {
         String base = null;
         String body = null;
         //  ⭐ 마지막으로 붙었던 곳부터(회사 와이파이 ↔ 밖) — 로그인 쿠키는 주소마다 따로다
-        String last = getSharedPreferences("hanil", MODE_PRIVATE).getString("base", MainActivity.WAN);
-        for (String b : new String[]{last, last.equals(MainActivity.LAN) ? MainActivity.WAN : MainActivity.LAN}) {
-            body = get(b + "/api/chat/channels", b.equals(MainActivity.LAN) ? 1500 : 5000);
+        String last = getSharedPreferences("hanil", MODE_PRIVATE).getString("base", Api.WAN);
+        for (String b : new String[]{last, last.equals(Api.LAN) ? Api.WAN : Api.LAN}) {
+            body = get(b + "/api/chat/channels", b.equals(Api.LAN) ? 1500 : 5000);
             if (body != null) {
                 base = b;
                 break;
