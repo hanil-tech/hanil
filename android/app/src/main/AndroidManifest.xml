@@ -60,6 +60,7 @@
         <activity android:name=".ItemsActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".DrawingActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ProdActivity" android:exported="false" android:screenOrientation="fullSensor" />
+        <activity android:name=".ProdWorkActivity" android:exported="false" android:screenOrientation="fullSensor" />
 
         <!-- 🌐 포털 화면(결재·메신저·포털 전체) — 앱 화면이 없는 것만 여기서 -->
         <activity

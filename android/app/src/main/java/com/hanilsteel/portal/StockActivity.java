@@ -77,8 +77,14 @@ public class StockActivity extends BaseActivity {
         col.addView(holder, new LinearLayout.LayoutParams(-1, 0, 1f));
         split = new Split(col);
         setBody(split.box);
-        reload();
+        //  첫 화면 「📷 QR 찍어 자재 확인」 → 열자마자 카메라
+        String code = getIntent().getStringExtra("code");
+        if (code != null && !code.isEmpty()) onCode(code);
+        else reload();
+        if (getIntent().getBooleanExtra("scan", false)) scan("자재 라벨 · 로트 · 품번 QR 을 네모 안에 맞춰 주세요", this::onCode);
     }
+
+    boolean scanned;   // 찍어서 찾은 것 — 못 찾으면 그렇다고 크게 알린다
 
     @Override
     boolean onBack() {
@@ -91,7 +97,37 @@ public class StockActivity extends BaseActivity {
             lot(c);
             return;
         }
-        q = partOf(c);
+        //  품번이 바로 안 나오는 QR(파레트·시리얼·납품서·작업지시…) → 포털 「QR 무엇인가」로 먼저 읽는다
+        boolean ours = c.startsWith("HANIL|") || c.startsWith("HANIL-PVL|") || c.startsWith("HANIL-PO|") || c.startsWith("HANIL-OS|");
+        if (!ours && (c.startsWith("HANIL") || c.matches("^L\\d{5}$"))) {
+            run(() -> Api.get("/api/qrfind?code=" + Api.enc(c)), j -> {
+                String pn = "";
+                JSONArray f = Api.arr(j, "fields");
+                for (int i = 0; i < f.length(); i++) {
+                    JSONArray kv = f.optJSONArray(i);
+                    if (kv != null && "품번".equals(kv.optString(0)) && !kv.optString(1).trim().isEmpty()) pn = kv.optString(1).trim();
+                }
+                if (!pn.isEmpty()) {
+                    feedback(true);
+                    search(pn);
+                    return;
+                }
+                feedback(false);
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < f.length(); i++) {
+                    JSONArray kv = f.optJSONArray(i);
+                    if (kv != null) sb.append(kv.optString(0)).append(" : ").append(kv.optString(1)).append("\n");
+                }
+                alert(Api.s(j, "title").isEmpty() ? "자재 QR 이 아닙니다" : Api.s(j, "title"), sb.toString().trim());
+            });
+            return;
+        }
+        search(partOf(c));
+    }
+
+    void search(String pn) {
+        q = pn;
+        scanned = true;
         reload();
     }
 
@@ -111,9 +147,25 @@ public class StockActivity extends BaseActivity {
             drawKpi(j);
             int n = j.optInt("n", l.size());
             setTitles("자재관리", (q.isEmpty() ? "" : "「" + q + "」 ") + Ui.num(n) + "품목" + (l.size() < n ? " (앞 " + l.size() + "개)" : "") + (poMode ? " · 발주 재고" : ""));
+            boolean wasScan = scanned;
+            scanned = false;
             if (l.isEmpty()) {
                 holder.removeAllViews();
-                holder.addView(Ui.empty(this, "📦", "해당하는 자재가 없습니다", null));
+                if (wasScan) {
+                    feedback(false);
+                    LinearLayout e = Ui.vbox(this);
+                    e.addView(Ui.empty(this, "📦", "「" + q + "」 는 자재 재고에 없습니다", "제품(완성품)이거나 아직 입고된 적이 없는 품번일 수 있습니다."));
+                    String pq = q;
+                    TextView go = Ui.button(this, "🔎 품번 검색에서 보기", false, v -> startActivity(new android.content.Intent(this, ItemsActivity.class).putExtra("q", pq)));
+                    LinearLayout.LayoutParams gp = Ui.fillW();
+                    gp.setMargins(Ui.dp(this, 24), 0, Ui.dp(this, 24), 0);
+                    e.addView(go, gp);
+                    holder.addView(e);
+                } else {
+                    holder.addView(Ui.empty(this, "📦", "해당하는 자재가 없습니다", null));
+                }
+            } else if (wasScan) {
+                feedback(true);
             }
             //  라벨을 찍어 딱 하나가 나오면 바로 연다
             if (!q.isEmpty() && l.size() >= 1) {
@@ -357,6 +409,8 @@ public class StockActivity extends BaseActivity {
             c.addView(Ui.kv(this, "보관 위치", Api.s(l, "place")));
             c.addView(Ui.kv(this, "업체", Api.s(l, "vendor")));
             c.addView(Ui.kv(this, "입고일", Api.s(l, "in_date")));
+            String lpn = Api.s(l, "part_no");
+            if (!lpn.isEmpty()) Ui.add(c, Ui.button(this, "📦 이 품번 재고 보기", false, v -> search(lpn)), 10);
             col.addView(c, Ui.fillW());
             JSONArray log = Api.arr(j, "log");
             if (log.length() > 0) {

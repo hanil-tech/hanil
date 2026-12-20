@@ -174,7 +174,10 @@ public class MainActivity extends BaseActivity {
                 h.put("user", u);
                 JSONArray m = new JSONArray();
                 for (String[] d : DEFAULT_MENUS) m.put(new JSONObject().put("key", d[0]).put("label", d[1]).put("icon", d[2]).put("group", d[3]).put("can", true));
-                if (perms.optBoolean("isAdmin")) m.put(new JSONObject().put("key", "prod").put("label", "생산 관리").put("icon", "🏭").put("group", "admin").put("can", true));
+                if (perms.optBoolean("isAdmin")) {
+                    m.put(new JSONObject().put("key", "prodwork").put("label", "생산 실적").put("icon", "✍️").put("group", "prod").put("can", true));
+                    m.put(new JSONObject().put("key", "prod").put("label", "생산 현황").put("icon", "🏭").put("group", "prod").put("can", true));
+                }
                 h.put("menus", m);
                 return h;
             }
@@ -211,8 +214,22 @@ public class MainActivity extends BaseActivity {
         badges.clear();
 
         JSONArray ms = Api.arr(home, "menus");
-        String[][] groups = {{"main", "주요 업무"}, {"sub", "찾아보기"}, {"admin", "관리자"}, {"etc", "그 밖에"}};
+        String[][] groups = {{"main", "주요 업무"}, {"prod", "생산 관리"}, {"sub", "찾아보기"}, {"admin", "관리자"}, {"etc", "그 밖에"}};
         boolean any = false;
+        //  📷 QR 찍어 자재 확인 — 자재관리를 쓸 수 있는 사람에게 맨 위 큰 단추
+        for (int i = 0; i < ms.length(); i++) {
+            JSONObject m = ms.optJSONObject(i);
+            if (m != null && "stock".equals(Api.s(m, "key")) && m.optBoolean("can", true)) {
+                TextView qr = Ui.button(this, "📷  QR 찍어 자재 확인", true,
+                        v -> startActivity(new Intent(this, StockActivity.class).putExtra("scan", true)));
+                qr.setTextSize(17);
+                qr.setMinHeight(Ui.dp(this, 56));
+                LinearLayout.LayoutParams qp = Ui.fillW();
+                qp.setMargins(Ui.dp(this, 5), 0, Ui.dp(this, 5), Ui.dp(this, 16));
+                page.addView(qr, qp);
+                break;
+            }
+        }
         for (String[] g : groups) {
             GridLayout grid = null;
             for (int i = 0; i < ms.length(); i++) {
@@ -226,7 +243,7 @@ public class MainActivity extends BaseActivity {
                     grid.setColumnCount(cols(g[0]));
                     page.addView(grid, Ui.fillW());
                 }
-                grid.addView(tile(m, g[0].equals("main")), cell());
+                grid.addView(tile(m, g[0].equals("main") || g[0].equals("prod")), cell());
                 any = true;
             }
         }
@@ -249,7 +266,7 @@ public class MainActivity extends BaseActivity {
     int cols(String group) {
         boolean tab = Ui.isTablet(this);
         boolean land = getResources().getConfiguration().screenWidthDp > getResources().getConfiguration().screenHeightDp;
-        if (group.equals("main")) return tab ? 4 : (land ? 4 : 2);
+        if (group.equals("main") || group.equals("prod")) return tab ? 4 : (land ? 4 : 2);
         return tab ? 4 : (land ? 4 : 3);
     }
 
@@ -316,6 +333,7 @@ public class MainActivity extends BaseActivity {
             case "items": c = ItemsActivity.class; break;
             case "drawing": c = DrawingActivity.class; break;
             case "prod": c = ProdActivity.class; break;
+            case "prodwork": c = ProdWorkActivity.class; break;
             default: break;
         }
         if (c != null) startActivity(new Intent(this, c));

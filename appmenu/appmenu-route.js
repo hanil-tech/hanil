@@ -1,7 +1,7 @@
 //  📱 앱 메뉴 설정 — 「한일 포털」 안드로이드 앱(v2)에 **무슨 메뉴를 보일지** 관리자가 정하는 조각
 //
 //   넣는 법: 이 파일을 포털 폴더(server.js 옆)에 두고, server.js 에서 viewer3d-route 줄 옆(모든 라우트 404 보다 앞)에 한 줄:
-//       try { require('./appmenu-route')(app, { DB, version: APP_VERSION }); } catch (e) { console.log('  [앱 메뉴] 안 붙었습니다 — ' + e.message); }
+//       try { require('./appmenu-route')(app, { DB, version: APP_VERSION, logAct }); } catch (e) { console.log('  [앱 메뉴] 안 붙었습니다 — ' + e.message); }
 //
 //   관리자 화면:  /appmenu        (관리자만 — 전 직원 기본값 · 부서별 · 사람별로 체크)
 //   앱이 읽는 곳: GET /api/app/home   → { ok, user:{username,name,role,isAdmin,dept}, menus:[{key,label,icon,group,web,can}], portal }
@@ -10,7 +10,7 @@
 //   ⭐ 정하는 순서: 사람별로 정했으면 그것 → 아니면 부서별 → 아니면 전 직원 기본값.
 //   ⭐ 앱에 보여도 **포털 권한이 없으면 잠금(can:false)** 으로 보인다 — 앱 메뉴는 「보일지」만 정하고,
 //      자료를 열 수 있는지는 지금처럼 포털 권한(직원 계정 → 메뉴 권한)이 정한다. 권한을 두 곳에서 따로 주지 않게.
-//   ⭐ 생산 관리는 관리자에게는 늘 보인다(관리자 생산 확인용). 다른 직원은 체크해 준 사람만.
+//   ⭐ 생산 관리(생산 실적·생산 현황)는 관리자에게는 늘 보인다. 현장 반장 등은 체크해 준 사람·부서만.
 //   ⚠ 설정은 settings 표의 k='app_menus' 한 줄(JSON)에 둔다 — 새 표를 만들지 않는다.
 'use strict';
 
@@ -21,7 +21,9 @@ const CATALOG = [
   { key: 'out',     label: '출고 관리', icon: '🚚', group: 'main',  perms: ['ship', 'driver', 'scanout'], def: 1, note: '출하·재고 또는 기사용 출고' },
   { key: 'items',   label: '품번 검색', icon: '🔎', group: 'sub',   perms: [], def: 1, note: '로그인만 하면' },
   { key: 'drawing', label: '도면 확인', icon: '📐', group: 'sub',   perms: ['drawings'], def: 1, note: '도면관리 권한' },
-  { key: 'prod',    label: '생산 관리', icon: '🏭', group: 'admin', perms: ['prodnow', 'prodplan', 'production', 'prodwork', 'hourly', 'proddiary'], def: 0, note: '관리자는 늘 보임' },
+  //  🏭 생산 관리 — 관리자는 늘 보이고, 현장 반장 등은 여기서 체크해 준 사람·부서만
+  { key: 'prodwork', label: '생산 실적', icon: '✍️', group: 'prod', perms: [], def: 0, web: '/prodwork', note: '현장에서 실적 넣기 — 로그인만 하면(포털 /prodwork 와 같음)' },
+  { key: 'prod',    label: '생산 현황', icon: '🏭', group: 'prod', perms: ['prodnow', 'prodplan', 'production', 'prodwork', 'hourly', 'proddiary'], def: 0, note: '계획 대비 실적·작업지시·현장' },
   { key: 'appr',    label: '결재',      icon: '✅', group: 'etc',   perms: [], def: 0, web: '/approval', note: '포털 화면' },
   { key: 'chat',    label: '메신저',    icon: '💬', group: 'etc',   perms: [], def: 0, web: '/chat', note: '포털 화면' },
   { key: 'portal',  label: '포털 전체', icon: '🌐', group: 'etc',   perms: [], def: 0, web: '/m', note: '폰용 포털 첫 화면' },
@@ -112,7 +114,7 @@ module.exports = function mountAppMenu(app, ctx) {
     const P = admin ? null : permsOf(row);
     const out = [];
     CATALOG.forEach((m) => {
-      const on = pick.keys.indexOf(m.key) >= 0 || (admin && m.key === 'prod');
+      const on = pick.keys.indexOf(m.key) >= 0 || (admin && m.group === 'prod');
       if (!on) return;
       const can = admin || !m.perms.length || m.perms.some((k) => !!(P && P[k]));
       out.push({ key: m.key, label: m.label, icon: m.icon, group: m.group, web: m.web || '', can });

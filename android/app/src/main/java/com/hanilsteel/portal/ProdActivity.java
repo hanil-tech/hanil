@@ -45,7 +45,8 @@ public class ProdActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        setTitles("생산 관리", "계획 대비 실적 · 작업지시 · 현장");
+        setTitles("생산 현황", "계획 대비 실적 · 작업지시 · 현장");
+        addAction("✍", v -> startActivity(new android.content.Intent(this, ProdWorkActivity.class)));
         addAction("⟳", v -> load());
         swipe = new SwipeRefreshLayout(this);
         swipe.setColorSchemeColors(Ui.ACC);
