@@ -189,6 +189,8 @@ public class MainActivity extends BaseActivity {
                 if (perms.optBoolean("isAdmin")) {
                     m.put(new JSONObject().put("key", "prodwork").put("label", "생산 실적").put("icon", "✍️").put("group", "prod").put("can", true));
                     m.put(new JSONObject().put("key", "prod").put("label", "생산 현황").put("icon", "🏭").put("group", "prod").put("can", true));
+                    m.put(new JSONObject().put("key", "sales").put("label", "판매 관리").put("icon", "📗").put("group", "biz").put("can", true));
+                    m.put(new JSONObject().put("key", "purchase").put("label", "구매 관리").put("icon", "📕").put("group", "biz").put("can", true));
                 }
                 h.put("menus", m);
                 return h;
@@ -271,7 +273,7 @@ public class MainActivity extends BaseActivity {
         badges.clear();
 
         JSONArray ms = Api.arr(home, "menus");
-        String[][] groups = {{"main", "주요 업무"}, {"prod", "생산 관리"}, {"sub", "찾아보기"}, {"admin", "관리자"}, {"etc", "그 밖에"}};
+        String[][] groups = {{"main", "주요 업무"}, {"prod", "생산 관리"}, {"biz", "판매 · 구매"}, {"sub", "찾아보기"}, {"admin", "관리자"}, {"etc", "그 밖에"}};
         boolean any = false;
         //  📷 QR 찍어 자재 확인 — 자재관리를 쓸 수 있는 사람에게 맨 위 큰 단추
         for (int i = 0; i < ms.length(); i++) {
@@ -300,7 +302,7 @@ public class MainActivity extends BaseActivity {
                     grid.setColumnCount(cols(g[0]));
                     page.addView(grid, Ui.fillW());
                 }
-                grid.addView(tile(m, g[0].equals("main") || g[0].equals("prod")), cell());
+                grid.addView(tile(m, g[0].equals("main") || g[0].equals("prod") || g[0].equals("biz")), cell());
                 any = true;
             }
         }
@@ -323,7 +325,7 @@ public class MainActivity extends BaseActivity {
     int cols(String group) {
         boolean tab = Ui.isTablet(this);
         boolean land = getResources().getConfiguration().screenWidthDp > getResources().getConfiguration().screenHeightDp;
-        if (group.equals("main") || group.equals("prod")) return tab ? 4 : (land ? 4 : 2);
+        if (group.equals("main") || group.equals("prod") || group.equals("biz")) return tab ? 4 : (land ? 4 : 2);
         return tab ? 4 : (land ? 4 : 3);
     }
 
@@ -392,6 +394,10 @@ public class MainActivity extends BaseActivity {
             case "prod": c = ProdActivity.class; break;
             case "prodwork": c = ProdWorkActivity.class; break;
             case "appr": c = ApprActivity.class; break;
+            case "sales":
+            case "purchase":
+                startActivity(new Intent(this, TradeActivity.class).putExtra("kind", key));
+                return;
             default: break;
         }
         if (c != null) startActivity(new Intent(this, c));

@@ -329,9 +329,17 @@ public abstract class BaseActivity extends AppCompatActivity {
             }
         });
         r.addView(e, Ui.weight(1));
-        TextView cam = Ui.button(this, "📷 찍기", true, v -> scan(null, onCode));
+        //  🔎 찾기 — 키보드의 검색 키를 모르는 분도 바로 누르게(찍기 옆에 늘 함께)
+        TextView find = Ui.button(this, "🔎 찾기", true, v -> {
+            if (e.getText().toString().trim().isEmpty()) { e.requestFocus(); toast("찾을 말을 넣어 주세요"); return; }
+            go.run();
+        });
+        LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        fp.leftMargin = Ui.dp(this, 8);
+        r.addView(find, fp);
+        TextView cam = Ui.button(this, "📷 찍기", false, v -> scan(null, onCode));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        p.leftMargin = Ui.dp(this, 8);
+        p.leftMargin = Ui.dp(this, 6);
         r.addView(cam, p);
         r.setTag(e);
         return r;

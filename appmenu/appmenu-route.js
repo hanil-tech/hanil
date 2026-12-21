@@ -11,6 +11,7 @@
 //   ⭐ 앱에 보여도 **포털 권한이 없으면 잠금(can:false)** 으로 보인다 — 앱 메뉴는 「보일지」만 정하고,
 //      자료를 열 수 있는지는 지금처럼 포털 권한(직원 계정 → 메뉴 권한)이 정한다. 권한을 두 곳에서 따로 주지 않게.
 //   ⭐ 생산 관리(생산 실적·생산 현황)는 관리자에게는 늘 보인다. 현장 반장 등은 체크해 준 사람·부서만.
+//   ⭐ 판매 관리·구매 관리는 체크와 상관없이 **포털 권한(판매·구매·거래 장부)이 있는 사람에게만** 저절로 보인다.
 //   ⚠ 설정은 settings 표의 k='app_menus' 한 줄(JSON)에 둔다 — 새 표를 만들지 않는다.
 'use strict';
 
@@ -25,6 +26,11 @@ const CATALOG = [
   //  🏭 생산 관리 — 관리자는 늘 보이고, 현장 반장 등은 여기서 체크해 준 사람·부서만
   { key: 'prodwork', label: '생산 실적', icon: '✍️', group: 'prod', perms: [], def: 0, web: '/prodwork', note: '현장에서 실적 넣기 — 로그인만 하면(포털 /prodwork 와 같음)' },
   { key: 'prod',    label: '생산 현황', icon: '🏭', group: 'prod', perms: ['prodnow', 'prodplan', 'production', 'prodwork', 'hourly', 'proddiary'], def: 0, note: '계획 대비 실적·작업지시·현장' },
+  //  💹 판매 · 구매 — **포털 권한이 있으면 저절로 보인다**(체크 안 해도). 권한이 없으면 아예 안 보인다(잠금 칸도 없이).
+  //   ⚠ 판매·구매는 권한 열쇠가 따로다 — 판매만 보는 영업 직원에게 구매 단가가 보이면 안 된다.
+  //     ledger(거래 장부 전체)는 둘 다 볼 수 있는 열쇠라 양쪽에 넣는다.
+  { key: 'sales',    label: '판매 관리', icon: '📗', group: 'biz', perms: ['salesview', 'salesstat', 'salesnew', 'ledger'], auto: 1, def: 0, web: '/hub/sales', note: '판매(매출) 권한이 있으면 저절로 — 체크 안 해도 됩니다' },
+  { key: 'purchase', label: '구매 관리', icon: '📕', group: 'biz', perms: ['purview', 'purstat', 'purnew', 'ledger'], auto: 1, def: 0, web: '/hub/pur', note: '구매(매입) 권한이 있으면 저절로 — 체크 안 해도 됩니다' },
 
   { key: 'chat',    label: '메신저',    icon: '💬', group: 'etc',   perms: [], def: 0, web: '/chat', note: '포털 화면' },
   { key: 'portal',  label: '포털 전체', icon: '🌐', group: 'etc',   perms: [], def: 0, web: '/m', note: '폰용 포털 첫 화면' },
@@ -115,9 +121,10 @@ module.exports = function mountAppMenu(app, ctx) {
     const P = admin ? null : permsOf(row);
     const out = [];
     CATALOG.forEach((m) => {
-      const on = pick.keys.indexOf(m.key) >= 0 || (admin && m.group === 'prod');
-      if (!on) return;
       const can = admin || !m.perms.length || m.perms.some((k) => !!(P && P[k]));
+      //  auto 메뉴(판매·구매)는 권한이 곧 「보일지」다 — 있으면 보이고, 없으면 아예 안 보인다
+      const on = m.auto ? can : (pick.keys.indexOf(m.key) >= 0 || (admin && m.group === 'prod'));
+      if (!on) return;
       out.push({ key: m.key, label: m.label, icon: m.icon, group: m.group, web: m.web || '', can });
     });
     return { menus: out, src: pick.src };
@@ -147,7 +154,7 @@ module.exports = function mountAppMenu(app, ctx) {
         .map((u) => ({ username: u.username, name: u.name || u.username, role: u.role || '', dept: deptOf(u), eff: menusFor(u, cfg) }));
     } catch (e) { users = []; }
     const depts = Array.from(new Set(users.map((u) => u.dept).filter(Boolean).concat(Object.keys(cfg.depts)))).sort();
-    res.json({ ok: true, catalog: CATALOG.map(({ key, label, icon, group, note, web }) => ({ key, label, icon, group, note, web: web || '' })), cfg, users, depts });
+    res.json({ ok: true, catalog: CATALOG.filter((m) => !m.auto).map(({ key, label, icon, group, note, web }) => ({ key, label, icon, group, note, web: web || '' })), cfg, users, depts });
   });
   app.post('/api/app/menu-config', needAdmin, (req, res) => {
     const b = req.body || {};
@@ -199,7 +206,8 @@ input.find{width:100%;padding:10px 12px;border:1px solid var(--line);border-radi
 <main>
  <div class="card"><h2>어떻게 정해지나</h2>
   <p class="sub">한일 포털 안드로이드 앱 첫 화면에 보일 메뉴를 고릅니다. <b>사람별로 정했으면 그것</b>, 아니면 <b>부서별</b>, 아니면 <b>전 직원 기본값</b>을 따릅니다.<br>
-  앱에 보이더라도 그 메뉴의 <b>포털 권한</b>(직원 계정 → 메뉴 권한)이 없으면 잠금으로 보입니다. 생산 관리는 관리자에게는 늘 보입니다.</p>
+  앱에 보이더라도 그 메뉴의 <b>포털 권한</b>(직원 계정 → 메뉴 권한)이 없으면 잠금으로 보입니다. 생산 관리는 관리자에게는 늘 보입니다.<br>
+  📗 <b>판매 관리</b> · 📕 <b>구매 관리</b>는 여기서 고르지 않습니다 — 포털에서 <b>판매·구매(또는 거래 장부) 권한</b>을 준 사람에게만 저절로 보입니다.</p>
   <div id="legend" class="legend"></div></div>
  <div class="card"><h2>전 직원 기본값</h2><p class="sub">따로 정하지 않은 모든 직원</p><div class="grid" id="def"></div></div>
  <div class="card"><h2>부서별</h2><p class="sub">「따로 정함」을 켠 부서만 기본값 대신 이 체크를 따릅니다.</p><div id="depts"></div></div>
