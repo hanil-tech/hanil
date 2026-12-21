@@ -40,7 +40,14 @@ import java.util.regex.Pattern;
 
 public class ApprActivity extends BaseActivity {
 
-    static final String[][] TABS = {{"mine", "✍ 내 차례"}, {"waiting", "⏳ 진행 중"}, {"done", "📁 끝난 것"}};
+    static final String[][] TABS = {{"mine", "✍ 내 차례"}, {"waiting", "⏳ 진행 중"}, {"done", "📁 끝난 것"}, {"search", "🔎 찾기"}};
+    //  🔎 찾기 — 포털 「문서 검색」(/api/appr/search)과 같은 창구. 볼 권한이 있는 문서만 나온다(포털이 거른다).
+    static final String[][] FIELDS = {{"", "전체"}, {"title", "제목"}, {"body", "내용"}, {"doc_no", "문서번호"}, {"drafter", "작성자"}, {"approver", "결재자"}, {"file", "첨부파일"}};
+    static final String[][] STATES = {{"", "모든 상태"}, {"ing", "결재 중"}, {"done", "완료"}, {"reject", "반려"}, {"back", "보완 요청"}};
+    static final String[][] SPANS = {{"0", "모든 기간"}, {"30", "1개월"}, {"90", "3개월"}, {"365", "1년"}};
+    String sq = "", sField = "", sState = "", sSpan = "0";
+    JSONArray found;
+    LinearLayout searchBox;
 
     String tab = "mine";
     JSONObject list;
@@ -73,6 +80,9 @@ public class ApprActivity extends BaseActivity {
             Ui.addChip(tabRow, c);
         }
         top.addView(Ui.chipRow(this, tabRow));
+        searchBox = buildSearch();
+        searchBox.setVisibility(View.GONE);
+        Ui.add(top, searchBox, 8);
         col.addView(top);
         rows = new Rows(new Rows.Binder() {
             public View make(android.content.Context c) {
@@ -134,7 +144,7 @@ public class ApprActivity extends BaseActivity {
             //  알림으로 들어왔으면 그 문서가 있는 칸으로
             if (wantDoc > 0) {
                 for (String[] t : TABS) if (indexIn(t[0], wantDoc) >= 0) tab = t[0];
-            } else if (Api.arr(j, "mine").length() == 0 && "mine".equals(tab) && openId == 0) {
+            } else if (Api.arr(j, "mine").length() == 0 && "mine".equals(tab) && openId == 0 && !started) {
                 tab = Api.arr(j, "waiting").length() > 0 ? "waiting" : "done";
             }
             drawList();
@@ -155,12 +165,15 @@ public class ApprActivity extends BaseActivity {
     void drawList() {
         if (list == null) return;
         for (int i = 0; i < tabRow.getChildCount(); i++) {
-            int n = Api.arr(list, TABS[i][0]).length();
+            boolean srch = "search".equals(TABS[i][0]);
+            int n = srch ? 0 : Api.arr(list, TABS[i][0]).length();
             TextView c = (TextView) tabRow.getChildAt(i);
-            c.setText(TABS[i][1] + (i == 0 || n > 0 ? " " + n : ""));
+            c.setText(TABS[i][1] + (!srch && (i == 0 || n > 0) ? " " + n : ""));
             Ui.chipOn(c, TABS[i][0].equals(tab));
         }
-        JSONArray a = Api.arr(list, tab);
+        boolean srch = "search".equals(tab);
+        searchBox.setVisibility(srch ? View.VISIBLE : View.GONE);
+        JSONArray a = srch ? (found == null ? new JSONArray() : found) : Api.arr(list, tab);
         List<JSONObject> l = new ArrayList<>();
         for (int i = 0; i < a.length(); i++) l.add(a.optJSONObject(i));
         rows.selected = -1;
@@ -169,8 +182,14 @@ public class ApprActivity extends BaseActivity {
         int mine = Api.arr(list, "mine").length();
         setTitles("전자결재", mine > 0 ? "결재할 문서 " + mine + "건" : "결재할 문서가 없습니다");
         holder.removeAllViews();
+        if (srch) {
+            int mine2 = Api.arr(list, "mine").length();
+            setTitles("전자결재 · 찾기", found == null ? (mine2 > 0 ? "결재할 문서 " + mine2 + "건" : "") : "찾은 문서 " + l.size() + "건");
+        }
         if (l.isEmpty()) {
-            holder.addView(Ui.empty(this, "✅", "mine".equals(tab) ? "지금 결재할 문서가 없습니다" : "문서가 없습니다", null));
+            holder.addView(srch
+                    ? Ui.empty(this, "🔎", found == null ? "찾을 낱말을 넣으세요" : "맞는 문서가 없습니다", found == null ? "제목·내용·문서번호·작성자·결재자·첨부파일 이름으로 찾습니다" : "낱말이나 조건을 바꿔 보세요")
+                    : Ui.empty(this, "✅", "mine".equals(tab) ? "지금 결재할 문서가 없습니다" : "문서가 없습니다", null));
         } else {
             holder.addView(listView);
         }
@@ -206,16 +225,21 @@ public class ApprActivity extends BaseActivity {
     void bindRow(View v, JSONObject o, int pos) {
         Rows.rowBg(v, pos == rows.selected);
         String status = Api.s(o, "status");
+        String state = Api.s(o, "state");      //  찾기 결과는 state(ing·done·reject·back)로 온다
+        if (status.isEmpty()) status = "done".equals(state) ? "approved" : "reject".equals(state) ? "rejected" : "back".equals(state) ? "back" : "wait";
         TextView st = v.findViewById(1);
         boolean mineTab = "mine".equals(tab);
         if (mineTab) style(st, "내 차례", Ui.RED, Ui.RED_BG);
+        else if ("back".equals(status)) style(st, "보완 요청", Ui.ORANGE, Ui.ORANGE_BG);
         else if ("approved".equals(status)) style(st, "결재 완료", Ui.GREEN, Ui.GREEN_BG);
         else if ("rejected".equals(status)) style(st, "반려", Ui.RED, Ui.RED_BG);
         else style(st, "결재 중", Ui.ACC, Ui.ACC_BG);
-        ((TextView) v.findViewById(2)).setText(ItemsActivity.join(" · ", Api.s(o, "kind"), Api.s(o, "doc_no")));
+        String kind = Api.s(o, "kind_label").isEmpty() ? Api.s(o, "kind") : Api.s(o, "kind_label");
+        ((TextView) v.findViewById(2)).setText(ItemsActivity.join(" · ", kind, Api.s(o, "doc_no")));
         ((TextView) v.findViewById(3)).setText(Api.s(o, "title"));
         String at = Api.s(o, "created_at");
-        ((TextView) v.findViewById(4)).setText("👤 " + Api.s(o, "created_by") + (at.length() >= 10 ? " · " + at.substring(0, Math.min(16, at.length())) : ""));
+        String by = Api.s(o, "created_by").isEmpty() ? Api.s(o, "drafter_name") : Api.s(o, "created_by");
+        ((TextView) v.findViewById(4)).setText("👤 " + by + (at.length() >= 10 ? " · " + at.substring(0, Math.min(16, at.length())) : ""));
         StringBuilder sb = new StringBuilder();
         JSONArray ap = Api.arr(o, "approvers");
         for (int i = 0; i < ap.length(); i++) {
@@ -225,7 +249,78 @@ public class ApprActivity extends BaseActivity {
         }
         JSONObject nx = o.optJSONObject("next");
         if (nx != null && !mineTab) sb.append("   → 지금 ").append(Api.s(nx, "who"));
-        ((TextView) v.findViewById(5)).setText(sb.toString());
+        if (sb.length() == 0 && !Api.s(o, "snip").isEmpty()) sb.append("🔎 ").append(Api.s(o, "snip"));
+        if (sb.length() == 0 && Api.n(o, "amount") > 0) sb.append("💰 ").append(Ui.won(Api.n(o, "amount")));
+        TextView l5 = v.findViewById(5);
+        l5.setText(sb.toString());
+        l5.setVisibility(sb.length() == 0 ? View.GONE : View.VISIBLE);
+    }
+
+    LinearLayout buildSearch() {
+        LinearLayout b = Ui.vbox(this);
+        LinearLayout r = Ui.hbox(this);
+        android.widget.EditText e = Ui.input(this, "제목 · 내용 · 문서번호 · 이름");
+        e.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        e.setOnEditorActionListener((v, id, ev) -> {
+            sq = e.getText().toString().trim();
+            Ui.hideKeyboard(this);
+            search();
+            return true;
+        });
+        r.addView(e, Ui.weight(1));
+        TextView go = Ui.button(this, "찾기", true, v -> {
+            sq = e.getText().toString().trim();
+            Ui.hideKeyboard(this);
+            search();
+        });
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-2, -2);
+        gp.leftMargin = Ui.dp(this, 8);
+        r.addView(go, gp);
+        b.addView(r, Ui.fillW());
+        Ui.add(b, chips(FIELDS, () -> sField, x -> sField = x), 8);
+        Ui.add(b, chips(STATES, () -> sState, x -> sState = x), 6);
+        Ui.add(b, chips(SPANS, () -> sSpan, x -> sSpan = x), 6);
+        return b;
+    }
+
+    interface Get {
+        String get();
+    }
+
+    View chips(String[][] opts, Get cur, Done<String> set) {
+        LinearLayout row = new LinearLayout(this);
+        List<TextView> all = new ArrayList<>();
+        for (String[] o : opts) {
+            TextView c = Ui.chip(this, o[1], o[0].equals(cur.get()));
+            all.add(c);
+            c.setOnClickListener(v -> {
+                set.ok(o[0]);
+                for (int i = 0; i < all.size(); i++) Ui.chipOn(all.get(i), opts[i][0].equals(cur.get()));
+                if (found != null || !sq.isEmpty()) search();
+            });
+            Ui.addChip(row, c);
+        }
+        return Ui.chipRow(this, row);
+    }
+
+    void search() {
+        if (sq.isEmpty() && sState.isEmpty() && "0".equals(sSpan)) {
+            toast("찾을 낱말을 넣으세요");
+            return;
+        }
+        StringBuilder u = new StringBuilder("/api/appr/search?q=").append(Api.enc(sq));
+        if (!sField.isEmpty()) u.append("&field=").append(sField);
+        if (!sState.isEmpty()) u.append("&state=").append(sState);
+        if (!"0".equals(sSpan)) {
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            c.add(java.util.Calendar.DATE, -Integer.parseInt(sSpan));
+            u.append("&from=").append(new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.KOREA).format(c.getTime()));
+        }
+        run(() -> Api.get(u.toString()), j -> {
+            found = Api.arr(j, "rows");
+            if (j.optInt("total") > found.length()) toast("앞 " + found.length() + "건만 보입니다 (모두 " + j.optInt("total") + "건) — 낱말을 더 넣어 좁혀 보세요");
+            drawList();
+        });
     }
 
     static void style(TextView t, String s, int fg, int bg) {
