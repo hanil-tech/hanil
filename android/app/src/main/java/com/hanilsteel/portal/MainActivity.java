@@ -57,7 +57,7 @@ public class MainActivity extends BaseActivity {
     long lastUpdateCheck;
 
     static final String[][] DEFAULT_MENUS = {
-            {"mail", "메일 확인", "✉️", "main"}, {"stock", "자재관리", "📦", "main"},
+            {"mail", "메일 확인", "✉️", "main"}, {"appr", "전자결재", "✅", "main"}, {"stock", "자재관리", "📦", "main"},
             {"in", "입고 관리", "📥", "main"}, {"out", "출고 관리", "🚚", "main"},
             {"items", "품번 검색", "🔎", "sub"}, {"drawing", "도면 확인", "📐", "sub"},
     };
@@ -91,8 +91,16 @@ public class MainActivity extends BaseActivity {
     //  🔔 쪽지 알림을 눌러 켰으면 — 첫 화면을 그린 뒤 그 대화방(포털 메신저)을 연다
     String pendingPath;
 
+    int pendingDoc;     //  ✅ 결재 알림을 눌렀으면 그 문서
+
     void takePath(android.content.Intent i) {
-        if (i == null || i.getStringExtra("path") == null) return;
+        if (i == null) return;
+        int doc = i.getIntExtra("doc", 0);
+        if (doc > 0) {
+            pendingDoc = doc;
+            i.removeExtra("doc");
+        }
+        if (i.getStringExtra("path") == null) return;
         int cid = i.getIntExtra("cid", 0);
         pendingPath = i.getStringExtra("path") + (cid > 0 ? "#hanilc=" + cid : "");
         i.removeExtra("path");
@@ -102,6 +110,10 @@ public class MainActivity extends BaseActivity {
     protected void onNewIntent(android.content.Intent intent) {
         super.onNewIntent(intent);
         takePath(intent);
+        if (pendingDoc > 0 && home != null) {
+            startActivity(new Intent(this, ApprActivity.class).putExtra("doc", pendingDoc));
+            pendingDoc = 0;
+        }
         if (pendingPath != null && home != null) {
             String p = pendingPath;
             pendingPath = null;
@@ -185,6 +197,13 @@ public class MainActivity extends BaseActivity {
             swipe.setRefreshing(false);
             home = h;
             Session.set(h);
+            //  결재 알림이 「내가 올린 문서」를 알아보려고 이름을 적어 둔다
+            String myName = Api.s(h.optJSONObject("user"), "name");
+            if (!myName.isEmpty()) getSharedPreferences("hanil", MODE_PRIVATE).edit().putString("myName", myName).apply();
+            if (pendingDoc > 0) {
+                startActivity(new Intent(this, ApprActivity.class).putExtra("doc", pendingDoc));
+                pendingDoc = 0;
+            }
             draw();
             loadBadges();
             startChatNotify();
@@ -334,6 +353,7 @@ public class MainActivity extends BaseActivity {
             case "drawing": c = DrawingActivity.class; break;
             case "prod": c = ProdActivity.class; break;
             case "prodwork": c = ProdWorkActivity.class; break;
+            case "appr": c = ApprActivity.class; break;
             default: break;
         }
         if (c != null) startActivity(new Intent(this, c));
@@ -391,6 +411,7 @@ public class MainActivity extends BaseActivity {
         boolean admin = home != null && home.optJSONObject("user") != null && home.optJSONObject("user").optBoolean("isAdmin");
         SharedPreferences sp = getSharedPreferences("hanil", MODE_PRIVATE);
         boolean noti = sp.getBoolean("chatNotify", true);
+        boolean apprNoti = sp.getBoolean("apprNotify", true);
         java.util.List<String> items = new java.util.ArrayList<>();
         java.util.List<Runnable> acts = new java.util.ArrayList<>();
         if (admin) {
@@ -403,11 +424,22 @@ public class MainActivity extends BaseActivity {
         acts.add(() -> {
             sp.edit().putBoolean("chatNotify", !noti).apply();
             if (noti) {
-                ChatWatch.stop(this);
+                if (!apprNoti) ChatWatch.stop(this);
                 toast("쪽지 알림을 껐습니다");
             } else {
                 startChatNotify();
                 toast("쪽지 알림을 켰습니다");
+            }
+        });
+        items.add(apprNoti ? "🔕 결재 알림 끄기" : "🔔 결재 알림 켜기");
+        acts.add(() -> {
+            sp.edit().putBoolean("apprNotify", !apprNoti).apply();
+            if (apprNoti) {
+                if (!noti) ChatWatch.stop(this);
+                toast("결재 알림을 껐습니다");
+            } else {
+                startChatNotify();
+                toast("결재 알림을 켰습니다");
             }
         });
         items.add("🔁 새 판 확인");
@@ -435,7 +467,7 @@ public class MainActivity extends BaseActivity {
     // ── 🔔 메신저 쪽지 알림 ───────────────────────────────────
     void startChatNotify() {
         SharedPreferences sp = getSharedPreferences("hanil", MODE_PRIVATE);
-        if (!sp.getBoolean("chatNotify", true)) return;
+        if (!sp.getBoolean("chatNotify", true) && !sp.getBoolean("apprNotify", true)) return;
         ChatWatch.channels(this);
         ChatWatch.start(this);
         if (Build.VERSION.SDK_INT >= 33

@@ -40,6 +40,7 @@ public class ChatWatch extends Service {
 
     static final String CH_MSG = "chat";        //  새 쪽지(소리·진동)
     static final String CH_RUN = "watch";       //  「알림 받는 중」(조용히)
+    static final String CH_APPR = "appr";       //  ✅ 결재할 문서가 왔다 · 내 문서가 끝났다
     static final int ID_RUN = 1;
     static final long EVERY = 30_000;
 
@@ -92,7 +93,8 @@ public class ChatWatch extends Service {
     public static class Wake extends BroadcastReceiver {
         @Override
         public void onReceive(Context c, Intent i) {
-            if (!c.getSharedPreferences("hanil", MODE_PRIVATE).getBoolean("chatNotify", true)) return;
+            android.content.SharedPreferences sp = c.getSharedPreferences("hanil", MODE_PRIVATE);
+            if (!sp.getBoolean("chatNotify", true) && !sp.getBoolean("apprNotify", true)) return;
             start(c);
         }
     }
@@ -108,6 +110,10 @@ public class ChatWatch extends Service {
         r.setDescription("앱이 꺼져 있어도 새 쪽지를 받기 위해 늘 떠 있는 알림입니다(꺼도 됩니다)");
         r.setShowBadge(false);
         nm.createNotificationChannel(r);
+        NotificationChannel a = new NotificationChannel(CH_APPR, "전자결재", NotificationManager.IMPORTANCE_HIGH);
+        a.setDescription("결재할 문서가 오거나, 내가 올린 문서가 승인·반려되면 알려 드립니다");
+        a.enableVibration(true);
+        nm.createNotificationChannel(a);
     }
 
     @Override
@@ -117,7 +123,7 @@ public class ChatWatch extends Service {
         Notification n = new NotificationCompat.Builder(this, CH_RUN)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle("한일특장 포털")
-                .setContentText("메신저 새 쪽지를 받고 있습니다")
+                .setContentText("메신저 쪽지 · 전자결재 알림을 받고 있습니다")
                 .setPriority(NotificationCompat.PRIORITY_MIN)
                 .setOngoing(true)
                 .setShowWhen(false)
@@ -183,7 +189,9 @@ public class ChatWatch extends Service {
 
     // ── 새 글이 왔나 ───────────────────────────────────────────
     void check() throws Exception {
-        if (!getSharedPreferences("hanil", MODE_PRIVATE).getBoolean("chatNotify", true)) {
+        SharedPreferences hp = getSharedPreferences("hanil", MODE_PRIVATE);
+        boolean chatOn = hp.getBoolean("chatNotify", true), apprOn = hp.getBoolean("apprNotify", true);
+        if (!chatOn && !apprOn) {
             stopSelf();
             return;
         }
@@ -199,6 +207,14 @@ public class ChatWatch extends Service {
             }
         }
         if (base == null) return;
+        //  ✅ 전자결재 — 1분에 한 번(목록이 메신저보다 무겁다)
+        if (apprOn && (turn++ % 2 == 0)) {
+            try {
+                checkAppr(base);
+            } catch (Exception ignore) {
+            }
+        }
+        if (!chatOn) return;
         JSONObject o = new JSONObject(body);
         JSONArray chans = o.optJSONArray("channels");
         if (chans == null) return;
@@ -231,6 +247,85 @@ public class ChatWatch extends Service {
             notifyMsg(id, title, text);
         }
         ed.putBoolean("_init", true).apply();
+    }
+
+    int turn;
+
+    /** 결재할 문서가 새로 왔나 · 내가 올린 문서가 승인/반려됐나 */
+    void checkAppr(String base) throws Exception {
+        String body = get(base + "/api/apprdoc/list", base.equals(Api.LAN) ? 1500 : 5000);
+        if (body == null) return;
+        JSONObject o = new JSONObject(body);
+        if (!o.optBoolean("ok")) return;
+        SharedPreferences sp = getSharedPreferences("hanilAppr", MODE_PRIVATE);
+        SharedPreferences.Editor ed = sp.edit();
+        boolean first = !sp.getBoolean("_init", false);
+        java.util.Set<String> seen = new java.util.HashSet<>(sp.getStringSet("mine", new java.util.HashSet<>()));
+        java.util.Set<String> now = new java.util.HashSet<>();
+        JSONArray mine = o.optJSONArray("mine");
+        int n = mine == null ? 0 : mine.length();
+        for (int i = 0; i < n; i++) {
+            JSONObject d = mine.getJSONObject(i);
+            String id = String.valueOf(d.optInt("id"));
+            now.add(id);
+            if (seen.contains(id) || first || viewingAppr) continue;
+            notifyAppr(d.optInt("id"), "✍ 결재할 문서가 왔습니다" + (n > 1 ? "  (" + n + "건 대기)" : ""),
+                    d.optString("title") + "\n" + d.optString("kind") + " · 기안 " + d.optString("created_by"));
+        }
+        //  내 차례가 지나간 문서는 알림을 걷는다(PC 에서 결재했으면)
+        for (String id : seen) if (!now.contains(id)) NotificationManagerCompat.from(this).cancel(3000 + Integer.parseInt(id));
+        ed.putStringSet("mine", now);
+        //  내가 올린 문서 — 끝나면(승인 완료·반려) 한 번 알린다
+        String me = getSharedPreferences("hanil", MODE_PRIVATE).getString("myName", "");
+        JSONArray all = new JSONArray();
+        for (String k : new String[]{"waiting", "done"}) {
+            JSONArray a = o.optJSONArray(k);
+            if (a != null) for (int i = 0; i < a.length(); i++) all.put(a.get(i));
+        }
+        for (int i = 0; i < all.length() && !me.isEmpty(); i++) {
+            JSONObject d = all.getJSONObject(i);
+            if (!me.equals(d.optString("created_by"))) continue;
+            String key = "s" + d.optInt("id");
+            String st = d.optString("status");
+            String was = sp.getString(key, "");
+            if (st.equals(was)) continue;
+            ed.putString(key, st);
+            if (first) continue;        //  처음 돌 때는 지난 문서로 알림을 쏟지 않는다
+            if ("approved".equals(st)) notifyAppr(d.optInt("id"), "✅ 결재가 끝났습니다", d.optString("title"));
+            else if ("rejected".equals(st)) notifyAppr(d.optInt("id"), "✕ 반려되었습니다", d.optString("title"));
+        }
+        ed.putBoolean("_init", true).apply();
+    }
+
+    static volatile boolean viewingAppr;
+
+    /** 앱에서 처리했으면 그 알림을 걷는다 */
+    static void apprSeen(Context c, int id) {
+        NotificationManagerCompat.from(c).cancel(3000 + id);
+    }
+
+    void notifyAppr(int id, String title, String text) {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        Intent i = new Intent(this, MainActivity.class);
+        i.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        i.putExtra("doc", id);
+        PendingIntent pi = PendingIntent.getActivity(this, 5000 + id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new NotificationCompat.Builder(this, CH_APPR)
+                .setSmallIcon(R.drawable.ic_stat)
+                .setColor(0xFF2954A5)
+                .setContentTitle(title)
+                .setContentText(text.replace("\n", " · "))
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .build();
+        NotificationManagerCompat.from(this).notify(3000 + id, n);
     }
 
     void notifyMsg(int id, String title, String text) {

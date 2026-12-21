@@ -16,6 +16,7 @@
 
 const CATALOG = [
   { key: 'mail',    label: '메일 확인', icon: '✉️', group: 'main',  perms: ['webmail'], def: 1, note: '내 메일(webmail) 권한' },
+  { key: 'appr',    label: '전자결재',  icon: '✅', group: 'main',  perms: [], def: 1, web: '/approval', note: '결재할 문서 보기·승인 — 새 문서가 오면 폰 알림' },
   { key: 'stock',   label: '자재관리',  icon: '📦', group: 'main',  perms: ['matstock', 'stockmove', 'po'], def: 1, note: '자재 재고현황·수불·발주 중 하나' },
   { key: 'in',      label: '입고 관리', icon: '📥', group: 'main',  perms: ['po'], def: 1, note: '발주·입고 권한' },
   { key: 'out',     label: '출고 관리', icon: '🚚', group: 'main',  perms: ['ship', 'driver', 'scanout'], def: 1, note: '출하·재고 또는 기사용 출고' },
@@ -24,7 +25,7 @@ const CATALOG = [
   //  🏭 생산 관리 — 관리자는 늘 보이고, 현장 반장 등은 여기서 체크해 준 사람·부서만
   { key: 'prodwork', label: '생산 실적', icon: '✍️', group: 'prod', perms: [], def: 0, web: '/prodwork', note: '현장에서 실적 넣기 — 로그인만 하면(포털 /prodwork 와 같음)' },
   { key: 'prod',    label: '생산 현황', icon: '🏭', group: 'prod', perms: ['prodnow', 'prodplan', 'production', 'prodwork', 'hourly', 'proddiary'], def: 0, note: '계획 대비 실적·작업지시·현장' },
-  { key: 'appr',    label: '결재',      icon: '✅', group: 'etc',   perms: [], def: 0, web: '/approval', note: '포털 화면' },
+
   { key: 'chat',    label: '메신저',    icon: '💬', group: 'etc',   perms: [], def: 0, web: '/chat', note: '포털 화면' },
   { key: 'portal',  label: '포털 전체', icon: '🌐', group: 'etc',   perms: [], def: 0, web: '/m', note: '폰용 포털 첫 화면' },
 ];
