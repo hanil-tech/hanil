@@ -1190,6 +1190,12 @@ public class WebActivity extends AppCompatActivity {
     }
 
     void openOutside(Uri u) {
+        //  ⭐ 바깥 누리집도 크롬으로 넘기지 않고 앱 안 창으로
+        String sc = u.getScheme() == null ? "" : u.getScheme().toLowerCase(java.util.Locale.ROOT);
+        if (sc.equals("http") || sc.equals("https")) {
+            FileViewActivity.openUrl(this, u.toString());
+            return;
+        }
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, u));
         } catch (Exception e) {

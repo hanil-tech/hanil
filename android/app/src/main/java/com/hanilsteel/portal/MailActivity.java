@@ -369,6 +369,16 @@ public class MailActivity extends BaseActivity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 Uri u = req.getUrl();
+                String sc = u.getScheme() == null ? "" : u.getScheme();
+                //  ⭐ 메일 속 링크도 앱 안 창으로(크롬으로 넘기지 않는다). 메일 주소는 앱의 「새 메일」로.
+                if (sc.equals("http") || sc.equals("https")) {
+                    FileViewActivity.openUrl(MailActivity.this, u.toString());
+                    return true;
+                }
+                if (sc.equals("mailto")) {
+                    startActivity(new Intent(MailActivity.this, ComposeActivity.class).putExtra("to", u.getSchemeSpecificPart().replaceAll("\\?.*$", "")));
+                    return true;
+                }
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, u));
                 } catch (Exception ignore) {

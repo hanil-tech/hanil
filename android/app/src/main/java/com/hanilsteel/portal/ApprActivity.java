@@ -351,6 +351,7 @@ public class ApprActivity extends BaseActivity {
                 String u = req.getUrl().toString();
                 String path = u.startsWith(Api.base) ? u.substring(Api.base.length()) : u;
                 if (path.startsWith("/")) openFile(path, Api.dec(path.substring(path.lastIndexOf('/') + 1).replaceAll("\\?.*$", "")));
+                else if (u.startsWith("http")) FileViewActivity.openUrl(ApprActivity.this, u);
                 return true;
             }
 

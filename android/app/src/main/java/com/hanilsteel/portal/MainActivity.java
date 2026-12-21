@@ -196,6 +196,7 @@ public class MainActivity extends BaseActivity {
         }, h -> {
             swipe.setRefreshing(false);
             home = h;
+            ensureAppr(h);
             Session.set(h);
             //  결재 알림이 「내가 올린 문서」를 알아보려고 이름을 적어 둔다
             String myName = Api.s(h.optJSONObject("user"), "name");
@@ -220,6 +221,43 @@ public class MainActivity extends BaseActivity {
             }
             return false;
         });
+    }
+
+    /**
+     * ✅ 전자결재는 누구나 쓰므로 늘 주 메뉴에 둔다 — 포털의 「앱 메뉴 설정」 조각이 옛 판이거나
+     * (그 판에는 결재가 「그 밖에」에 꺼진 채 있다) 관리자가 저장해 둔 설정에 결재가 빠져 있어도 보이게.
+     */
+    static void ensureAppr(JSONObject h) {
+        try {
+            JSONArray ms = Api.arr(h, "menus");
+            JSONArray out = new JSONArray();
+            JSONObject appr = null;
+            for (int i = 0; i < ms.length(); i++) {
+                JSONObject m = ms.optJSONObject(i);
+                if (m != null && "appr".equals(Api.s(m, "key"))) appr = m;
+                else out.put(m);
+            }
+            if (appr == null) appr = new JSONObject().put("key", "appr").put("can", true);
+            appr.put("label", "전자결재").put("icon", "✅").put("group", "main");
+            //  주 메뉴에서 메일 바로 뒤(없으면 맨 앞)
+            JSONArray fin = new JSONArray();
+            boolean put = false;
+            for (int i = 0; i < out.length(); i++) {
+                JSONObject m = out.optJSONObject(i);
+                fin.put(m);
+                if (!put && m != null && "mail".equals(Api.s(m, "key"))) {
+                    fin.put(appr);
+                    put = true;
+                }
+            }
+            if (!put) {
+                JSONArray f2 = new JSONArray().put(appr);
+                for (int i = 0; i < fin.length(); i++) f2.put(fin.get(i));
+                fin = f2;
+            }
+            h.put("menus", fin);
+        } catch (Exception ignore) {
+        }
     }
 
     // ── 그리기 ───────────────────────────────────────────────

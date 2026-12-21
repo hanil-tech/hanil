@@ -352,7 +352,7 @@ public abstract class BaseActivity extends AppCompatActivity {
         startActivity(new Intent(this, WebActivity.class).putExtra("embed", true).putExtra("path", path));
     }
 
-    /** 파일 열기 — 도면(3D·DWG)은 도면 보기로, 나머지는 받아서 폰에 있는 앱으로 */
+    /** 파일 열기 — 도면(3D·DWG)은 도면 보기로, PDF 는 앱 안 PDF 보기로, 나머지는 앱 안 파일 보기(FileViewActivity)로 */
     void openFile(String path, String name) {
         if (Viewer3dActivity.is3d(name)) {
             Viewer3dActivity.open(this, Api.url(path), name, Api.ua());
@@ -363,8 +363,8 @@ public abstract class BaseActivity extends AppCompatActivity {
             openWeb("/pdfview?src=" + Api.enc(path) + "&name=" + Api.enc(name));
             return;
         }
-        toast("받는 중… " + name);
-        run(() -> Api.download(this, path, name), f -> viewLocal(f, name));
+        //  ⭐ 그 밖의 파일도 크롬·다른 앱으로 넘기지 않고 앱 안에서 본다(그림·엑셀·워드·글자·동영상)
+        FileViewActivity.open(this, path, name);
     }
 
     void viewLocal(File f, String name) {
