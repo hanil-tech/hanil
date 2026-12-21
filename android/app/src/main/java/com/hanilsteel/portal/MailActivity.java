@@ -32,6 +32,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -308,59 +310,54 @@ public class MailActivity extends BaseActivity {
         return sb.toString();
     }
 
+    /*  📜 2026-12-21 사용자 「메일이 길면 다 안 보여」 → 「올리면 바로 아래로 내려가」
+     *   ⚠⚠ 머리(받는 사람·첨부)와 본문을 따로 두면 본문 칸이 작아지고, 둘을 바깥 스크롤로 묶으면 두 스크롤이 다툰다.
+     *   ⭐ 스크롤을 하나로: 위에는 짧은 단추 한 줄(답장·전달…)만 앱으로 고정하고,
+     *     제목·보낸 사람·받는 사람·날짜·첨부·본문은 **한 장의 HTML** 로 WebView 하나가 혼자 내려간다.
+     *     첨부는 hanil-att:번호 링크로 받아 앱의 파일 열기로. */
     @SuppressLint("SetJavaScriptEnabled")
     View detail(JSONObject m) {
-        //  📜 머리(받는 사람·첨부)와 본문을 **한 번에** 내려가게 — 예전엔 머리가 길면 본문 칸이 작아져 다 안 보였다
-        android.widget.ScrollView sv = new android.widget.ScrollView(this);
-        sv.setFillViewport(true);
         LinearLayout col = Ui.vbox(this);
-        sv.addView(col);
-        LinearLayout head = Ui.vbox(this);
-        int p = Ui.dp(this, 14);
-        head.setPadding(p, p, p, Ui.dp(this, 8));
-        head.setBackgroundColor(Ui.CARD);
-        String subj = Api.s(m, "subject");
-        head.addView(Ui.text(this, subj.isEmpty() ? "(제목 없음)" : subj, 18, Ui.TEXT, true));
-        TextView from = Ui.text(this, addr(m.optJSONObject("from")), 14.5f, Ui.ACC, true);
-        from.setPadding(0, Ui.dp(this, 6), 0, 0);
-        head.addView(from);
-        String to = addrs(Api.arr(m, "to"));
-        String cc = addrs(Api.arr(m, "cc"));
-        head.addView(Ui.mute(this, "받는 사람: " + to + (cc.isEmpty() ? "" : "\n참조: " + cc)));
-        head.addView(Ui.mute(this, longDate(Api.s(m, "date"))));
-
+        LinearLayout bar = Ui.vbox(this);
+        int p = Ui.dp(this, 8);
+        bar.setPadding(p, p, p, p);
+        bar.setBackgroundColor(Ui.CARD);
         LinearLayout acts = new LinearLayout(this);
-        Ui.add(head, Ui.chipRow(this, acts), 10);
+        bar.addView(Ui.chipRow(this, acts));
         Ui.addChip(acts, act("↩ 답장", v -> reply(m, false, false)));
         Ui.addChip(acts, act("↩↩ 전체 답장", v -> reply(m, true, false)));
         Ui.addChip(acts, act("➜ 전달", v -> reply(m, false, true)));
         Ui.addChip(acts, act("● 안 읽음으로", v -> flag(m, "unseen")));
         Ui.addChip(acts, act("⭐ 별표", v -> flag(m, "flag")));
         Ui.addChip(acts, act("🗑 지우기", v -> confirm("메일 지우기", "이 메일을 휴지통으로 옮길까요?", "지우기", () -> flag(m, "trash"))));
+        col.addView(bar, Ui.fillW());
+        col.addView(Ui.line(this));
 
+        //  머리 — HTML 로
+        StringBuilder hd = new StringBuilder("<div class=hk-head>");
+        String subj = Api.s(m, "subject");
+        hd.append("<div class=hk-subj>").append(esc(subj.isEmpty() ? "(제목 없음)" : subj)).append("</div>");
+        hd.append("<div class=hk-from>").append(esc(addr(m.optJSONObject("from")))).append("</div>");
+        String to = addrs(Api.arr(m, "to"));
+        String cc = addrs(Api.arr(m, "cc"));
+        hd.append("<div class=hk-m>받는 사람: ").append(esc(to)).append("</div>");
+        if (!cc.isEmpty()) hd.append("<div class=hk-m>참조: ").append(esc(cc)).append("</div>");
+        hd.append("<div class=hk-m>").append(esc(longDate(Api.s(m, "date")))).append("</div>");
         JSONArray atts = Api.arr(m, "atts");
-        LinearLayout attRow = new LinearLayout(this);
-        int n = 0;
+        final Map<String, String[]> attOf = new HashMap<>();
         for (int i = 0; i < atts.length(); i++) {
             JSONObject a = atts.optJSONObject(i);
             if (a == null || a.optBoolean("inline")) continue;
             String name = Api.s(a, "filename");
             String path = "/api/webmail/att?box=" + Api.enc(Api.s(m, "box")) + "&uid=" + Api.enc(Api.s(m, "uid")) + "&i=" + a.optInt("i");
-            TextView c = Ui.chip(this, "📎 " + name + " (" + Ui.size(a.optDouble("size")) + ")", false);
-            c.setOnClickListener(v -> openFile(path, name));
-            Ui.addChip(attRow, c);
-            n++;
+            attOf.put(String.valueOf(a.optInt("i")), new String[]{path, name});
+            hd.append("<a class=hk-att href=\"hanil-att:").append(a.optInt("i")).append("\">📎 ").append(esc(name))
+                    .append(" <small>(").append(esc(Ui.size(a.optDouble("size")))).append(")</small></a>");
         }
-        if (n > 0) Ui.add(head, Ui.chipRow(this, attRow), 8);
-        if (m.optBoolean("hasBlocked")) {
-            TextView w = Ui.text(this, "ⓘ 바깥 그림은 막아 두었습니다(포털 설정을 따름)", 12.5f, Ui.MUTE, false);
-            w.setPadding(0, Ui.dp(this, 6), 0, 0);
-            head.addView(w);
-        }
-        col.addView(head);
-        col.addView(Ui.line(this));
+        if (m.optBoolean("hasBlocked")) hd.append("<div class=hk-m>ⓘ 바깥 그림은 막아 두었습니다(포털 설정을 따름)</div>");
+        hd.append("</div>");
 
-        FitWebView w = new FitWebView(this, 200);
+        WebView w = new WebView(this);
         WebSettings s = w.getSettings();
         s.setJavaScriptEnabled(false);          //  ⚠ 메일 속 스크립트는 돌리지 않는다
         s.setLoadWithOverviewMode(true);
@@ -374,6 +371,11 @@ public class MailActivity extends BaseActivity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 Uri u = req.getUrl();
                 String sc = u.getScheme() == null ? "" : u.getScheme();
+                if (sc.equals("hanil-att")) {
+                    String[] f = attOf.get(u.getSchemeSpecificPart());
+                    if (f != null) openFile(f[0], f[1]);
+                    return true;
+                }
                 //  ⭐ 메일 속 링크도 앱 안 창으로(크롬으로 넘기지 않는다). 메일 주소는 앱의 「새 메일」로.
                 if (sc.equals("http") || sc.equals("https")) {
                     FileViewActivity.openUrl(MailActivity.this, u.toString());
@@ -399,12 +401,17 @@ public class MailActivity extends BaseActivity {
             body = html;
         }
         String doc = "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-                + "<style>body{margin:12px;font-family:sans-serif;font-size:15px;color:#111;word-break:break-word}img{max-width:100%;height:auto}"
-                + "table{max-width:100%}blockquote{margin:6px 0;padding-left:10px;border-left:3px solid #ddd;color:#555}</style></head><body>"
-                + body + "</body></html>";
+                + "<style>body{margin:0;font-family:sans-serif;font-size:15px;color:#111;word-break:break-word}img{max-width:100%;height:auto}"
+                + "table{max-width:100%}blockquote{margin:6px 0;padding-left:10px;border-left:3px solid #ddd;color:#555}"
+                + ".hk-head{padding:14px 14px 10px;border-bottom:1px solid #E3E8F0;margin-bottom:12px;line-height:1.5}"
+                + ".hk-subj{font-size:19px;font-weight:800;color:#111827}.hk-from{color:#2954A5;font-weight:700;font-size:15px;margin-top:6px}"
+                + ".hk-m{color:#6B7280;font-size:13.5px;word-break:break-all}"
+                + ".hk-att{display:inline-block;margin:8px 6px 0 0;padding:6px 12px;border:1px solid #E3E8F0;border-radius:999px;color:#2954A5;text-decoration:none;font-size:14px}"
+                + ".hk-att small{color:#6B7280}.hk-body{padding:0 12px 24px}</style></head><body>"
+                + hd + "<div class=hk-body>" + body + "</div></body></html>";
         w.loadDataWithBaseURL(Api.base + "/", doc, "text/html", "utf-8", null);
-        col.addView(w, new LinearLayout.LayoutParams(-1, Ui.dp(this, 200)));
-        return sv;
+        col.addView(w, new LinearLayout.LayoutParams(-1, 0, 1f));
+        return col;
     }
 
     static String esc(String s) {

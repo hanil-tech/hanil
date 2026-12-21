@@ -342,97 +342,94 @@ public class ApprActivity extends BaseActivity {
         });
     }
 
+    static String h(String s) {
+        return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+    }
+
+    static String tagH(String label, String fg, String bg) {
+        return "<span class=hk-t style=\"color:" + fg + ";background:" + bg + "\">" + h(label) + "</span>";
+    }
+
+    /** 머리(상태·제목·결재선·의견) + 첨부 — 문서 종이 맨 위에 끼워 넣을 HTML */
+    String headHtml(JSONObject j, int id, boolean myTurn) {
+        JSONObject d = j.optJSONObject("doc");
+        StringBuilder b = new StringBuilder("<div id=hk-head>");
+        String state = Api.s(d, "state");
+        b.append("<div class=hk-row>");
+        if (myTurn) b.append(tagH("내 차례", "#DC2626", "#FEF2F2"));
+        else if ("done".equals(state)) b.append(tagH("결재 완료", "#15803D", "#F0FDF4"));
+        else if ("reject".equals(state)) b.append(tagH("반려", "#DC2626", "#FEF2F2"));
+        else if ("back".equals(state)) b.append(tagH("보완 요청", "#C2410C", "#FFF7ED"));
+        else if ("ing".equals(state)) b.append(tagH("결재 중", "#2954A5", "#EEF3FD"));
+        else b.append(tagH(state, "#6B7280", "#F4F6FA"));
+        if (d != null && d.optInt("urgent") > 0) b.append(tagH("긴급", "#DC2626", "#FEF2F2"));
+        b.append("<span class=hk-m>").append(h(ItemsActivity.join(" · ", Api.s(d, "kind_label"), Api.s(d, "doc_no")))).append("</span></div>");
+        b.append("<div class=hk-title>").append(h(Api.s(d, "title"))).append("</div>");
+        b.append("<div class=hk-m>👤 ").append(h(Api.s(d, "drafter_name").isEmpty() ? Api.s(d, "drafter") : Api.s(d, "drafter_name")))
+                .append(" · ").append(h(Api.s(d, "created_at"))).append("</div>");
+        if (Api.n(d, "amount") > 0) b.append("<div class=hk-amt>💰 ").append(h(Ui.won(Api.n(d, "amount")))).append("</div>");
+        if ("back".equals(state) && !Api.s(d, "back_why").isEmpty())
+            b.append("<div class=hk-back>↩ 보완 요청 — ").append(h(Api.s(d, "back_name"))).append(": ").append(h(Api.s(d, "back_why"))).append("</div>");
+        JSONArray steps = Api.arr(j, "steps");
+        StringBuilder line = new StringBuilder(), notes = new StringBuilder();
+        for (int i = 0; i < steps.length(); i++) {
+            JSONObject x = steps.optJSONObject(i);
+            String role = Api.s(x, "role");
+            if ("작성".equals(role)) continue;
+            String st = Api.s(x, "state");
+            String nm = Api.s(x, "name").isEmpty() ? Api.s(x, "username") : Api.s(x, "name");
+            String lab;
+            if ("ok".equals(st)) lab = tagH("✓ " + role + " " + nm, "#15803D", "#F0FDF4");
+            else if ("reject".equals(st)) lab = tagH("✕ " + role + " " + nm, "#DC2626", "#FEF2F2");
+            else if ("back".equals(st)) lab = tagH("↩ " + role + " " + nm, "#C2410C", "#FFF7ED");
+            else if (x.optBoolean("now")) lab = tagH("● " + role + " " + nm, "#FFFFFF", "#2954A5");
+            else if ("참조".equals(role)) lab = tagH("👁 " + role + " " + nm, "#6A4FB3", "#F3F0FB");
+            else lab = tagH("○ " + role + " " + nm, "#6B7280", "#F4F6FA");
+            line.append(lab);
+            if (!Api.s(x, "comment").isEmpty()) {
+                String at = Api.s(x, "acted_at");
+                notes.append("<div class=hk-note><b>").append(h(nm)).append("</b>").append(at.length() >= 16 ? " (" + h(at.substring(5, 16)) + ")" : "")
+                        .append(" — ").append(h(Api.s(x, "comment"))).append("</div>");
+            }
+        }
+        if (line.length() > 0) b.append("<div class=hk-line>").append(line).append("</div>");
+        if (notes.length() > 0) b.append("<div class=hk-box><div class=hk-h>💬 결재 의견</div>").append(notes).append("</div>");
+        Map<String, String> files = filesOf(Api.s(j, "body"));
+        if (!files.isEmpty()) {
+            b.append("<div class=hk-box><div class=hk-h>📎 첨부 ").append(files.size()).append("개</div>");
+            for (Map.Entry<String, String> f : files.entrySet())
+                b.append("<a class=hk-file href=\"").append(h(f.getKey())).append("\">📄 ").append(h(f.getValue())).append("</a>");
+            b.append("</div>");
+        }
+        b.append("<div class=hk-paper><span>📄 문서</span><a href=\"hanil:big\">🔍 크게 보기</a></div></div>");
+        return b.toString();
+    }
+
+    static final String HEAD_CSS = ".noprint,.ppbar{display:none!important}html,body{background:#fff!important}"
+            + "#hk-head{font-family:sans-serif;font-size:15px;color:#111827;line-height:1.5;padding:12px 12px 0;margin:0 0 10px;background:#F4F6FA;text-align:left}"
+            + "#hk-head *{box-sizing:border-box}.hk-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}"
+            + ".hk-t{display:inline-block;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:700;margin:0 6px 6px 0}"
+            + ".hk-m{color:#6B7280;font-size:13.5px}.hk-title{font-size:19px;font-weight:800;color:#1B2A4A;margin:6px 0 2px}"
+            + ".hk-amt{font-weight:700;margin-top:2px}.hk-back{color:#C2410C;font-weight:700;margin-top:6px}.hk-line{margin-top:10px}"
+            + ".hk-box{background:#fff;border:1px solid #E3E8F0;border-radius:12px;padding:10px 12px;margin-top:10px}"
+            + ".hk-h{font-weight:800;color:#1B2A4A;margin-bottom:4px}.hk-note{margin-top:6px;font-size:14px}"
+            + ".hk-file{display:block;padding:10px 0;border-top:1px solid #E3E8F0;color:#2954A5;text-decoration:none}"
+            + ".hk-paper{display:flex;justify-content:space-between;align-items:center;padding:14px 2px 10px;font-weight:800;color:#1B2A4A}"
+            + ".hk-paper a{font-weight:600;font-size:14px;color:#2954A5;text-decoration:none;border:1px solid #E3E8F0;background:#fff;border-radius:999px;padding:5px 12px}";
+
+    /*  📜 2026-12-21 사용자 「긴 문서는 다 안 보여」 → 「올리면 바로 아래로 내려가 볼 수가 없어」
+     *   ⚠⚠ 문서(WebView)를 바깥 ScrollView 안에 두면 **두 스크롤이 손가락을 다툰다** — 고정 높이면 아랫부분이 안 보이고,
+     *     내용만큼 늘리면 높이가 바뀔 때마다 화면이 튄다. 두 번 다 실패했다.
+     *   ⭐ 그래서 **스크롤을 하나로**: 머리(상태·제목·결재선·의견·첨부)를 문서 종이 맨 위에 HTML 로 끼워 넣고,
+     *     WebView 하나가 화면을 채워 혼자 내려간다. 아래 「반려 · 보완 요청 · 승인」만 앱 단추로 고정. */
     @SuppressLint("SetJavaScriptEnabled")
     View docView(JSONObject j) {
         JSONObject d = j.optJSONObject("doc");
         int id = d == null ? 0 : d.optInt("id");
         boolean myTurn = j.optBoolean("my_turn");
         LinearLayout outer = Ui.vbox(this);
-        ScrollView sv = new ScrollView(this);
-        LinearLayout col = Ui.vbox(this);
-        int p = Ui.dp(this, 12);
-        col.setPadding(p, p, p, Ui.dp(this, 24));
-        sv.addView(col);
-        outer.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
-
-        // 머리
-        LinearLayout c = Ui.card(this);
-        LinearLayout h = Ui.hbox(this);
-        String state = Api.s(d, "state");
-        TextView st = Ui.tag(this, "", Ui.ACC, Ui.ACC_BG);
-        if (myTurn) style(st, "내 차례", Ui.RED, Ui.RED_BG);
-        else if ("done".equals(state)) style(st, "결재 완료", Ui.GREEN, Ui.GREEN_BG);
-        else if ("reject".equals(state)) style(st, "반려", Ui.RED, Ui.RED_BG);
-        else if ("back".equals(state)) style(st, "보완 요청", Ui.ORANGE, Ui.ORANGE_BG);
-        else if ("ing".equals(state)) style(st, "결재 중", Ui.ACC, Ui.ACC_BG);
-        else style(st, state, Ui.MUTE, Ui.BG);
-        h.addView(st);
-        if (d != null && d.optInt("urgent") > 0) h.addView(Ui.tag(this, "긴급", Ui.RED, Ui.RED_BG), Ui.margins(this, 6, 0, 0, 0));
-        TextView kd = Ui.one(this, ItemsActivity.join(" · ", Api.s(d, "kind_label"), Api.s(d, "doc_no")), 12.5f, Ui.MUTE, false);
-        kd.setPadding(Ui.dp(this, 8), 0, 0, 0);
-        h.addView(kd, Ui.weight(1));
-        c.addView(h, Ui.fillW());
-        TextView tt = Ui.text(this, Api.s(d, "title"), 19, Ui.INK, true);
-        tt.setPadding(0, Ui.dp(this, 8), 0, 0);
-        c.addView(tt);
-        c.addView(Ui.text(this, "👤 " + (Api.s(d, "drafter_name").isEmpty() ? Api.s(d, "drafter") : Api.s(d, "drafter_name")) + " · " + Api.s(d, "created_at"), 14, Ui.MUTE, false));
-        if (Api.n(d, "amount") > 0) c.addView(Ui.text(this, "💰 " + Ui.won(Api.n(d, "amount")), 15, Ui.TEXT, true));
-        if ("back".equals(state) && !Api.s(d, "back_why").isEmpty()) {
-            TextView bw = Ui.text(this, "↩ 보완 요청 — " + Api.s(d, "back_name") + ": " + Api.s(d, "back_why"), 13.5f, Ui.ORANGE, true);
-            bw.setPadding(0, Ui.dp(this, 6), 0, 0);
-            c.addView(bw);
-        }
-        // 결재선
-        LinearLayout line = new LinearLayout(this);
-        JSONArray steps = Api.arr(j, "steps");
-        List<JSONObject> notes = new ArrayList<>();
-        for (int i = 0; i < steps.length(); i++) {
-            JSONObject x = steps.optJSONObject(i);
-            String role = Api.s(x, "role");
-            if ("작성".equals(role)) continue;
-            String s = Api.s(x, "state");
-            String nm = Api.s(x, "name").isEmpty() ? Api.s(x, "username") : Api.s(x, "name");
-            int fg, bg;
-            String mark;
-            if ("ok".equals(s)) { fg = Ui.GREEN; bg = Ui.GREEN_BG; mark = "✓"; }
-            else if ("reject".equals(s)) { fg = Ui.RED; bg = Ui.RED_BG; mark = "✕"; }
-            else if ("back".equals(s)) { fg = Ui.ORANGE; bg = Ui.ORANGE_BG; mark = "↩"; }
-            else if (x.optBoolean("now")) { fg = Color.WHITE; bg = Ui.ACC; mark = "●"; }
-            else if ("참조".equals(role)) { fg = Color.parseColor("#6A4FB3"); bg = Color.parseColor("#F3F0FB"); mark = "👁"; }
-            else { fg = Ui.MUTE; bg = Ui.BG; mark = "○"; }
-            TextView t = Ui.tag(this, mark + " " + role + " " + nm, fg, bg);
-            Ui.addChip(line, t);
-            if (!Api.s(x, "comment").isEmpty()) notes.add(x);
-        }
-        if (line.getChildCount() > 0) Ui.add(c, Ui.chipRow(this, line), 10);
-        col.addView(c, Ui.fillW());
-
-        // 결재 의견
-        if (!notes.isEmpty()) {
-            LinearLayout cm = Ui.card(this);
-            cm.addView(Ui.text(this, "💬 결재 의견", 15, Ui.INK, true));
-            for (JSONObject x : notes) {
-                String nm = Api.s(x, "name").isEmpty() ? Api.s(x, "username") : Api.s(x, "name");
-                String at = Api.s(x, "acted_at");
-                TextView t = Ui.text(this, nm + (at.length() >= 16 ? " (" + at.substring(5, 16) + ")" : "") + " — " + Api.s(x, "comment"), 14, Ui.TEXT, false);
-                t.setPadding(0, Ui.dp(this, 6), 0, 0);
-                cm.addView(t);
-            }
-            Ui.add(col, cm, 10);
-        }
-
-        // 종이 — 포털 인쇄 화면을 폰 너비에 맞춰 그대로
-        LinearLayout pc = Ui.card(this);
-        pc.setPadding(0, 0, 0, 0);
-        LinearLayout ph = Ui.hbox(this);
-        ph.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 6));
-        ph.addView(Ui.text(this, "📄 문서", 15, Ui.INK, true), Ui.weight(1));
-        TextView big = Ui.chip(this, "🔍 크게 보기", false);
-        big.setOnClickListener(v -> openWeb("/api/appr/" + id + "/print"));
-        ph.addView(big);
-        pc.addView(ph, Ui.fillW());
-        //  📜 고정 높이였을 때는 긴 문서 아랫부분이 안 보였다 — 내용만큼 늘려 화면 전체가 한 번에 내려가게
-        FitWebView wv = new FitWebView(this, 240);
+        final String head = headHtml(j, id, myTurn);
+        WebView wv = new WebView(this);
         WebSettings ws = wv.getSettings();
         ws.setJavaScriptEnabled(true);
         ws.setUseWideViewPort(true);
@@ -443,8 +440,12 @@ public class ApprActivity extends BaseActivity {
         wv.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
-                //  종이 안 링크(첨부 등)는 앱의 파일 열기로
                 String u = req.getUrl().toString();
+                if (u.startsWith("hanil:big")) {
+                    openWeb("/api/appr/" + id + "/print");
+                    return true;
+                }
+                //  종이 안 링크(첨부 등)는 앱의 파일 열기로
                 String path = u.startsWith(Api.base) ? u.substring(Api.base.length()) : u;
                 if (path.startsWith("/")) openFile(path, Api.dec(path.substring(path.lastIndexOf('/') + 1).replaceAll("\\?.*$", "")));
                 else if (u.startsWith("http")) FileViewActivity.openUrl(ApprActivity.this, u);
@@ -453,27 +454,15 @@ public class ApprActivity extends BaseActivity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                view.evaluateJavascript("(function(){var s=document.createElement('style');s.textContent='.noprint,.ppbar{display:none!important}html,body{margin:0!important;background:#fff!important}';document.head.appendChild(s);})()", null);
+                String js = "(function(){if(document.getElementById('hk-head'))return;"
+                        + "var s=document.createElement('style');s.textContent=" + JSONObject.quote(HEAD_CSS) + ";(document.head||document.documentElement).appendChild(s);"
+                        + "var d=document.createElement('div');d.innerHTML=" + JSONObject.quote(head) + ";"
+                        + "var b=document.body;if(b)b.insertBefore(d.firstChild,b.firstChild);})()";
+                view.evaluateJavascript(js, null);
             }
         });
-        pc.addView(wv, new LinearLayout.LayoutParams(-1, Ui.dp(this, 240)));
         wv.loadUrl(Api.url("/api/appr/" + id + "/print"));
-        Ui.add(col, pc, 10);
-
-        // 첨부
-        Map<String, String> files = filesOf(Api.s(j, "body"));
-        if (!files.isEmpty()) {
-            LinearLayout fc = Ui.card(this);
-            fc.addView(Ui.text(this, "📎 첨부 " + files.size() + "개", 15, Ui.INK, true));
-            for (Map.Entry<String, String> f : files.entrySet()) {
-                TextView t = Ui.text(this, "📄 " + f.getValue(), 15, Ui.ACC, false);
-                t.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
-                t.setOnClickListener(v -> openFile(f.getKey(), f.getValue()));
-                fc.addView(t);
-                fc.addView(Ui.line(this));
-            }
-            Ui.add(col, fc, 10);
-        }
+        outer.addView(wv, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         // 내 차례면 아래에 큰 단추
         if (myTurn) {
@@ -543,36 +532,61 @@ public class ApprActivity extends BaseActivity {
         dlg.show();
     }
 
+    /*  ✅ 2026-12-21 사용자 「결재 승인을 해도 같은 화면이 계속 나와」
+     *   ⚠⚠ 예전엔 **승인하기 전에 받아 둔 목록**으로 다음 문서를 골랐다. 그래서
+     *     ① 한 문서에 내 차례가 둘(검토·승인을 같은 사람이, 또는 다음 사람의 대결)이면 승인해도 그 문서가 그대로 「내 차례」 —
+     *        목록으로 돌아가도 맨 위에 또 있어 「승인이 안 된다」로 보였다.
+     *   ⭐ 이제 승인한 **뒤에** 포털에 다시 묻는다: 이 문서가 아직 내 차례인가 · 남은 내 차례 문서는 무엇인가.
+     *     아직 내 차례면 「한 번 더」라고 분명히 말하고 그 문서를 새로 연다(다음 칸 이름과 함께). */
     void send(int id, String kind, String cm) {
-        run(() -> Api.post("/api/appr/" + id + "/act", new JSONObject().put("act", kind).put("comment", cm)), j -> {
+        run(() -> {
+            JSONObject r = Api.post("/api/appr/" + id + "/act", new JSONObject().put("act", kind).put("comment", cm));
+            JSONObject out = new JSONObject().put("r", r);
+            try { out.put("list", Api.get("/api/apprdoc/list")); } catch (Exception ignore) { }
+            try { out.put("doc", Api.get("/api/appr/" + id)); } catch (Exception ignore) { }
+            return out;
+        }, o -> {
             feedback(true);
-            String st = Api.s(j, "state");
+            JSONObject r = o.optJSONObject("r");
+            String st = Api.s(r, "state");
+            JSONObject doc = o.optJSONObject("doc");
+            boolean still = doc != null && doc.optBoolean("my_turn");
+            ChatWatch.apprSeen(this, id);
+            JSONArray oldMine = Api.arr(list, "mine");
+            if (o.optJSONObject("list") != null) list = o.optJSONObject("list");
+            if (still) {
+                String role = "";
+                JSONArray steps = Api.arr(doc, "steps");
+                for (int i = 0; i < steps.length(); i++) if (steps.optJSONObject(i).optBoolean("now")) role = Api.s(steps.optJSONObject(i), "role");
+                alert("한 번 더 결재할 차례입니다", "승인은 됐습니다.\n그런데 이 문서에는 내가 결재할 칸이 하나 더 있습니다"
+                        + (role.isEmpty() ? "" : " (「" + role + "」)") + ".\n아래 단추로 한 번 더 결재해 주세요.");
+                openId = id;
+                drawList();
+                split.show(docView(doc));
+                return;
+            }
             toast("ok".equals(kind) ? ("done".equals(st) ? "승인했습니다 — 결재가 끝났습니다" : "승인했습니다 — 다음 결재자에게 넘어갔습니다")
                     : "reject".equals(kind) ? "반려했습니다" : "보완 요청을 보냈습니다");
-            //  다음 「내 차례」 문서를 바로 연다
+            //  다음 「내 차례」 문서 — **새로 받은 목록**에서, 원래 차례(이 문서 다음)를 먼저
             JSONArray mine = Api.arr(list, "mine");
+            java.util.Set<Integer> now = new java.util.HashSet<>();
+            for (int i = 0; i < mine.length(); i++) now.add(mine.optJSONObject(i).optInt("id"));
+            now.remove(id);
             int next = 0;
             boolean after = false;
-            for (int i = 0; i < mine.length(); i++) {
-                int x = mine.optJSONObject(i).optInt("id");
-                if (after) {
-                    next = x;
-                    break;
-                }
+            for (int i = 0; i < oldMine.length() && next == 0; i++) {
+                int x = oldMine.optJSONObject(i).optInt("id");
+                if (after && now.contains(x)) next = x;
                 if (x == id) after = true;
             }
-            if (next == 0) for (int i = 0; i < mine.length(); i++) if (mine.optJSONObject(i).optInt("id") != id) {
-                next = mine.optJSONObject(i).optInt("id");
-                break;
-            }
-            ChatWatch.apprSeen(this, id);
+            if (next == 0) for (int i = 0; i < mine.length(); i++) if (mine.optJSONObject(i).optInt("id") != id) { next = mine.optJSONObject(i).optInt("id"); break; }
             if (next > 0) {
-                wantDoc = next;
+                openDoc(next);
             } else {
                 openId = 0;
                 split.clear();
+                drawList();
             }
-            load();
         }, e -> {
             feedback(false);
             return false;
