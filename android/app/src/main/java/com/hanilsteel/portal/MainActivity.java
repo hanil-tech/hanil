@@ -86,6 +86,36 @@ public class MainActivity extends BaseActivity {
         splash("연결하는 중…");
         takePath(getIntent());
         connect();
+        if (b == null && BioLogin.on(this)) lockScreen();
+    }
+
+    /*  🔐 지문 로그인을 켠 폰은 **앱을 새로 열 때마다** 지문(또는 화면 잠금)을 묻는다.
+     *   ⚠ 「로그인 유지」 때문에 로그인 화면이 거의 안 떠서, 켜 놓아도 지문을 물을 일이 없었다(사용자 「로그인 화면이 안 떠」).
+     *   ⭐ 폰 잠금 풀듯이: 덮개를 씌우고 지문이 맞으면 걷는다. 뒤에서는 그동안 포털 연결을 계속한다. */
+    void lockScreen() {
+        android.view.ViewGroup top = findViewById(android.R.id.content);
+        LinearLayout cover = Ui.vbox(this);
+        cover.setBackgroundColor(Ui.BG);
+        cover.setGravity(Gravity.CENTER);
+        cover.setClickable(true);
+        int p = Ui.dp(this, 28);
+        cover.setPadding(p, p, p, p);
+        android.widget.ImageView logo = new android.widget.ImageView(this);
+        logo.setImageResource(R.drawable.splash_logo);
+        cover.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 84), Ui.dp(this, 84)));
+        TextView t = Ui.text(this, "한일특장 포털", 22, Ui.INK, true);
+        t.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 4));
+        cover.addView(t);
+        cover.addView(Ui.mute(this, BioLogin.savedId(this) + " · 지문 · 화면 잠금으로 열기"));
+        Runnable ask = () -> BioLogin.confirm(this, "한일특장 포털 열기", () -> top.removeView(cover));
+        TextView open = Ui.button(this, "🔐  열기", true, v -> ask.run());
+        open.setTextSize(17);
+        open.setMinHeight(Ui.dp(this, 56));
+        LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(-1, -2);
+        op.topMargin = Ui.dp(this, 26);
+        cover.addView(open, op);
+        top.addView(cover, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        cover.post(ask);
     }
 
     //  🔔 쪽지 알림을 눌러 켰으면 — 첫 화면을 그린 뒤 그 대화방(포털 메신저)을 연다
@@ -275,6 +305,29 @@ public class MainActivity extends BaseActivity {
         JSONArray ms = Api.arr(home, "menus");
         String[][] groups = {{"main", "주요 업무"}, {"prod", "생산 관리"}, {"biz", "판매 · 구매"}, {"sub", "찾아보기"}, {"admin", "관리자"}, {"etc", "그 밖에"}};
         boolean any = false;
+        //  🔐 지문 로그인 권하기 — 로그인 유지 때문에 로그인 화면을 못 보는 분이 많다(2026-12-21 「로그인 화면이 안 떠」)
+        SharedPreferences bsp = getSharedPreferences(BioLogin.PREF, MODE_PRIVATE);
+        if (BioLogin.can(this) && !BioLogin.on(this) && !bsp.getBoolean("declined", false)) {
+            LinearLayout bc = Ui.card(this);
+            bc.setBackground(Ui.box(Ui.ACC_BG, 14, Ui.ACC, this));
+            bc.addView(Ui.text(this, "🔐 지문으로 로그인하시겠어요?", 16, Ui.INK, true));
+            bc.addView(Ui.text(this, "비밀번호를 한 번만 넣으면, 다음부터는 지문 · 얼굴 · 화면 잠금으로 바로 들어옵니다.", 13.5f, Ui.TEXT, false));
+            LinearLayout br = Ui.hbox(this);
+            TextView no = Ui.button(this, "안 함", false, v -> {
+                bsp.edit().putBoolean("declined", true).apply();
+                draw();
+                toast("⋮ 메뉴 → 「지문 로그인 켜기」로 언제든 켤 수 있습니다");
+            });
+            TextView yes = Ui.button(this, "켜기", true, v -> bioSetup());
+            br.addView(no, Ui.weight(1));
+            LinearLayout.LayoutParams yp = Ui.weight(1.4f);
+            yp.leftMargin = Ui.dp(this, 10);
+            br.addView(yes, yp);
+            Ui.add(bc, br, 10);
+            LinearLayout.LayoutParams cp = Ui.fillW();
+            cp.setMargins(Ui.dp(this, 5), 0, Ui.dp(this, 5), Ui.dp(this, 14));
+            page.addView(bc, cp);
+        }
         //  📷 QR 찍어 자재 확인 — 자재관리를 쓸 수 있는 사람에게 맨 위 큰 단추
         for (int i = 0; i < ms.length(); i++) {
             JSONObject m = ms.optJSONObject(i);
@@ -495,17 +548,7 @@ public class MainActivity extends BaseActivity {
             }));
         } else if (BioLogin.can(this)) {
             items.add("🔐 지문 로그인 켜기");
-            acts.add(() -> confirm("지문 로그인 켜기", "로그아웃한 뒤 비밀번호로 한 번 로그인하면 켜집니다\n(「다음부터 지문 · 화면 잠금으로 로그인」 체크).\n\n지금 로그아웃할까요?", "로그아웃", () -> {
-                getSharedPreferences(BioLogin.PREF, MODE_PRIVATE).edit().putBoolean("declined", false).apply();
-                run(() -> {
-                    Api.logout();
-                    return true;
-                }, r -> {
-                    ChatWatch.stop(this);
-                    home = null;
-                    load();
-                });
-            }));
+            acts.add(this::bioSetup);
         }
         items.add("🔁 새 판 확인");
         acts.add(() -> {
@@ -527,6 +570,44 @@ public class MainActivity extends BaseActivity {
                 + (home != null && !Api.s(home, "portal").isEmpty() ? "\n포털 v" + Api.s(home, "portal") : "")
                 + "\n\n안드로이드 전용 화면 — 메일·자재·입고·출고·품번·도면·생산"));
         new AlertDialog.Builder(this).setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run()).show();
+    }
+
+    /** 🔐 로그아웃 없이 지문 로그인 켜기 — 비밀번호를 한 번 받아 폰 보안 칩 열쇠로 잠가 둔다 */
+    void bioSetup() {
+        JSONObject u = home == null ? null : home.optJSONObject("user");
+        String uid = Api.s(u, "username");
+        if (uid.isEmpty()) uid = getSharedPreferences("hanil", MODE_PRIVATE).getString("lastId", "");
+        final String id = uid;
+        if (id.isEmpty()) {
+            toast("아이디를 몰라 켤 수 없습니다 — 로그아웃 후 로그인 화면에서 켜 주세요");
+            return;
+        }
+        android.widget.EditText pw = Ui.input(this, "비밀번호");
+        pw.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        LinearLayout box = Ui.vbox(this);
+        int p = Ui.dp(this, 20);
+        box.setPadding(p, Ui.dp(this, 6), p, 0);
+        box.addView(Ui.mute(this, "아이디: " + id + "\n포털 비밀번호를 한 번만 넣어 주세요."));
+        Ui.add(box, pw, 10);
+        AlertDialog dlg = new AlertDialog.Builder(this).setTitle("🔐 지문 로그인 켜기").setView(box)
+                .setPositiveButton("켜기", null).setNegativeButton("취소", null).create();
+        dlg.setOnShowListener(x -> dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String pv = pw.getText().toString();
+            if (pv.isEmpty()) {
+                pw.setError("비밀번호를 넣어 주세요");
+                return;
+            }
+            dlg.dismiss();
+            //  지문(또는 화면 잠금)으로 이 폰 주인인지 한 번 확인한 뒤 잠가 둔다
+            BioLogin.confirm(this, "지문 로그인 켜기", () -> {
+                if (BioLogin.save(this, id, pv)) {
+                    getSharedPreferences(BioLogin.PREF, MODE_PRIVATE).edit().putBoolean("declined", false).apply();
+                    alert("지문 로그인을 켰습니다", "다음에 로그인이 필요할 때 지문 · 얼굴 · 화면 잠금만 물어봅니다.\n비밀번호가 틀렸거나 바뀌면 그때 한 번 다시 묻습니다.");
+                    draw();
+                } else toast("이 폰에서는 지문 로그인을 켜지 못했습니다");
+            });
+        }));
+        dlg.show();
     }
 
     // ── 🔔 메신저 쪽지 알림 ───────────────────────────────────

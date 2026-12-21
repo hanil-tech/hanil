@@ -145,4 +145,19 @@ final class BioLogin {
         });
         p.authenticate(info);
     }
+
+    /** 저장하기 전에 이 폰 주인인지 확인(지문·얼굴·PIN) */
+    static void confirm(FragmentActivity a, String title, Runnable ok) {
+        BiometricPrompt.PromptInfo info = new BiometricPrompt.PromptInfo.Builder()
+                .setTitle(title)
+                .setDescription("지문 · 얼굴 · 화면 잠금으로 확인해 주세요")
+                .setAllowedAuthenticators(AUTH)
+                .build();
+        new BiometricPrompt(a, ContextCompat.getMainExecutor(a), new BiometricPrompt.AuthenticationCallback() {
+            @Override
+            public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) {
+                ok.run();
+            }
+        }).authenticate(info);
+    }
 }
