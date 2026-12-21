@@ -20,7 +20,10 @@ import android.widget.TextView;
 public class LoginActivity extends BaseActivity {
 
     EditText id, pw, code;
-    CheckBox keep;
+    CheckBox keep, bioBox;
+    String pendId = "", pendPw = "";
+    boolean viaBio;
+    TextView bioBtn;
     TextView msg, go;
     LinearLayout step1, step2;
 
@@ -50,6 +53,16 @@ public class LoginActivity extends BaseActivity {
         s.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 22));
         col.addView(s);
 
+        if (BioLogin.on(this)) {
+            bioBtn = Ui.button(this, "🔐  지문 · 화면 잠금으로 로그인", true, v -> bio());
+            bioBtn.setTextSize(17);
+            bioBtn.setMinHeight(Ui.dp(this, 58));
+            col.addView(bioBtn, new LinearLayout.LayoutParams(-1, -2));
+            TextView who = Ui.mute(this, BioLogin.savedId(this) + " · 아래에서 비밀번호로도 할 수 있습니다");
+            who.setGravity(Gravity.CENTER);
+            who.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 16));
+            col.addView(who, Ui.fillW());
+        }
         LinearLayout form = Ui.card(this);
         int maxW = Ui.dp(this, 420);
         LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
@@ -79,6 +92,13 @@ public class LoginActivity extends BaseActivity {
         keep.setTextSize(14);
         keep.setChecked(true);
         Ui.add(step1, keep, 8);
+        //  🔐 지문·화면 잠금 로그인 — 폰에 화면 잠금이 있을 때만
+        bioBox = new CheckBox(this);
+        bioBox.setText("다음부터 지문 · 화면 잠금으로 로그인");
+        bioBox.setTextSize(14);
+        bioBox.setChecked(!getSharedPreferences(BioLogin.PREF, MODE_PRIVATE).getBoolean("declined", false));
+        bioBox.setVisibility(BioLogin.can(this) ? View.VISIBLE : View.GONE);
+        step1.addView(bioBox);
         form.addView(step1);
 
         step2 = Ui.vbox(this);
@@ -105,7 +125,21 @@ public class LoginActivity extends BaseActivity {
         where.setText((Api.isLan() ? "사내망으로 연결" : "외부(work.hanil-steel.com)로 연결") + " · 앱 v" + BuildConfig.VERSION_NAME);
         col.addView(where);
         setBody(sv);
-        if (id.getText().length() > 0) pw.requestFocus();
+        if (BioLogin.on(this)) {
+            //  화면이 뜨자마자 지문을 묻는다 — 보통은 손가락 한 번으로 끝
+            sv.post(this::bio);
+        } else if (id.getText().length() > 0) pw.requestFocus();
+    }
+
+    void bio() {
+        say("");
+        BioLogin.ask(this, (u, p) -> {
+            id.setText(u);
+            viaBio = true;
+            login(u, p, true);
+        }, m -> {
+            if (!m.isEmpty()) say(m);
+        });
     }
 
     void say(String s) {
@@ -120,22 +154,46 @@ public class LoginActivity extends BaseActivity {
             say("아이디와 비밀번호를 넣어 주세요");
             return;
         }
+        viaBio = false;
+        login(u, p, keep.isChecked());
+    }
+
+    void login(String u, String p, boolean k) {
         Ui.hideKeyboard(this);
         say("");
+        pendId = u;
+        pendPw = p;
         go.setEnabled(false);
         go.setText("확인하는 중…");
-        boolean k = keep.isChecked();
+        if (bioBtn != null) bioBtn.setEnabled(false);
         run(() -> Api.login(u, p, k), r -> {
+            if (bioBtn != null) bioBtn.setEnabled(true);
             go.setEnabled(true);
             go.setText("로그인");
             getSharedPreferences("hanil", MODE_PRIVATE).edit().putString("lastId", u).apply();
             done(r);
         }, e -> {
+            if (bioBtn != null) bioBtn.setEnabled(true);
             go.setEnabled(true);
             go.setText("로그인");
             say(e.getMessage());
             return true;
         });
+    }
+
+    /** 로그인이 끝까지 됐을 때 — 지문 로그인용으로 잠가 두거나(체크) 지운다 */
+    void remember() {
+        if (viaBio) return;                       //  지문으로 들어왔으면 저장된 것이 그대로 맞다
+        if (bioBox.getVisibility() != View.VISIBLE) return;
+        if (bioBox.isChecked()) {
+            if (BioLogin.save(this, pendId, pendPw)) {
+                getSharedPreferences(BioLogin.PREF, MODE_PRIVATE).edit().putBoolean("declined", false).apply();
+                toast("다음부터 지문 · 화면 잠금으로 로그인합니다");
+            }
+        } else {
+            BioLogin.off(this);
+            getSharedPreferences(BioLogin.PREF, MODE_PRIVATE).edit().putBoolean("declined", true).apply();
+        }
     }
 
     void doTwoFa() {
@@ -157,6 +215,8 @@ public class LoginActivity extends BaseActivity {
 
     void done(String r) {
         if (r.isEmpty()) {
+            remember();
+            pendPw = "";
             ok();
         } else if (r.equals("2fa")) {
             step1.setVisibility(View.GONE);
@@ -165,10 +225,19 @@ public class LoginActivity extends BaseActivity {
             say("");
             code.requestFocus();
         } else if (r.startsWith("web:")) {
+            remember();
+            pendPw = "";
             //  비밀번호 바꾸기처럼 포털 화면에서 마저 해야 하는 일
             startActivity(new Intent(this, WebActivity.class).putExtra("embed", true).putExtra("path", r.substring(4)));
             ok();
         } else {
+            if (viaBio) {
+                //  저장한 비밀번호로 안 된다 = 비밀번호가 바뀌었다 → 지우고 새로 받는다
+                BioLogin.off(this);
+                viaBio = false;
+                if (bioBtn != null) bioBtn.setVisibility(View.GONE);
+                r = "비밀번호가 바뀐 것 같습니다 — 새 비밀번호로 한 번 로그인해 주세요.\n(" + r + ")";
+            }
             say(r);
             pw.setText("");
             if (step2.getVisibility() == View.VISIBLE) {

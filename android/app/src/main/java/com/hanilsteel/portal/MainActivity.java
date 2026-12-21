@@ -486,6 +486,27 @@ public class MainActivity extends BaseActivity {
                 toast("결재 알림을 켰습니다");
             }
         });
+        if (BioLogin.on(this)) {
+            items.add("🔐 지문 로그인 끄기");
+            acts.add(() -> confirm("지문 로그인 끄기", "이 폰에 잠가 둔 로그인 정보를 지웁니다.\n다음부터는 비밀번호로 로그인합니다.", "끄기", () -> {
+                BioLogin.off(this);
+                getSharedPreferences(BioLogin.PREF, MODE_PRIVATE).edit().putBoolean("declined", true).apply();
+                toast("지문 로그인을 껐습니다");
+            }));
+        } else if (BioLogin.can(this)) {
+            items.add("🔐 지문 로그인 켜기");
+            acts.add(() -> confirm("지문 로그인 켜기", "로그아웃한 뒤 비밀번호로 한 번 로그인하면 켜집니다\n(「다음부터 지문 · 화면 잠금으로 로그인」 체크).\n\n지금 로그아웃할까요?", "로그아웃", () -> {
+                getSharedPreferences(BioLogin.PREF, MODE_PRIVATE).edit().putBoolean("declined", false).apply();
+                run(() -> {
+                    Api.logout();
+                    return true;
+                }, r -> {
+                    ChatWatch.stop(this);
+                    home = null;
+                    load();
+                });
+            }));
+        }
         items.add("🔁 새 판 확인");
         acts.add(() -> {
             lastUpdateCheck = 0;
