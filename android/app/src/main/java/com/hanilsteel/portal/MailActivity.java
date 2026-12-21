@@ -310,7 +310,11 @@ public class MailActivity extends BaseActivity {
 
     @SuppressLint("SetJavaScriptEnabled")
     View detail(JSONObject m) {
+        //  📜 머리(받는 사람·첨부)와 본문을 **한 번에** 내려가게 — 예전엔 머리가 길면 본문 칸이 작아져 다 안 보였다
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setFillViewport(true);
         LinearLayout col = Ui.vbox(this);
+        sv.addView(col);
         LinearLayout head = Ui.vbox(this);
         int p = Ui.dp(this, 14);
         head.setPadding(p, p, p, Ui.dp(this, 8));
@@ -356,7 +360,7 @@ public class MailActivity extends BaseActivity {
         col.addView(head);
         col.addView(Ui.line(this));
 
-        WebView w = new WebView(this);
+        FitWebView w = new FitWebView(this, 200);
         WebSettings s = w.getSettings();
         s.setJavaScriptEnabled(false);          //  ⚠ 메일 속 스크립트는 돌리지 않는다
         s.setLoadWithOverviewMode(true);
@@ -399,8 +403,8 @@ public class MailActivity extends BaseActivity {
                 + "table{max-width:100%}blockquote{margin:6px 0;padding-left:10px;border-left:3px solid #ddd;color:#555}</style></head><body>"
                 + body + "</body></html>";
         w.loadDataWithBaseURL(Api.base + "/", doc, "text/html", "utf-8", null);
-        col.addView(w, new LinearLayout.LayoutParams(-1, 0, 1f));
-        return col;
+        col.addView(w, new LinearLayout.LayoutParams(-1, Ui.dp(this, 200)));
+        return sv;
     }
 
     static String esc(String s) {

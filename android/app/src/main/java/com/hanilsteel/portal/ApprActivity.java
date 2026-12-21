@@ -431,7 +431,8 @@ public class ApprActivity extends BaseActivity {
         big.setOnClickListener(v -> openWeb("/api/appr/" + id + "/print"));
         ph.addView(big);
         pc.addView(ph, Ui.fillW());
-        WebView wv = new WebView(this);
+        //  📜 고정 높이였을 때는 긴 문서 아랫부분이 안 보였다 — 내용만큼 늘려 화면 전체가 한 번에 내려가게
+        FitWebView wv = new FitWebView(this, 240);
         WebSettings ws = wv.getSettings();
         ws.setJavaScriptEnabled(true);
         ws.setUseWideViewPort(true);
@@ -455,8 +456,7 @@ public class ApprActivity extends BaseActivity {
                 view.evaluateJavascript("(function(){var s=document.createElement('style');s.textContent='.noprint,.ppbar{display:none!important}html,body{margin:0!important;background:#fff!important}';document.head.appendChild(s);})()", null);
             }
         });
-        int paperH = (int) (getResources().getDisplayMetrics().heightPixels * (split.wide ? 0.75 : 0.62));
-        pc.addView(wv, new LinearLayout.LayoutParams(-1, paperH));
+        pc.addView(wv, new LinearLayout.LayoutParams(-1, Ui.dp(this, 240)));
         wv.loadUrl(Api.url("/api/appr/" + id + "/print"));
         Ui.add(col, pc, 10);
 
