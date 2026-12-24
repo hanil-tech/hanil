@@ -160,6 +160,7 @@ public class WebActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        BioLock.hook(getApplication());
         setContentView(R.layout.activity_main);
         web = findViewById(R.id.web);
         swipe = findViewById(R.id.swipe);
@@ -1215,6 +1216,7 @@ public class WebActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        BioLock.check(this);
         web.onResume();
         resumed = true;
         ChatWatch.viewingChat = chatPath.startsWith("/chat");

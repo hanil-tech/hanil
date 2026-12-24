@@ -83,6 +83,7 @@ public abstract class BaseActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        BioLock.hook(getApplication());
         Api.base(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         if (Build.VERSION.SDK_INT >= 27) {
@@ -155,6 +156,13 @@ public abstract class BaseActivity extends AppCompatActivity {
     }
 
     /** 뒤로를 눌렀을 때 — 스스로 처리했으면 true(예: 폰에서 자세히 → 목록) */
+    @Override
+    protected void onResume() {
+        super.onResume();
+        //  🔐 지문 로그인을 켰으면 — 앱으로 돌아올 때 잠금(로그인 화면은 스스로 묻는다)
+        if (!(this instanceof LoginActivity)) BioLock.check(this);
+    }
+
     boolean onBack() {
         return false;
     }

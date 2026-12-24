@@ -158,6 +158,13 @@ final class BioLogin {
             public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) {
                 ok.run();
             }
+
+            @Override
+            public void onAuthenticationError(int code, CharSequence msg) {
+                if (code == BiometricPrompt.ERROR_USER_CANCELED || code == BiometricPrompt.ERROR_CANCELED
+                        || code == BiometricPrompt.ERROR_NEGATIVE_BUTTON) return;
+                android.widget.Toast.makeText(a, "지문 확인이 안 됐습니다: " + msg + " (" + code + ")", android.widget.Toast.LENGTH_LONG).show();
+            }
         }).authenticate(info);
     }
 }

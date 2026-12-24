@@ -86,37 +86,8 @@ public class MainActivity extends BaseActivity {
         splash("연결하는 중…");
         takePath(getIntent());
         connect();
-        if (b == null && BioLogin.on(this)) lockScreen();
     }
 
-    /*  🔐 지문 로그인을 켠 폰은 **앱을 새로 열 때마다** 지문(또는 화면 잠금)을 묻는다.
-     *   ⚠ 「로그인 유지」 때문에 로그인 화면이 거의 안 떠서, 켜 놓아도 지문을 물을 일이 없었다(사용자 「로그인 화면이 안 떠」).
-     *   ⭐ 폰 잠금 풀듯이: 덮개를 씌우고 지문이 맞으면 걷는다. 뒤에서는 그동안 포털 연결을 계속한다. */
-    void lockScreen() {
-        android.view.ViewGroup top = findViewById(android.R.id.content);
-        LinearLayout cover = Ui.vbox(this);
-        cover.setBackgroundColor(Ui.BG);
-        cover.setGravity(Gravity.CENTER);
-        cover.setClickable(true);
-        int p = Ui.dp(this, 28);
-        cover.setPadding(p, p, p, p);
-        android.widget.ImageView logo = new android.widget.ImageView(this);
-        logo.setImageResource(R.drawable.splash_logo);
-        cover.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 84), Ui.dp(this, 84)));
-        TextView t = Ui.text(this, "한일특장 포털", 22, Ui.INK, true);
-        t.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 4));
-        cover.addView(t);
-        cover.addView(Ui.mute(this, BioLogin.savedId(this) + " · 지문 · 화면 잠금으로 열기"));
-        Runnable ask = () -> BioLogin.confirm(this, "한일특장 포털 열기", () -> top.removeView(cover));
-        TextView open = Ui.button(this, "🔐  열기", true, v -> ask.run());
-        open.setTextSize(17);
-        open.setMinHeight(Ui.dp(this, 56));
-        LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(-1, -2);
-        op.topMargin = Ui.dp(this, 26);
-        cover.addView(open, op);
-        top.addView(cover, new android.widget.FrameLayout.LayoutParams(-1, -1));
-        cover.post(ask);
-    }
 
     //  🔔 쪽지 알림을 눌러 켰으면 — 첫 화면을 그린 뒤 그 대화방(포털 메신저)을 연다
     String pendingPath;
@@ -601,6 +572,7 @@ public class MainActivity extends BaseActivity {
             //  지문(또는 화면 잠금)으로 이 폰 주인인지 한 번 확인한 뒤 잠가 둔다
             BioLogin.confirm(this, "지문 로그인 켜기", () -> {
                 if (BioLogin.save(this, id, pv)) {
+                    BioLock.unlock();
                     getSharedPreferences(BioLogin.PREF, MODE_PRIVATE).edit().putBoolean("declined", false).apply();
                     alert("지문 로그인을 켰습니다", "다음에 로그인이 필요할 때 지문 · 얼굴 · 화면 잠금만 물어봅니다.\n비밀번호가 틀렸거나 바뀌면 그때 한 번 다시 묻습니다.");
                     draw();

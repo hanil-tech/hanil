@@ -183,6 +183,7 @@ public class LoginActivity extends BaseActivity {
 
     /** 로그인이 끝까지 됐을 때 — 지문 로그인용으로 잠가 두거나(체크) 지운다 */
     void remember() {
+        BioLock.unlock();                         //  방금 로그인으로 본인을 확인했다 — 앱 잠금도 함께 푼다
         if (viaBio) return;                       //  지문으로 들어왔으면 저장된 것이 그대로 맞다
         if (bioBox.getVisibility() != View.VISIBLE) return;
         if (bioBox.isChecked()) {
