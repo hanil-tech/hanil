@@ -221,6 +221,8 @@ final class Api {
             throw new Err(401, "로그인이 필요합니다.", j);
         }
         if (r.code >= 400) {
+            String bw = blockWhy(r);
+            if (bw != null) throw new Err(r.code, bw, j);
             String m = j.optString("error", "");
             if (m.isEmpty()) {
                 if (r.code == 401) m = "로그인이 필요합니다.";
@@ -346,7 +348,26 @@ final class Api {
         return afterLogin(form("/2fa", "code", code));
     }
 
+    /*  🛡 2026-12-24 사용자 「외부에서 접속이 안 되는 것 같은데」
+     *   포털 보안 설정(접속 위치 · 나라 제한, 사내 전용 화면)에 막히면 포털은 403 과 「접속이 제한되었습니다」 화면을 준다.
+     *   예전엔 앱이 「포털이 자료 대신 화면을 보냈습니다」·「로그인하지 못했습니다 (403)」로만 말해 무엇이 문제인지 몰랐다.
+     *   ⭐ 이제 그 화면을 알아보고 **무엇이 막았는지 · 어느 접속 위치(IP)인지**를 그대로 말한다. */
+    static String blockWhy(Res r) {
+        if (r == null || r.code != 403) return null;
+        String t = r.text == null ? "" : r.text;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("접속 위치 ([0-9a-fA-F.:]+)").matcher(t);
+        String ip = m.find() ? m.group(1) : "";
+        if (t.contains("접속이 제한되었습니다") || t.contains("이 위치에서는 접속할 수 없습니다"))
+            return "포털 보안 설정에 막혔습니다 — 지금 접속 위치" + (ip.isEmpty() ? "" : "(" + ip + ")") + "에서는 포털을 열 수 없게 되어 있습니다.\n"
+                    + "회사 와이파이로 붙거나, 관리자에게 포털 「보안 설정 → 접속 허용 · 나라 제한」을 확인해 달라고 해 주세요.";
+        if (t.contains("사내에서만"))
+            return "이 화면은 포털 설정상 사내(회사 와이파이)에서만 열립니다." + (ip.isEmpty() ? "" : " (접속 위치 " + ip + ")");
+        return null;
+    }
+
     static String afterLogin(Res r) {
+        String bw = blockWhy(r);
+        if (bw != null) return bw;
         String loc = r.location;
         if (r.code == 200 && r.text.contains("name=\"code\"")) return "2fa";
         if (loc.contains("err=")) {

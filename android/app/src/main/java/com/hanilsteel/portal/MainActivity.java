@@ -276,6 +276,18 @@ public class MainActivity extends BaseActivity {
         JSONArray ms = Api.arr(home, "menus");
         String[][] groups = {{"main", "주요 업무"}, {"prod", "생산 관리"}, {"biz", "판매 · 구매"}, {"sub", "찾아보기"}, {"admin", "관리자"}, {"etc", "그 밖에"}};
         boolean any = false;
+        //  🔔 결재 알림이 폰에서 막혀 있으면 — 맨 위에 빨간 안내(사용자 「결재 올라오면 알람이 안 떠」)
+        if (getSharedPreferences("hanil", MODE_PRIVATE).getBoolean("apprNotify", true) && !notiOk()) {
+            LinearLayout nc = Ui.card(this);
+            nc.setBackground(Ui.box(Ui.RED_BG, 14, Ui.RED, this));
+            nc.addView(Ui.text(this, "🔕 폰에서 이 앱의 알림이 꺼져 있습니다", 16, Ui.RED, true));
+            nc.addView(Ui.text(this, "결재 문서가 와도 알림이 안 뜹니다. 아래 단추 → 「알림 허용」을 켜 주세요.", 13.5f, Ui.TEXT, false));
+            TextView fix = Ui.button(this, "🔔 알림 켜러 가기", true, v -> openNotiSettings());
+            Ui.add(nc, fix, 10);
+            LinearLayout.LayoutParams np = Ui.fillW();
+            np.setMargins(Ui.dp(this, 5), 0, Ui.dp(this, 5), Ui.dp(this, 14));
+            page.addView(nc, np);
+        }
         //  🔐 지문 로그인 권하기 — 로그인 유지 때문에 로그인 화면을 못 보는 분이 많다(2026-12-21 「로그인 화면이 안 떠」)
         SharedPreferences bsp = getSharedPreferences(BioLogin.PREF, MODE_PRIVATE);
         if (BioLogin.can(this) && !BioLogin.on(this) && !bsp.getBoolean("declined", false)) {
@@ -471,8 +483,17 @@ public class MainActivity extends BaseActivity {
         if (home != null) {
             loadBadges();
             checkUpdate();
+            //  알림 설정에서 돌아왔으면 빨간 안내를 걷거나 다시 띄운다
+            boolean ok = notiOk();
+            if (ok != lastNotiOk) {
+                lastNotiOk = ok;
+                draw();
+                if (ok) startChatNotify();
+            }
         }
     }
+
+    boolean lastNotiOk = true;
 
     // ── ⋮ 메뉴 ───────────────────────────────────────────────
     void menu() {
@@ -541,6 +562,33 @@ public class MainActivity extends BaseActivity {
                 + (home != null && !Api.s(home, "portal").isEmpty() ? "\n포털 v" + Api.s(home, "portal") : "")
                 + "\n\n안드로이드 전용 화면 — 메일·자재·입고·출고·품번·도면·생산"));
         new AlertDialog.Builder(this).setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run()).show();
+    }
+
+    /** 앱 알림 · 「전자결재」 알림 칸이 폰에서 켜져 있나 */
+    boolean notiOk() {
+        try {
+            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false;
+            androidx.core.app.NotificationManagerCompat nm = androidx.core.app.NotificationManagerCompat.from(this);
+            if (!nm.areNotificationsEnabled()) return false;
+            if (Build.VERSION.SDK_INT >= 26) {
+                ChatWatch.channels(this);
+                android.app.NotificationChannel ch = ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE)).getNotificationChannel(ChatWatch.CH_APPR);
+                if (ch != null && ch.getImportance() == android.app.NotificationManager.IMPORTANCE_NONE) return false;
+            }
+            return true;
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    void openNotiSettings() {
+        try {
+            Intent i = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            i.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName());
+            startActivity(i);
+        } catch (Exception e) {
+            startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + getPackageName())));
+        }
     }
 
     /** 🔐 로그아웃 없이 지문 로그인 켜기 — 비밀번호를 한 번 받아 폰 보안 칩 열쇠로 잠가 둔다 */

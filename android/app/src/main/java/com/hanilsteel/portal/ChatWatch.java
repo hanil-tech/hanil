@@ -195,13 +195,17 @@ public class ChatWatch extends Service {
             stopSelf();
             return;
         }
+        /*  🐞 2026-12-24 사용자 「결재 올라오면 핸드폰 알람이 안 떠」
+         *   ⚠⚠ 예전엔 메신저 목록(/api/chat/channels)이 **먼저 대답해야** 결재도 봤다. 그런데 그 주소는
+         *     포털 「메신저(chat)」 권한이 있어야 열린다(apiLevel('chat')) — 권한이 없는 직원은 403 이라
+         *     **결재 확인이 한 번도 안 돌았다.**
+         *   ⭐ 이제 어느 주소(사내망/외부)로 붙을지는 **로그인만 보면 되는 곳**(/api/my-perms)으로 정하고,
+         *     결재와 메신저를 **따로** 본다 — 하나가 막혀도 다른 하나는 돈다. */
         String base = null;
-        String body = null;
         //  ⭐ 마지막으로 붙었던 곳부터(회사 와이파이 ↔ 밖) — 로그인 쿠키는 주소마다 따로다
         String last = getSharedPreferences("hanil", MODE_PRIVATE).getString("base", Api.WAN);
         for (String b : new String[]{last, last.equals(Api.LAN) ? Api.WAN : Api.LAN}) {
-            body = get(b + "/api/chat/channels", b.equals(Api.LAN) ? 1500 : 5000);
-            if (body != null) {
+            if (get(b + "/api/my-perms", b.equals(Api.LAN) ? 1500 : 5000) != null) {
                 base = b;
                 break;
             }
@@ -215,6 +219,8 @@ public class ChatWatch extends Service {
             }
         }
         if (!chatOn) return;
+        String body = get(base + "/api/chat/channels", base.equals(Api.LAN) ? 1500 : 5000);
+        if (body == null) return;           //  메신저 권한이 없거나 잠시 못 받음 — 결재는 위에서 이미 봤다
         JSONObject o = new JSONObject(body);
         JSONArray chans = o.optJSONArray("channels");
         if (chans == null) return;
@@ -270,7 +276,7 @@ public class ChatWatch extends Service {
             now.add(id);
             if (seen.contains(id) || first || viewingAppr) continue;
             notifyAppr(d.optInt("id"), "✍ 결재할 문서가 왔습니다" + (n > 1 ? "  (" + n + "건 대기)" : ""),
-                    d.optString("title") + "\n" + d.optString("kind") + " · 기안 " + d.optString("created_by"));
+                    d.optString("title") + "\n" + d.optString("kind") + " · 기안 " + d.optString("created_by"), "✍ 결재하러 가기");
         }
         //  내 차례가 지나간 문서는 알림을 걷는다(PC 에서 결재했으면)
         for (String id : seen) if (!now.contains(id)) NotificationManagerCompat.from(this).cancel(3000 + Integer.parseInt(id));
@@ -291,8 +297,8 @@ public class ChatWatch extends Service {
             if (st.equals(was)) continue;
             ed.putString(key, st);
             if (first) continue;        //  처음 돌 때는 지난 문서로 알림을 쏟지 않는다
-            if ("approved".equals(st)) notifyAppr(d.optInt("id"), "✅ 결재가 끝났습니다", d.optString("title"));
-            else if ("rejected".equals(st)) notifyAppr(d.optInt("id"), "✕ 반려되었습니다", d.optString("title"));
+            if ("approved".equals(st)) notifyAppr(d.optInt("id"), "✅ 결재가 끝났습니다", d.optString("title"), "📄 문서 보기");
+            else if ("rejected".equals(st)) notifyAppr(d.optInt("id"), "✕ 반려되었습니다", d.optString("title"), "📄 문서 보기");
         }
         ed.putBoolean("_init", true).apply();
     }
@@ -304,7 +310,8 @@ public class ChatWatch extends Service {
         NotificationManagerCompat.from(c).cancel(3000 + id);
     }
 
-    void notifyAppr(int id, String title, String text) {
+    /** ⭐ 알림에 「결재하러 가기」 단추 — 누르면 앱이 그 문서를 바로 연다(지문 잠금이 켜져 있으면 지문 뒤에) */
+    void notifyAppr(int id, String title, String text, String button) {
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             return;
@@ -324,6 +331,8 @@ public class ChatWatch extends Service {
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setAutoCancel(true)
                 .setContentIntent(pi)
+                .addAction(0, button, pi)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .build();
         NotificationManagerCompat.from(this).notify(3000 + id, n);
     }
