@@ -376,7 +376,7 @@ public abstract class BaseActivity extends AppCompatActivity {
         }
         String low = name == null ? "" : name.toLowerCase(Locale.ROOT);
         if (low.endsWith(".pdf")) {
-            openWeb("/pdfview?src=" + Api.enc(path) + "&name=" + Api.enc(name));
+            PdfActivity.open(this, path, name);       //  앱 안 PDF 그리개 — 바깥 사이트(cdnjs) 없이
             return;
         }
         //  ⭐ 그 밖의 파일도 크롬·다른 앱으로 넘기지 않고 앱 안에서 본다(그림·엑셀·워드·글자·동영상)

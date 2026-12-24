@@ -97,7 +97,7 @@ public class MainActivity extends BaseActivity {
     void takePath(android.content.Intent i) {
         if (i == null) return;
         int doc = i.getIntExtra("doc", 0);
-        if (doc > 0) {
+        if (doc != 0) {
             pendingDoc = doc;
             i.removeExtra("doc");
         }
@@ -111,7 +111,7 @@ public class MainActivity extends BaseActivity {
     protected void onNewIntent(android.content.Intent intent) {
         super.onNewIntent(intent);
         takePath(intent);
-        if (pendingDoc > 0 && home != null) {
+        if (pendingDoc != 0 && home != null) {
             startActivity(new Intent(this, ApprActivity.class).putExtra("doc", pendingDoc));
             pendingDoc = 0;
         }
@@ -204,7 +204,7 @@ public class MainActivity extends BaseActivity {
             //  결재 알림이 「내가 올린 문서」를 알아보려고 이름을 적어 둔다
             String myName = Api.s(h.optJSONObject("user"), "name");
             if (!myName.isEmpty()) getSharedPreferences("hanil", MODE_PRIVATE).edit().putString("myName", myName).apply();
-            if (pendingDoc > 0) {
+            if (pendingDoc != 0) {
                 startActivity(new Intent(this, ApprActivity.class).putExtra("doc", pendingDoc));
                 pendingDoc = 0;
             }

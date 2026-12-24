@@ -107,7 +107,7 @@ public class ApprActivity extends BaseActivity {
     protected void onNewIntent(android.content.Intent i) {
         super.onNewIntent(i);
         int d = i.getIntExtra("doc", 0);
-        if (d > 0) {
+        if (d != 0) {
             wantDoc = d;
             load();
         }
@@ -138,17 +138,95 @@ public class ApprActivity extends BaseActivity {
         return false;
     }
 
+    /*  🐞 2026-12-24 사용자 「결재할 게 있는데 없다고 나와」
+     *   ⚠⚠ /api/apprdoc/list 는 **회사 전체의 최근 400건**만 훑어 내 것을 고른다 — 오래 묵은 내 차례 문서는 빠진다.
+     *     또 **발주 결재**(po_appr)는 아예 안 들어 있다.
+     *   ⭐ 「내 차례」는 포털 미결함과 **같은 창구**(/api/appr/list?box=wait — 대결·병렬 합의·발주 결재까지)로 채운다.
+     *     발주 결재는 앱 안에서 **id 를 음수**로 들고 다닌다(문서 번호와 겹치지 않게). */
+    static JSONObject fetchList() throws Exception {
+        JSONObject l = Api.get("/api/apprdoc/list");
+        JSONArray w;
+        try {
+            w = Api.arr(Api.get("/api/appr/list?box=wait"), "rows");
+        } catch (Exception e) {
+            return l;               //  미결함을 못 읽으면 예전 목록 그대로
+        }
+        //  📦 발주 결재 — ⚠ 포털 미결함(box=wait)은 없는 표(po_line)를 읽다 조용히 비어 버린다(포털 쪽 고칠 것).
+        //    그래서 발주 결재함(/api/appr/box?tab=mine)에서 따로 받아 붙인다.
+        try {
+            JSONArray pb = Api.arr(Api.get("/api/appr/box?tab=mine"), "rows");
+            JSONArray w2 = new JSONArray();
+            java.util.Set<Integer> poIn = new java.util.HashSet<>();
+            for (int i = 0; i < w.length(); i++) {
+                w2.put(w.optJSONObject(i));
+                if (w.optJSONObject(i).optInt("po") == 1) poIn.add(w.optJSONObject(i).optInt("id"));
+            }
+            for (int i = 0; i < pb.length(); i++) {
+                JSONObject r = pb.optJSONObject(i);
+                int pid = r.optInt("po_id");
+                if (pid <= 0 || poIn.contains(pid)) continue;
+                w2.put(new JSONObject().put("po", 1).put("id", pid).put("doc_no", Api.s(r, "po_no")).put("kind_label", "발주 결재")
+                        .put("title", Api.s(r, "vendor") + " 발주" + (Api.s(r, "due_date").isEmpty() ? "" : " · 납기 " + Api.s(r, "due_date")))
+                        .put("drafter_name", Api.s(r, "created_by")).put("created_at", Api.s(r, "po_date"))
+                        .put("amount", r.optDouble("amount", 0)).put("line", Api.arr(r, "line")));
+            }
+            w = w2;
+        } catch (Exception ignore) {
+            //  발주 결재함이 없는 포털이면 그만
+        }
+        JSONArray old = Api.arr(l, "mine");
+        java.util.Map<Integer, JSONObject> byId = new java.util.HashMap<>();
+        for (int i = 0; i < old.length(); i++) byId.put(old.optJSONObject(i).optInt("id"), old.optJSONObject(i));
+        JSONArray mine = new JSONArray();
+        java.util.Set<Integer> got = new java.util.HashSet<>();
+        for (int i = 0; i < w.length(); i++) {
+            JSONObject r = w.optJSONObject(i);
+            boolean po = r.optInt("po") == 1;
+            int id = po ? -r.optInt("id") : r.optInt("id");
+            if (got.contains(id)) continue;
+            got.add(id);
+            JSONObject x = !po && byId.containsKey(id) ? byId.get(id) : waitRow(r, id);
+            mine.put(x);
+        }
+        for (int i = 0; i < old.length(); i++) if (!got.contains(old.optJSONObject(i).optInt("id"))) {
+            got.add(old.optJSONObject(i).optInt("id"));
+            mine.put(old.optJSONObject(i));
+        }
+        JSONArray wt = Api.arr(l, "waiting"), wt2 = new JSONArray();
+        for (int i = 0; i < wt.length(); i++) if (!got.contains(wt.optJSONObject(i).optInt("id"))) wt2.put(wt.optJSONObject(i));
+        l.put("mine", mine).put("waiting", wt2);
+        return l;
+    }
+
+    static JSONObject waitRow(JSONObject r, int id) throws Exception {
+        JSONObject x = new JSONObject();
+        x.put("id", id).put("doc_no", Api.s(r, "doc_no")).put("kind_label", Api.s(r, "kind_label"))
+                .put("title", Api.s(r, "title")).put("created_by", Api.s(r, "drafter_name").isEmpty() ? Api.s(r, "drafter") : Api.s(r, "drafter_name"))
+                .put("created_at", Api.s(r, "created_at")).put("amount", r.optDouble("amount", 0)).put("status", "wait");
+        JSONArray ln = Api.arr(r, "line"), ap = new JSONArray();
+        for (int i = 0; i < ln.length(); i++) {
+            JSONObject s = ln.optJSONObject(i);
+            String role = Api.s(s, "role");
+            if ("참조".equals(role) || "작성".equals(role)) continue;
+            String st = Api.s(s, "state");
+            ap.put(new JSONObject().put("role", role).put("who", Api.s(s, "name"))
+                    .put("state", "ok".equals(st) ? "ok" : ("reject".equals(st) || "rej".equals(st)) ? "reject" : "wait"));
+        }
+        x.put("approvers", ap);
+        return x;
+    }
+
     void load() {
-        run(() -> Api.get("/api/apprdoc/list"), j -> {
+        run(ApprActivity::fetchList, j -> {
             list = j;
             //  알림으로 들어왔으면 그 문서가 있는 칸으로
-            if (wantDoc > 0) {
+            if (wantDoc != 0) {
                 for (String[] t : TABS) if (indexIn(t[0], wantDoc) >= 0) tab = t[0];
             } else if (Api.arr(j, "mine").length() == 0 && "mine".equals(tab) && openId == 0 && !started) {
                 tab = Api.arr(j, "waiting").length() > 0 ? "waiting" : "done";
             }
             drawList();
-            if (wantDoc > 0) {
+            if (wantDoc != 0) {
                 int d = wantDoc;
                 wantDoc = 0;
                 openDoc(d);
@@ -334,6 +412,14 @@ public class ApprActivity extends BaseActivity {
         openId = id;
         ChatWatch.apprSeen(this, id);
         drawList();
+        if (id < 0) {
+            run(() -> Api.get("/api/appr/doc/" + (-id)), j -> {
+                if (openId != id) return;
+                split.show(poView(j, -id));
+                if (!split.wide) setTitles("발주 결재", Api.s(j.optJSONObject("po"), "po_no"));
+            });
+            return;
+        }
         run(() -> Api.get("/api/appr/" + id), j -> {
             if (openId != id) return;
             split.show(docView(j));
@@ -429,39 +515,7 @@ public class ApprActivity extends BaseActivity {
         boolean myTurn = j.optBoolean("my_turn");
         LinearLayout outer = Ui.vbox(this);
         final String head = headHtml(j, id, myTurn);
-        WebView wv = new WebView(this);
-        WebSettings ws = wv.getSettings();
-        ws.setJavaScriptEnabled(true);
-        ws.setUseWideViewPort(true);
-        ws.setLoadWithOverviewMode(true);
-        ws.setBuiltInZoomControls(true);
-        ws.setDisplayZoomControls(false);
-        ws.setUserAgentString(Api.ua());
-        wv.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
-                String u = req.getUrl().toString();
-                if (u.startsWith("hanil:big")) {
-                    openWeb("/api/appr/" + id + "/print");
-                    return true;
-                }
-                //  종이 안 링크(첨부 등)는 앱의 파일 열기로
-                String path = u.startsWith(Api.base) ? u.substring(Api.base.length()) : u;
-                if (path.startsWith("/")) openFile(path, Api.dec(path.substring(path.lastIndexOf('/') + 1).replaceAll("\\?.*$", "")));
-                else if (u.startsWith("http")) FileViewActivity.openUrl(ApprActivity.this, u);
-                return true;
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                String js = "(function(){if(document.getElementById('hk-head'))return;"
-                        + "var s=document.createElement('style');s.textContent=" + JSONObject.quote(HEAD_CSS) + ";(document.head||document.documentElement).appendChild(s);"
-                        + "var d=document.createElement('div');d.innerHTML=" + JSONObject.quote(head) + ";"
-                        + "var b=document.body;if(b)b.insertBefore(d.firstChild,b.firstChild);})()";
-                view.evaluateJavascript(js, null);
-            }
-        });
-        wv.loadUrl(Api.url("/api/appr/" + id + "/print"));
+        WebView wv = paperView(head, "/api/appr/" + id + "/print");
         outer.addView(wv, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         // 내 차례면 아래에 큰 단추
@@ -480,6 +534,126 @@ public class ApprActivity extends BaseActivity {
             lb.leftMargin = q;
             ab.addView(back, lb);
             LinearLayout.LayoutParams lo = new LinearLayout.LayoutParams(0, bh, 1.6f);
+            lo.leftMargin = q;
+            ab.addView(ok, lo);
+            View sep = new View(this);
+            sep.setBackgroundColor(Ui.LINE);
+            outer.addView(sep, new LinearLayout.LayoutParams(-1, 1));
+            outer.addView(ab, Ui.fillW());
+        }
+        return outer;
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    WebView paperView(final String head, final String printPath) {
+        WebView wv = new WebView(this);
+        WebSettings ws = wv.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setUseWideViewPort(true);
+        ws.setLoadWithOverviewMode(true);
+        ws.setBuiltInZoomControls(true);
+        ws.setDisplayZoomControls(false);
+        ws.setUserAgentString(Api.ua());
+        wv.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                String u = req.getUrl().toString();
+                if (u.startsWith("hanil:big")) {
+                    openWeb(printPath);
+                    return true;
+                }
+                //  종이 안 링크(첨부 등)는 앱의 파일 열기로
+                String path = u.startsWith(Api.base) ? u.substring(Api.base.length()) : u;
+                if (path.startsWith("/")) openFile(path, Api.dec(path.substring(path.lastIndexOf('/') + 1).replaceAll("\\?.*$", "")));
+                else if (u.startsWith("http")) FileViewActivity.openUrl(ApprActivity.this, u);
+                return true;
+            }
+
+            //  🐞 종이를 못 받으면(권한·접속 제한·포털 오류) 흰 화면 대신 까닭을 보인다 — 「화면이 안 나와」
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest req, android.webkit.WebResourceResponse res) {
+                if (!req.isForMainFrame()) return;
+                int c = res.getStatusCode();
+                view.loadDataWithBaseURL(Api.base, "<html><body style='font-family:sans-serif;padding:16px'><p style='color:#DC2626;font-weight:700'>문서 종이를 불러오지 못했습니다 (" + c + ")</p>"
+                        + "<p style='color:#6B7280'>" + (c == 403 ? "이 문서를 볼 권한이 없거나, 포털 보안 설정(접속 위치 제한)에 막혔습니다." : c == 404 ? "포털에 이 문서가 없습니다." : "포털이 잠시 대답하지 못했습니다. 위 ⟳ 로 다시 해 보세요.") + "</p></body></html>", "text/html", "utf-8", null);
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest req, android.webkit.WebResourceError err) {
+                if (!req.isForMainFrame()) return;
+                view.loadDataWithBaseURL(Api.base, "<html><body style='font-family:sans-serif;padding:16px'><p style='color:#DC2626;font-weight:700'>문서 종이를 불러오지 못했습니다</p><p style='color:#6B7280'>"
+                        + h(String.valueOf(err.getDescription())) + " — 인터넷·와이파이를 확인하고 위 ⟳ 로 다시 해 보세요.</p></body></html>", "text/html", "utf-8", null);
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                String js = "(function(){if(document.getElementById('hk-head'))return;"
+                        + "var s=document.createElement('style');s.textContent=" + JSONObject.quote(HEAD_CSS) + ";(document.head||document.documentElement).appendChild(s);"
+                        + "var d=document.createElement('div');d.innerHTML=" + JSONObject.quote(head) + ";"
+                        + "var b=document.body;if(b)b.insertBefore(d.firstChild,b.firstChild);})()";
+                view.evaluateJavascript(js, null);
+            }
+        });
+        wv.loadUrl(Api.url(printPath));
+        return wv;
+    }
+
+    // ══════════════ 📦 발주 결재(구매 발주서) ══════════════
+    View poView(JSONObject j, int poId) {
+        JSONObject po = j.optJSONObject("po");
+        boolean myTurn = j.optBoolean("my_turn");
+        String st = Api.s(po, "appr_state");
+        StringBuilder b = new StringBuilder("<div id=hk-head><div class=hk-row>");
+        if (myTurn) b.append(tagH("내 차례", "#DC2626", "#FEF2F2"));
+        else if ("rej".equals(st) || "reject".equals(st)) b.append(tagH("반려", "#DC2626", "#FEF2F2"));
+        else if ("wait".equals(st)) b.append(tagH("결재 중", "#2954A5", "#EEF3FD"));
+        else b.append(tagH("결재 완료", "#15803D", "#F0FDF4"));
+        b.append("<span class=hk-m>").append(h(ItemsActivity.join(" · ", "발주 결재", Api.s(po, "po_no")))).append("</span></div>");
+        b.append("<div class=hk-title>").append(h(Api.s(po, "vendor"))).append(" 발주서</div>");
+        b.append("<div class=hk-m>👤 ").append(h(Api.s(po, "created_by"))).append(" · 발주 ").append(h(Api.s(po, "po_date")))
+                .append(Api.s(po, "due_date").isEmpty() ? "" : " · 납기 " + h(Api.s(po, "due_date"))).append("</div>");
+        if (Api.n(j, "total") > 0) b.append("<div class=hk-amt>💰 ").append(h(Ui.won(Api.n(j, "total")))).append(" <span class=hk-m>(공급가 ")
+                .append(h(Ui.won(Api.n(j, "supply")))).append(" + 부가세 ").append(h(Ui.won(Api.n(j, "vat")))).append(")</span></div>");
+        StringBuilder line = new StringBuilder(), notes = new StringBuilder();
+        JSONArray ln = Api.arr(j, "line");
+        boolean nowShown = false;
+        for (int i = 0; i < ln.length(); i++) {
+            JSONObject x = ln.optJSONObject(i);
+            String s2 = Api.s(x, "state"), nm = Api.s(x, "name"), role = Api.s(x, "role");
+            if ("ok".equals(s2)) line.append(tagH("✓ " + role + " " + nm, "#15803D", "#F0FDF4"));
+            else if ("rej".equals(s2) || "reject".equals(s2)) line.append(tagH("✕ " + role + " " + nm, "#DC2626", "#FEF2F2"));
+            else if (!nowShown && "wait".equals(st)) { nowShown = true; line.append(tagH("● " + role + " " + nm, "#FFFFFF", "#2954A5")); }
+            else line.append(tagH("○ " + role + " " + nm, "#6B7280", "#F4F6FA"));
+            if (!Api.s(x, "memo").isEmpty()) notes.append("<div class=hk-note><b>").append(h(nm)).append("</b> — ").append(h(Api.s(x, "memo"))).append("</div>");
+        }
+        if (line.length() > 0) b.append("<div class=hk-line>").append(line).append("</div>");
+        if (notes.length() > 0) b.append("<div class=hk-box><div class=hk-h>💬 결재 의견</div>").append(notes).append("</div>");
+        if (!Api.s(po, "memo").isEmpty()) b.append("<div class=hk-box><div class=hk-h>📝 메모</div>").append(h(Api.s(po, "memo"))).append("</div>");
+        JSONArray it = Api.arr(j, "items");
+        if (it.length() > 0) {
+            b.append("<div class=hk-box><div class=hk-h>📦 품목 ").append(it.length()).append("개</div>");
+            for (int i = 0; i < it.length(); i++) {
+                JSONObject x = it.optJSONObject(i);
+                double q = x.optDouble("qty", 0), pr = x.optDouble("price", 0);
+                b.append("<div class=hk-note><b>").append(h(ItemsActivity.join(" ", Api.s(x, "part_no"), Api.s(x, "part_name")))).append("</b>")
+                        .append(Api.s(x, "spec").isEmpty() ? "" : " <span class=hk-m>" + h(Api.s(x, "spec")) + "</span>")
+                        .append("<br><span class=hk-m>").append(h(Ui.num(q) + Api.s(x, "unit") + " × " + Ui.won(pr) + " = " + Ui.won(Math.round(q * pr)))).append("</span></div>");
+            }
+            b.append("</div>");
+        }
+        b.append("<div class=hk-paper><span>📄 발주서</span><a href=\"hanil:big\">🔍 크게 보기</a></div></div>");
+        LinearLayout outer = Ui.vbox(this);
+        outer.addView(paperView(b.toString(), "/po/print/" + poId), new LinearLayout.LayoutParams(-1, 0, 1f));
+        if (myTurn) {
+            LinearLayout ab = Ui.hbox(this);
+            ab.setBackgroundColor(Color.WHITE);
+            int q = Ui.dp(this, 10);
+            ab.setPadding(q, q, q, q);
+            int bh = Ui.dp(this, 54);
+            ab.addView(Ui.dangerButton(this, "반려", v -> act(-poId, "reject")), new LinearLayout.LayoutParams(0, bh, 1));
+            TextView ok = Ui.button(this, "✓ 승인", true, v -> act(-poId, "ok"));
+            ok.setTextSize(18);
+            LinearLayout.LayoutParams lo = new LinearLayout.LayoutParams(0, bh, 2f);
             lo.leftMargin = q;
             ab.addView(ok, lo);
             View sep = new View(this);
@@ -540,10 +714,12 @@ public class ApprActivity extends BaseActivity {
      *     아직 내 차례면 「한 번 더」라고 분명히 말하고 그 문서를 새로 연다(다음 칸 이름과 함께). */
     void send(int id, String kind, String cm) {
         run(() -> {
-            JSONObject r = Api.post("/api/appr/" + id + "/act", new JSONObject().put("act", kind).put("comment", cm));
+            JSONObject r = id < 0
+                    ? Api.post("/api/po/" + (-id) + "/appr-act", new JSONObject().put("ok", "ok".equals(kind)).put("memo", cm))
+                    : Api.post("/api/appr/" + id + "/act", new JSONObject().put("act", kind).put("comment", cm));
             JSONObject out = new JSONObject().put("r", r);
-            try { out.put("list", Api.get("/api/apprdoc/list")); } catch (Exception ignore) { }
-            try { out.put("doc", Api.get("/api/appr/" + id)); } catch (Exception ignore) { }
+            try { out.put("list", fetchList()); } catch (Exception ignore) { }
+            try { out.put("doc", Api.get(id < 0 ? "/api/appr/doc/" + (-id) : "/api/appr/" + id)); } catch (Exception ignore) { }
             return out;
         }, o -> {
             feedback(true);
@@ -562,7 +738,7 @@ public class ApprActivity extends BaseActivity {
                         + (role.isEmpty() ? "" : " (「" + role + "」)") + ".\n아래 단추로 한 번 더 결재해 주세요.");
                 openId = id;
                 drawList();
-                split.show(docView(doc));
+                split.show(id < 0 ? poView(doc, -id) : docView(doc));
                 return;
             }
             toast("ok".equals(kind) ? ("done".equals(st) ? "승인했습니다 — 결재가 끝났습니다" : "승인했습니다 — 다음 결재자에게 넘어갔습니다")
@@ -580,7 +756,7 @@ public class ApprActivity extends BaseActivity {
                 if (x == id) after = true;
             }
             if (next == 0) for (int i = 0; i < mine.length(); i++) if (mine.optJSONObject(i).optInt("id") != id) { next = mine.optJSONObject(i).optInt("id"); break; }
-            if (next > 0) {
+            if (next != 0) {
                 openDoc(next);
             } else {
                 openId = 0;

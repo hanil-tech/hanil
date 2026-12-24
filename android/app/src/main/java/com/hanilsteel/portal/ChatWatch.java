@@ -268,18 +268,39 @@ public class ChatWatch extends Service {
         boolean first = !sp.getBoolean("_init", false);
         java.util.Set<String> seen = new java.util.HashSet<>(sp.getStringSet("mine", new java.util.HashSet<>()));
         java.util.Set<String> now = new java.util.HashSet<>();
-        JSONArray mine = o.optJSONArray("mine");
+        /*  🐞 2026-12-24 「결재할 게 있는데 없다고 나와」 — 포털 미결함과 **같은 창구**(/api/appr/list?box=wait)로 센다.
+         *   그래야 오래 묵은 문서 · 대결 · **발주 결재**도 알림이 뜬다. 못 읽으면 예전 목록(mine)으로. */
+        JSONArray mine = null;
+        String wb = get(base + "/api/appr/list?box=wait", base.equals(Api.LAN) ? 1500 : 5000);
+        if (wb != null) try { mine = new JSONObject(wb).optJSONArray("rows"); } catch (Exception ignore) { }
+        if (mine == null) mine = o.optJSONArray("mine");
+        //  📦 발주 결재 — 포털 미결함에 안 들어오므로(포털 버그) 발주 결재함에서 따로
+        String pb = get(base + "/api/appr/box?tab=mine", base.equals(Api.LAN) ? 1500 : 5000);
+        if (pb != null && mine != null) try {
+            JSONArray pr = new JSONObject(pb).optJSONArray("rows");
+            for (int i = 0; pr != null && i < pr.length(); i++) {
+                JSONObject r = pr.getJSONObject(i);
+                boolean dup = false;
+                for (int k = 0; k < mine.length(); k++) if (mine.getJSONObject(k).optInt("po") == 1 && mine.getJSONObject(k).optInt("id") == r.optInt("po_id")) dup = true;
+                if (!dup) mine.put(new JSONObject().put("po", 1).put("id", r.optInt("po_id")).put("kind_label", "발주 결재")
+                        .put("title", r.optString("vendor") + " 발주서 " + r.optString("po_no")).put("created_by", r.optString("created_by")));
+            }
+        } catch (Exception ignore) { }
         int n = mine == null ? 0 : mine.length();
         for (int i = 0; i < n; i++) {
             JSONObject d = mine.getJSONObject(i);
-            String id = String.valueOf(d.optInt("id"));
+            boolean po = d.optInt("po") == 1;
+            int key = po ? -d.optInt("id") : d.optInt("id");
+            String id = String.valueOf(key);
             now.add(id);
             if (seen.contains(id) || first || viewingAppr) continue;
-            notifyAppr(d.optInt("id"), "✍ 결재할 문서가 왔습니다" + (n > 1 ? "  (" + n + "건 대기)" : ""),
-                    d.optString("title") + "\n" + d.optString("kind") + " · 기안 " + d.optString("created_by"), "✍ 결재하러 가기");
+            String by = d.optString("created_by", d.optString("drafter_name", ""));
+            String kind = d.optString("kind_label", d.optString("kind"));
+            notifyAppr(key, "✍ 결재할 문서가 왔습니다" + (n > 1 ? "  (" + n + "건 대기)" : ""),
+                    d.optString("title") + "\n" + kind + (by.isEmpty() ? "" : " · 기안 " + by), "✍ 결재하러 가기");
         }
         //  내 차례가 지나간 문서는 알림을 걷는다(PC 에서 결재했으면)
-        for (String id : seen) if (!now.contains(id)) NotificationManagerCompat.from(this).cancel(3000 + Integer.parseInt(id));
+        for (String id : seen) if (!now.contains(id)) try { apprSeen(this, Integer.parseInt(id)); } catch (Exception ignore) { }
         ed.putStringSet("mine", now);
         //  내가 올린 문서 — 끝나면(승인 완료·반려) 한 번 알린다
         String me = getSharedPreferences("hanil", MODE_PRIVATE).getString("myName", "");
@@ -307,7 +328,12 @@ public class ChatWatch extends Service {
 
     /** 앱에서 처리했으면 그 알림을 걷는다 */
     static void apprSeen(Context c, int id) {
-        NotificationManagerCompat.from(c).cancel(3000 + id);
+        NotificationManagerCompat.from(c).cancel(nid(id));
+    }
+
+    /** 알림 번호 — 문서는 3000+번호, 발주 결재(음수)는 2,000,000+번호 */
+    static int nid(int id) {
+        return id < 0 ? 2_000_000 - id : 3000 + id;
     }
 
     /** ⭐ 알림에 「결재하러 가기」 단추 — 누르면 앱이 그 문서를 바로 연다(지문 잠금이 켜져 있으면 지문 뒤에) */
@@ -319,7 +345,7 @@ public class ChatWatch extends Service {
         Intent i = new Intent(this, MainActivity.class);
         i.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         i.putExtra("doc", id);
-        PendingIntent pi = PendingIntent.getActivity(this, 5000 + id, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent pi = PendingIntent.getActivity(this, nid(id) + 7000, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification n = new NotificationCompat.Builder(this, CH_APPR)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setColor(0xFF2954A5)
@@ -334,7 +360,7 @@ public class ChatWatch extends Service {
                 .addAction(0, button, pi)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .build();
-        NotificationManagerCompat.from(this).notify(3000 + id, n);
+        NotificationManagerCompat.from(this).notify(nid(id), n);
     }
 
     void notifyMsg(int id, String title, String text) {

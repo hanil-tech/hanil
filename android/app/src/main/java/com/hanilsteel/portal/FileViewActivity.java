@@ -141,7 +141,7 @@ public class FileViewActivity extends BaseActivity {
             return;
         }
         if (e.equals("pdf")) {
-            openWeb("/pdfview?src=" + Api.enc(path) + "&name=" + Api.enc(name));
+            PdfActivity.open(this, path, name);
             finish();
             return;
         }
