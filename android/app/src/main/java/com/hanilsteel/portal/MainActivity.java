@@ -174,7 +174,9 @@ public class MainActivity extends BaseActivity {
         run(() -> {
             try {
                 fallback = false;
-                return Api.get("/api/app/home");
+                JSONObject hh = Api.get("/api/app/home");
+                addNameCard(hh);
+                return hh;
             } catch (Api.Err e) {
                 if (e.code != 404) throw e;
                 //  포털에 「앱 메뉴 설정」 조각이 아직 없다 — 기본 메뉴로
@@ -194,6 +196,7 @@ public class MainActivity extends BaseActivity {
                     m.put(new JSONObject().put("key", "purchase").put("label", "구매 관리").put("icon", "📕").put("group", "biz").put("can", true));
                 }
                 h.put("menus", m);
+                addNameCard(h);
                 return h;
             }
         }, h -> {
@@ -416,6 +419,21 @@ public class MainActivity extends BaseActivity {
         return f;
     }
 
+    /*  📇 명함 등록 — 포털 「명함첩(namecard)」 권한이 있으면 저절로 보인다.
+     *   ⚠ 포털의 앱 메뉴 조각(appmenu-route.js)을 새로 안 올렸어도 보이게 앱이 직접 권한을 본다. 이미 있으면 그만. */
+    static void addNameCard(JSONObject h) {
+        try {
+            JSONArray m = h.optJSONArray("menus");
+            if (m == null) return;
+            for (int i = 0; i < m.length(); i++) if ("namecard".equals(m.optJSONObject(i).optString("key"))) return;
+            JSONObject p = Api.get("/api/my-perms");
+            String lv = p.optJSONObject("levels") == null ? "" : p.optJSONObject("levels").optString("namecard", "");
+            if (!p.optBoolean("isAdmin") && (lv.isEmpty() || "none".equals(lv))) return;
+            m.put(new JSONObject().put("key", "namecard").put("label", "명함 등록").put("icon", "📇").put("group", "sub").put("can", true));
+        } catch (Exception ignore) {
+        }
+    }
+
     void open(JSONObject m) {
         String key = Api.s(m, "key");
         String web = Api.s(m, "web");
@@ -430,6 +448,7 @@ public class MainActivity extends BaseActivity {
             case "prod": c = ProdActivity.class; break;
             case "prodwork": c = ProdWorkActivity.class; break;
             case "appr": c = ApprActivity.class; break;
+            case "namecard": c = NameCardActivity.class; break;
             case "sales":
             case "purchase":
                 startActivity(new Intent(this, TradeActivity.class).putExtra("kind", key));

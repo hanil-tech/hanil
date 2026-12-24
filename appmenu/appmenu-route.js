@@ -23,6 +23,8 @@ const CATALOG = [
   { key: 'out',     label: '출고 관리', icon: '🚚', group: 'main',  perms: ['ship', 'driver', 'scanout'], def: 1, note: '출하·재고 또는 기사용 출고' },
   { key: 'items',   label: '품번 검색', icon: '🔎', group: 'sub',   perms: [], def: 1, note: '로그인만 하면' },
   { key: 'drawing', label: '도면 확인', icon: '📐', group: 'sub',   perms: ['drawings'], def: 1, note: '도면관리 권한' },
+  //  📇 명함 등록 — 찍으면 포털 명함첩(/namecard)에 바로. 명함첩 권한이 있으면 저절로 보인다.
+  { key: 'namecard', label: '명함 등록', icon: '📇', group: 'sub', perms: ['namecard'], auto: 1, def: 0, web: '/namecard', note: '명함첩 권한이 있으면 저절로 — 찍으면 포털 명함첩에 등록' },
   //  🏭 생산 관리 — 관리자는 늘 보이고, 현장 반장 등은 여기서 체크해 준 사람·부서만
   { key: 'prodwork', label: '생산 실적', icon: '✍️', group: 'prod', perms: [], def: 0, web: '/prodwork', note: '현장에서 실적 넣기 — 로그인만 하면(포털 /prodwork 와 같음)' },
   { key: 'prod',    label: '생산 현황', icon: '🏭', group: 'prod', perms: ['prodnow', 'prodplan', 'production', 'prodwork', 'hourly', 'proddiary'], def: 0, note: '계획 대비 실적·작업지시·현장' },
