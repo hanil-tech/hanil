@@ -241,11 +241,21 @@ public class NameCardActivity extends BaseActivity {
             JSONObject r = Api.multipart("/api/namecard", new HashMap<>(), parts);
             int id = r.optInt("id");
             JSONObject out = new JSONObject().put("id", id);
+            /*  🐞 2026-12-24 사용자 「왜 자동으로 인식이 안 되지? 그전에는 잘 됐는데」
+             *   ⚠⚠ 포털은 사진을 돌려 가며 **최대 네 번** AI 에 묻는다 — 30초를 넘기기 쉽다. 예전엔 30초에서 끊어
+             *     「못 읽었다」가 되고, 빈 칸으로 저장하면 그새 포털이 뒤에서 읽어 둔 것까지 **지웠다.**
+             *   ⭐ 이제 2분까지 기다린다. 그래도 못 받으면 포털이 뒤에서 읽은 결과를 목록에서 찾아 온다. */
             try {
-                JSONObject rd = Api.post("/api/namecard/" + id + "/read", new JSONObject());
+                JSONObject rd = Api.check(Api.send("POST", "/api/namecard/" + id + "/read", "application/json; charset=utf-8",
+                        "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8), 120000));
                 out.put("data", rd.optJSONObject("data"));
-            } catch (Api.Err e) {
-                out.put("readErr", e.getMessage());
+            } catch (Exception e) {
+                out.put("readErr", e instanceof java.net.SocketTimeoutException ? "포털이 오래 대답하지 않습니다" : e.getMessage());
+                JSONObject bg = rowOf(id);
+                if (bg != null && (!Api.s(bg, "name").isEmpty() || !Api.s(bg, "company").isEmpty())) {
+                    out.put("data", bg);
+                    out.remove("readErr");
+                }
             }
             return out;
         }, o -> {
@@ -257,6 +267,61 @@ public class NameCardActivity extends BaseActivity {
             showForm(id, d, true, why.isEmpty() ? "✅ 명함첩에 올렸습니다. 읽은 글자를 확인하고 「저장」을 눌러 주세요."
                     : "✅ 명함첩에 올렸습니다. 글자는 못 읽었습니다(" + why + ") — 직접 적어 주세요. 포털이 뒤에서 한 번 더 읽어 빈칸을 채웁니다.");
         });
+    }
+
+    /*  🏢 2026-12-24 사용자 「올라가면 자동으로 인식해서 우리 거래처면 자동으로 거래처 담당자로 등록」
+     *   ⭐ 회사 이름을 포털 「거래처 알아맞히기」(/api/custguess)에 묻는다 — 명부에 **있는 이름만** 돌려준다
+     *     (정확히 같은 이름 · 사람이 전에 고쳐 준 이름 · 별칭 · (주)/주식회사 다듬기).
+     *   ⭐ 맞는 거래처가 있을 때만 POST /api/namecard/:id/to-customer 로 **그 거래처**의 담당자에 넣는다.
+     *   ⚠⚠ to-customer 는 없는 이름이면 **거래처를 새로 만든다** — 그래서 반드시 명부에서 찾은 이름만 보낸다.
+     *     못 찾으면 아무것도 안 만들고 「명부에 없다」고만 말한다(거래처는 사람이 만든다).
+     *   ⚠ 같은 사람(이름·번호)이 이미 담당자면 포털이 두 번 넣지 않는다. */
+    static String linkVendor(int id, String company, String name, String already) {
+        company = company == null ? "" : company.trim();
+        if (company.isEmpty() || name == null || name.trim().isEmpty())
+            return "🏢 이름과 회사가 있어야 거래처 담당자로 붙일 수 있습니다.";
+        String hit = "";
+        java.util.LinkedHashSet<String> tries = new java.util.LinkedHashSet<>();
+        tries.add(company);
+        String bare = company.replaceAll("\\(주\\)|\\(유\\)|㈜|주식회사|유한회사", "").trim();
+        if (!bare.isEmpty()) {
+            tries.add(bare);
+            tries.add(bare + "(주)");
+            tries.add("(주)" + bare);
+            tries.add("주식회사 " + bare);
+            tries.add(bare.replace(" ", ""));
+        }
+        for (String t : tries) {
+            try {
+                JSONObject g = Api.get("/api/custguess?name=" + Api.enc(t)).optJSONObject("guess");
+                if (g != null && g.optBoolean("sure") && !g.optString("name").isEmpty()) {
+                    hit = g.optString("name");
+                    break;
+                }
+            } catch (Exception ignore) {
+            }
+        }
+        if (hit.isEmpty()) {
+            return already == null || already.isEmpty()
+                    ? "🏢 「" + company + "」은(는) 거래처 명부에 없어 담당자로 붙이지 않았습니다.\n(새 거래처는 포털에서 먼저 등록해 주세요)"
+                    : "🏢 거래처: " + already;
+        }
+        try {
+            JSONObject r = Api.post("/api/namecard/" + id + "/to-customer", new JSONObject().put("vendor", hit));
+            return r.optBoolean("added") ? "🏢 거래처 「" + hit + "」의 담당자로 등록했습니다." : "🏢 거래처 「" + hit + "」에 이미 담당자로 있습니다.";
+        } catch (Exception e) {
+            return "🏢 거래처 「" + hit + "」 담당자 등록은 못 했습니다 — " + e.getMessage();
+        }
+    }
+
+    /** 명함 한 장의 지금 값 — 포털 목록에서(뒤에서 읽어 채운 것 확인용) */
+    static JSONObject rowOf(int id) {
+        try {
+            JSONArray a = Api.arr(Api.get("/api/namecard"), "rows");
+            for (int i = 0; i < a.length(); i++) if (a.optJSONObject(i).optInt("id") == id) return a.optJSONObject(i);
+        } catch (Exception ignore) {
+        }
+        return null;
     }
 
     // ══════════════ 보기 · 고치기 ══════════════
@@ -289,6 +354,10 @@ public class NameCardActivity extends BaseActivity {
             } catch (Exception ignore) {
             }
         });
+        if (!Api.s(d, "vendor").isEmpty()) {
+            TextView vt = Ui.text(this, "🏢 거래처 담당자: " + Api.s(d, "vendor"), 14.5f, Ui.GREEN, true);
+            Ui.add(col, vt, 8);
+        }
         LinearLayout c = Ui.card(this);
         HashMap<String, EditText> ins = new HashMap<>();
         for (String[] f : FIELDS) {
@@ -315,16 +384,28 @@ public class NameCardActivity extends BaseActivity {
         TextView save = Ui.button(this, "💾 저장", true, v -> {
             JSONObject body = new JSONObject();
             try {
-                for (String[] f : FIELDS) body.put(f[0], ins.get(f[0]).getText().toString().trim());
+                //  ⚠ 처음부터 비어 있었고 그대로 빈 칸은 **안 보낸다** — 포털이 뒤에서 읽어 채운 값을 지우지 않게
+                for (String[] f : FIELDS) {
+                    String val = ins.get(f[0]).getText().toString().trim();
+                    if (val.isEmpty() && Api.s(d, f[0]).isEmpty()) continue;
+                    body.put(f[0], val);
+                }
             } catch (Exception ignore) {
             }
             Ui.hideKeyboard(this);
-            run(() -> Api.post("/api/namecard/" + id, body), r -> {
-                toast("명함을 저장했습니다 — 포털 명함첩에 들어갔습니다");
+            run(() -> {
+                Api.post("/api/namecard/" + id, body);
+                JSONObject now = rowOf(id);          //  저장한 뒤의 실제 값(뒤에서 채운 회사·이름 포함)으로 거래처를 찾는다
+                String co = now != null ? Api.s(now, "company") : body.optString("company");
+                String nm = now != null ? Api.s(now, "name") : body.optString("name");
+                return linkVendor(id, co, nm, Api.s(d, "vendor"));
+            }, msg -> {
                 split.clear();
                 load();
-                if (fresh) new AlertDialog.Builder(this).setTitle("저장했습니다").setMessage("명함을 한 장 더 찍을까요?")
-                        .setPositiveButton("📷 한 장 더", (x, w) -> startShoot()).setNegativeButton("끝", null).show();
+                new AlertDialog.Builder(this).setTitle("✅ 명함을 저장했습니다")
+                        .setMessage("포털 명함첩에 들어갔습니다.\n\n" + msg + (fresh ? "\n\n명함을 한 장 더 찍을까요?" : ""))
+                        .setPositiveButton(fresh ? "📷 한 장 더" : "확인", (x, w) -> { if (fresh) startShoot(); })
+                        .setNegativeButton(fresh ? "끝" : null, null).show();
             });
         });
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 2f);
