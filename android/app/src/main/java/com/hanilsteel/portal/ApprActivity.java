@@ -295,31 +295,45 @@ public class ApprActivity extends BaseActivity {
         }
     }
 
+    /*  📄 목록 한 줄 — 2026-12-25 사용자 「문서 리스트가 AI 티가 나」
+     *   ⭐ 상용 그룹웨어처럼: 1줄 제목 + 오른쪽 날짜 / 2줄 종류 · 기안자 · 번호 + 오른쪽 금액이나 상태(글씨만).
+     *   ⭐ 줄마다 붙던 색 딱지 · ✓결재선 · 사람 그림을 뺐다(결재선은 문서를 열면 보인다). */
     View row() {
         LinearLayout r = Ui.vbox(this);
-        int p = Ui.dp(this, 14);
-        r.setPadding(p, Ui.dp(this, 12), p, Ui.dp(this, 12));
+        int p = Ui.dp(this, 16);
+        r.setPadding(p, Ui.dp(this, 13), p, Ui.dp(this, 13));
         LinearLayout h = Ui.hbox(this);
-        TextView st = Ui.tag(this, "", Ui.ACC, Ui.ACC_BG);
-        st.setId(1);
-        h.addView(st);
-        TextView k = Ui.one(this, "", 12.5f, Ui.MUTE, false);
-        k.setId(2);
-        k.setPadding(Ui.dp(this, 8), 0, 0, 0);
-        h.addView(k, Ui.weight(1));
-        r.addView(h, Ui.fillW());
-        TextView t = Ui.text(this, "", 16, Ui.TEXT, true);
+        TextView t = Ui.one(this, "", 16, Ui.TEXT, true);
         t.setId(3);
-        t.setMaxLines(2);
-        t.setPadding(0, Ui.dp(this, 5), 0, 0);
-        r.addView(t);
-        TextView w = Ui.one(this, "", 13, Ui.MUTE, false);
-        w.setId(4);
-        r.addView(w);
-        TextView ln = Ui.one(this, "", 12.5f, Ui.TEXT, false);
+        h.addView(t, Ui.weight(1));
+        TextView d = Ui.one(this, "", 12.5f, Ui.MUTE, false);
+        d.setId(1);
+        d.setPadding(Ui.dp(this, 10), 0, 0, 0);
+        h.addView(d);
+        r.addView(h, Ui.fillW());
+        LinearLayout h2 = Ui.hbox(this);
+        h2.setPadding(0, Ui.dp(this, 4), 0, 0);
+        TextView k = Ui.one(this, "", 13, Ui.MUTE, false);
+        k.setId(2);
+        h2.addView(k, Ui.weight(1));
+        TextView st = Ui.one(this, "", 13, Ui.TEXT, false);
+        st.setId(4);
+        st.setPadding(Ui.dp(this, 10), 0, 0, 0);
+        h2.addView(st);
+        r.addView(h2, Ui.fillW());
+        TextView ln = Ui.one(this, "", 13, Ui.MUTE, false);
         ln.setId(5);
+        ln.setPadding(0, Ui.dp(this, 3), 0, 0);
         r.addView(ln);
         return r;
+    }
+
+    static String shortDate(String at) {
+        if (at == null || at.length() < 10) return "";
+        String today = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.KOREA).format(new java.util.Date());
+        if (at.startsWith(today) && at.length() >= 16) return at.substring(11, 16);
+        if (at.substring(0, 4).equals(today.substring(0, 4))) return at.substring(5, 10).replace('-', '.');
+        return at.substring(2, 10).replace('-', '.');
     }
 
     void bindRow(View v, JSONObject o, int pos) {
@@ -327,33 +341,37 @@ public class ApprActivity extends BaseActivity {
         String status = Api.s(o, "status");
         String state = Api.s(o, "state");      //  찾기 결과는 state(ing·done·reject·back)로 온다
         if (status.isEmpty()) status = "done".equals(state) ? "approved" : "reject".equals(state) ? "rejected" : "back".equals(state) ? "back" : "wait";
-        TextView st = v.findViewById(1);
         boolean mineTab = "mine".equals(tab);
-        if (mineTab) style(st, "내 차례", Ui.RED, Ui.RED_BG);
-        else if ("back".equals(status)) style(st, "보완 요청", Ui.ORANGE, Ui.ORANGE_BG);
-        else if ("approved".equals(status)) style(st, "결재 완료", Ui.GREEN, Ui.GREEN_BG);
-        else if ("rejected".equals(status)) style(st, "반려", Ui.RED, Ui.RED_BG);
-        else style(st, "결재 중", Ui.ACC, Ui.ACC_BG);
         String kind = Api.s(o, "kind_label").isEmpty() ? Api.s(o, "kind") : Api.s(o, "kind_label");
-        ((TextView) v.findViewById(2)).setText(ItemsActivity.join(" · ", kind, Api.s(o, "doc_no")));
-        ((TextView) v.findViewById(3)).setText(Api.s(o, "title"));
-        String at = Api.s(o, "created_at");
         String by = Api.s(o, "created_by").isEmpty() ? Api.s(o, "drafter_name") : Api.s(o, "created_by");
-        ((TextView) v.findViewById(4)).setText("👤 " + by + (at.length() >= 10 ? " · " + at.substring(0, Math.min(16, at.length())) : ""));
-        StringBuilder sb = new StringBuilder();
-        JSONArray ap = Api.arr(o, "approvers");
-        for (int i = 0; i < ap.length(); i++) {
-            JSONObject x = ap.optJSONObject(i);
-            String s = Api.s(x, "state");
-            sb.append(i > 0 ? "  " : "").append("ok".equals(s) ? "✓" : "reject".equals(s) ? "✕" : "·").append(Api.s(x, "who"));
+        ((TextView) v.findViewById(3)).setText(Ui.clean(Api.s(o, "title")));
+        ((TextView) v.findViewById(1)).setText(shortDate(Api.s(o, "created_at")));
+        ((TextView) v.findViewById(2)).setText(ItemsActivity.join("  |  ", kind, by, Api.s(o, "doc_no")));
+        TextView st = v.findViewById(4);
+        st.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.NORMAL);
+        double amt = Api.n(o, "amount");
+        if (mineTab) {
+            st.setText(amt > 0 ? Ui.won(amt) : "");
+            st.setTextColor(Ui.TEXT);
+        } else if ("back".equals(status)) {
+            st.setText("보완 요청");
+            st.setTextColor(Ui.ORANGE);
+        } else if ("approved".equals(status)) {
+            st.setText("완료");
+            st.setTextColor(Ui.GREEN);
+        } else if ("rejected".equals(status)) {
+            st.setText("반려");
+            st.setTextColor(Ui.RED);
+        } else {
+            JSONObject nx = o.optJSONObject("next");
+            st.setText(nx != null && !Api.s(nx, "who").isEmpty() ? Api.s(nx, "who") + " 결재 중" : "결재 중");
+            st.setTextColor(Ui.ACC);
         }
-        JSONObject nx = o.optJSONObject("next");
-        if (nx != null && !mineTab) sb.append("   → 지금 ").append(Api.s(nx, "who"));
-        if (sb.length() == 0 && !Api.s(o, "snip").isEmpty()) sb.append("🔎 ").append(Api.s(o, "snip"));
-        if (sb.length() == 0 && Api.n(o, "amount") > 0) sb.append("💰 ").append(Ui.won(Api.n(o, "amount")));
+        st.setVisibility(st.getText().length() == 0 ? View.GONE : View.VISIBLE);
         TextView l5 = v.findViewById(5);
-        l5.setText(sb.toString());
-        l5.setVisibility(sb.length() == 0 ? View.GONE : View.VISIBLE);
+        String snip = Ui.clean(Api.s(o, "snip"));
+        l5.setText(snip);
+        l5.setVisibility(snip.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     LinearLayout buildSearch() {
