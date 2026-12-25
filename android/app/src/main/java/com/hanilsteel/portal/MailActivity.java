@@ -66,6 +66,23 @@ public class MailActivity extends BaseActivity {
         addAction("✏️", v -> startActivity(new Intent(this, ComposeActivity.class)));
 
         LinearLayout col = Ui.vbox(this);
+        //  👥 개인메일 | 대표메일 — 2026-12-25 사용자 「자기 메일도 별도로 볼 수 있게, 대표메일 · 개인메일」
+        //   ⭐ 포털 메일과 같은 스위치(/api/webmail/account 의 use_shared)를 쓴다 — 회사 공용 계정이 있을 때만 보인다.
+        acctRow = new LinearLayout(this);
+        acctRow.setBackgroundColor(android.graphics.Color.WHITE);
+        acctRow.setVisibility(View.GONE);
+        String[][] AC = {{"me", "개인메일"}, {"shared", "대표메일"}};
+        for (String[] a : AC) {
+            TextView t = Ui.tab(this, a[1], false);
+            t.setTag(a[0]);
+            t.setOnClickListener(v -> switchAcct(a[0].equals("shared")));
+            acctRow.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        col.addView(acctRow, Ui.fillW());
+        acctLine = new View(this);
+        acctLine.setBackgroundColor(Ui.LINE);
+        acctLine.setVisibility(View.GONE);
+        col.addView(acctLine, new LinearLayout.LayoutParams(-1, 1));
         LinearLayout top = Ui.vbox(this);
         int p = Ui.dp(this, 10);
         top.setPadding(p, p, p, 0);
@@ -116,8 +133,70 @@ public class MailActivity extends BaseActivity {
 
         split = new Split(col);
         setBody(split.box);
+        loadAcct();
         loadFolders();
         reload();
+    }
+
+    LinearLayout acctRow;
+    View acctLine;
+    boolean usingShared;
+
+    void markAcct(boolean shared, String email) {
+        usingShared = shared;
+        for (int i = 0; i < acctRow.getChildCount(); i++) {
+            TextView t = (TextView) acctRow.getChildAt(i);
+            Ui.tabOn(t, "shared".equals(t.getTag()) == shared);
+        }
+        if (email != null && !email.isEmpty()) subAddr = email;
+    }
+
+    String subAddr = "";
+
+    void loadAcct() {
+        quietGet("/api/webmail/account", j -> {
+            if (!j.optBoolean("shared_available")) return;      //  회사 공용 계정이 없으면 스위치를 안 보인다
+            JSONObject a = j.optJSONObject("account");
+            markAcct(a != null ? a.optBoolean("shared") : j.optBoolean("use_shared"), a == null ? "" : Api.s(a, "email"));
+            acctRow.setVisibility(View.VISIBLE);
+            acctLine.setVisibility(View.VISIBLE);
+        });
+    }
+
+    void switchAcct(boolean shared) {
+        if (shared == usingShared) return;
+        run(() -> {
+            Api.post("/api/webmail/account", new JSONObject().put("use_shared", shared));
+            return Api.get("/api/webmail/account");
+        }, j -> {
+            JSONObject a = j.optJSONObject("account");
+            boolean nowShared = a != null && a.optBoolean("shared");
+            if (!shared && nowShared) {
+                //  내 계정이 없으면 포털이 공용으로 붙여 준다 — 그대로 두고 알려 준다
+                markAcct(true, Api.s(a, "email"));
+                alert("개인 메일 계정이 없습니다", "포털 메일 화면의 ⚙(계정 설정)에서 내 메일 아이디 · 비밀번호를 한 번 넣어 주시면 여기서도 개인메일을 볼 수 있습니다.");
+                return;
+            }
+            markAcct(nowShared, a == null ? "" : Api.s(a, "email"));
+            toast((nowShared ? "대표메일" : "개인메일") + (a == null ? "" : " · " + Api.s(a, "email")));
+            box = "INBOX";
+            setTitles("메일", "받은 편지함");
+            split.clear();
+            loadFolders();
+            reload();
+        });
+    }
+
+    void quietGet(String path, Done<JSONObject> ok) {
+        Api.IO.execute(() -> {
+            try {
+                JSONObject j = Api.get(path);
+                runOnUiThread(() -> {
+                    if (!isFinishing()) ok.ok(j);
+                });
+            } catch (Exception ignore) {
+            }
+        });
     }
 
     @Override

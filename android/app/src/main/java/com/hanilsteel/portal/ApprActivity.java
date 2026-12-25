@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 
 public class ApprActivity extends BaseActivity {
 
-    static final String[][] TABS = {{"mine", "결재할 문서"}, {"waiting", "진행 중"}, {"done", "완료"}, {"search", "찾기"}};
+    static final String[][] TABS = {{"mine", "결재할 문서"}, {"waiting", "진행 중"}, {"sent", "내가 올린"}, {"done", "완료"}, {"search", "찾기"}};
     //  🔎 찾기 — 포털 「문서 검색」(/api/appr/search)과 같은 창구. 볼 권한이 있는 문서만 나온다(포털이 거른다).
     static final String[][] FIELDS = {{"", "전체"}, {"title", "제목"}, {"body", "내용"}, {"doc_no", "문서번호"}, {"drafter", "작성자"}, {"approver", "결재자"}, {"file", "첨부파일"}};
     static final String[][] STATES = {{"", "모든 상태"}, {"ing", "결재 중"}, {"done", "완료"}, {"reject", "반려"}, {"back", "보완 요청"}};
@@ -80,7 +80,9 @@ public class ApprActivity extends BaseActivity {
                 tab = t[0];
                 drawList();
             });
-            tabRow.addView(c, new LinearLayout.LayoutParams(0, -2, t[0].equals("mine") ? 1.5f : 1f));
+            c.setTextSize(14.5f);
+            c.setPadding(Ui.dp(this, 4), c.getPaddingTop(), Ui.dp(this, 4), c.getPaddingBottom());
+            tabRow.addView(c, new LinearLayout.LayoutParams(-2, -2, 1f));
         }
         top.addView(tabRow, Ui.fillW());
         View tl = new View(this);
@@ -155,7 +157,26 @@ public class ApprActivity extends BaseActivity {
         //   ⭐ 셋을 **한꺼번에** 묻는다. 미결함·발주 결재함은 15초 안에 못 받으면 기본 목록만으로 보인다.
         java.util.concurrent.Future<JSONObject> fw = Api.IO.submit(() -> Api.get("/api/appr/list?box=wait"));
         java.util.concurrent.Future<JSONObject> fp = Api.IO.submit(() -> Api.get("/api/appr/box?tab=mine"));
+        //  📤 내가 올린 문서 — 2026-12-25 사용자 「자기가 올린 결재 문서도 볼 수 있게」(포털 「기안함」 box=mine, 최근 300건)
+        java.util.concurrent.Future<JSONObject> fs = Api.IO.submit(() -> Api.get("/api/appr/list?box=mine"));
         JSONObject l = Api.get("/api/apprdoc/list");
+        try {
+            JSONArray sr = Api.arr(fs.get(15, java.util.concurrent.TimeUnit.SECONDS), "rows"), sent = new JSONArray();
+            for (int i = 0; i < sr.length(); i++) {
+                JSONObject r = sr.optJSONObject(i);
+                if (r == null || r.optInt("po") == 1) continue;
+                JSONObject x = new JSONObject().put("id", r.optInt("id")).put("doc_no", Api.s(r, "doc_no"))
+                        .put("kind_label", Api.s(r, "kind_label")).put("title", Api.s(r, "title"))
+                        .put("created_by", Api.s(r, "drafter_name")).put("created_at", Api.s(r, "created_at"))
+                        .put("amount", r.optDouble("amount", 0)).put("state", Api.s(r, "state"));
+                String now = Api.s(r, "now");
+                if ("ing".equals(Api.s(r, "state")) && !now.isEmpty()) x.put("next", new JSONObject().put("who", now));
+                sent.put(x);
+            }
+            l.put("sent", sent);
+        } catch (Exception ignore) {
+            //  기안함을 못 읽으면 그 탭만 빈다
+        }
         JSONArray w;
         try {
             w = Api.arr(fw.get(15, java.util.concurrent.TimeUnit.SECONDS), "rows");
@@ -265,7 +286,7 @@ public class ApprActivity extends BaseActivity {
     void drawList() {
         if (list == null) return;
         for (int i = 0; i < tabRow.getChildCount(); i++) {
-            boolean srch = "search".equals(TABS[i][0]);
+            boolean srch = "search".equals(TABS[i][0]) || "sent".equals(TABS[i][0]) || "done".equals(TABS[i][0]);
             int n = srch ? 0 : Api.arr(list, TABS[i][0]).length();
             TextView c = (TextView) tabRow.getChildAt(i);
             c.setText(TABS[i][1] + (!srch && (i == 0 || n > 0) ? " " + n : ""));
@@ -289,7 +310,7 @@ public class ApprActivity extends BaseActivity {
         if (l.isEmpty()) {
             holder.addView(srch
                     ? Ui.empty(this, "🔎", found == null ? "찾을 낱말을 넣으세요" : "맞는 문서가 없습니다", found == null ? "제목·내용·문서번호·작성자·결재자·첨부파일 이름으로 찾습니다" : "낱말이나 조건을 바꿔 보세요")
-                    : Ui.empty(this, "✅", "mine".equals(tab) ? "지금 결재할 문서가 없습니다" : "문서가 없습니다", null));
+                    : Ui.empty(this, "✅", "mine".equals(tab) ? "지금 결재할 문서가 없습니다" : "sent".equals(tab) ? "내가 올린 문서가 없습니다" : "문서가 없습니다", null));
         } else {
             holder.addView(listView);
         }
@@ -341,6 +362,7 @@ public class ApprActivity extends BaseActivity {
         String status = Api.s(o, "status");
         String state = Api.s(o, "state");      //  찾기 결과는 state(ing·done·reject·back)로 온다
         if (status.isEmpty()) status = "done".equals(state) ? "approved" : "reject".equals(state) ? "rejected" : "back".equals(state) ? "back" : "wait";
+        if ("cancel".equals(state)) status = "cancel";
         boolean mineTab = "mine".equals(tab);
         String kind = Api.s(o, "kind_label").isEmpty() ? Api.s(o, "kind") : Api.s(o, "kind_label");
         String by = Api.s(o, "created_by").isEmpty() ? Api.s(o, "drafter_name") : Api.s(o, "created_by");
@@ -359,6 +381,9 @@ public class ApprActivity extends BaseActivity {
         } else if ("approved".equals(status)) {
             st.setText("완료");
             st.setTextColor(Ui.GREEN);
+        } else if ("cancel".equals(status)) {
+            st.setText("회수");
+            st.setTextColor(Ui.MUTE);
         } else if ("rejected".equals(status)) {
             st.setText("반려");
             st.setTextColor(Ui.RED);
