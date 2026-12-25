@@ -365,7 +365,7 @@ public class TradeActivity extends BaseActivity {
         final String c = Api.s(o, "customer"), code = Api.s(o, "code");
         AlertDialog.Builder d = new AlertDialog.Builder(this).setTitle(sales() ? "매출 한 줄" : "매입 한 줄").setView(box)
                 .setPositiveButton("닫기", null);
-        if (!c.isEmpty() && !c.equals(cust)) d.setNeutralButton("이 " + (sales() ? "거래처" : "매입처") + "만", (x, w) -> {
+        if (!c.isEmpty() && !c.equals(cust)) d.setNeutralButton("이" + (sales() ? "거래처" : "매입처") + "만", (x, w) -> {
             cust = c;
             load();
         });

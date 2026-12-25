@@ -275,7 +275,7 @@ public class FileViewActivity extends BaseActivity {
 
     static final String TABLE_CSS = "body{background:#f4f6fa}.tabs{position:sticky;top:0;background:#fff;border-bottom:1px solid #e3e8f0;white-space:nowrap;overflow-x:auto;padding:8px;z-index:2}"
             + ".tabs button{border:1px solid #e3e8f0;background:#fff;border-radius:99px;padding:6px 14px;margin-right:6px;font-size:14px}"
-            + ".tabs button.on{background:#2954A5;color:#fff;border-color:#2954A5;font-weight:700}"
+            + ".tabs button.on{background:#2A4A82;color:#fff;border-color:#2A4A82;font-weight:700}"
             + ".wrap{overflow:auto;padding:8px}table{border-collapse:collapse;background:#fff;font-size:13px}"
             + "td,th{border:1px solid #d5dbe5;padding:4px 7px;white-space:nowrap;vertical-align:top}th{background:#eef1f6;color:#555;font-weight:600;position:sticky;left:0}"
             + ".msg{padding:40px 16px;text-align:center;color:#6b7280}";

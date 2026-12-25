@@ -168,6 +168,8 @@ public abstract class BaseActivity extends AppCompatActivity {
     }
 
     void setTitles(String title, String sub) {
+        title = Ui.clean(title);
+        sub = sub == null ? null : Ui.clean(sub);
         titleV.setText(title);
         if (sub == null || sub.isEmpty()) {
             subV.setVisibility(View.GONE);
@@ -177,7 +179,23 @@ public abstract class BaseActivity extends AppCompatActivity {
         }
     }
 
-    TextView addAction(String label, View.OnClickListener on) {
+    View addAction(String label, View.OnClickListener on) {
+        int ic = Ui.iconRes(label);
+        if (ic != 0) {
+            //  선 아이콘(그림 글자 대신) — 누르면 옅게 번지는 표시
+            FrameLayout f = new FrameLayout(this);
+            f.setMinimumWidth(Ui.dp(this, 48));
+            android.widget.ImageView iv = Ui.icon(this, ic, Color.WHITE, 24);
+            f.addView(iv, new FrameLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24), Gravity.CENTER));
+            android.util.TypedValue tv = new android.util.TypedValue();
+            getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true);
+            f.setBackgroundResource(tv.resourceId);
+            f.setClickable(true);
+            f.setOnClickListener(on);
+            actions.addView(f, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 56)));
+            return f;
+        }
+        label = Ui.clean(label);
         TextView t = Ui.text(this, label, label.length() <= 2 ? 21 : 15, Color.WHITE, label.length() > 2);
         t.setGravity(Gravity.CENTER);
         t.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
@@ -250,18 +268,18 @@ public abstract class BaseActivity extends AppCompatActivity {
 
     // ── 알림 ─────────────────────────────────────────────────
     void toast(String s) {
-        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, Ui.clean(s), Toast.LENGTH_SHORT).show();
     }
 
     void alert(String title, String msg) {
         if (isFinishing()) return;
-        new AlertDialog.Builder(this).setTitle(title).setMessage(msg).setPositiveButton("확인", null).show();
+        new AlertDialog.Builder(this).setTitle(Ui.clean(title)).setMessage(msg).setPositiveButton("확인", null).show();
     }
 
     void confirm(String title, String msg, String yes, Runnable onYes) {
         if (isFinishing()) return;
-        new AlertDialog.Builder(this).setTitle(title).setMessage(msg)
-                .setPositiveButton(yes, (d, w) -> onYes.run())
+        new AlertDialog.Builder(this).setTitle(Ui.clean(title)).setMessage(msg)
+                .setPositiveButton(Ui.clean(yes), (d, w) -> onYes.run())
                 .setNegativeButton("취소", null).show();
     }
 

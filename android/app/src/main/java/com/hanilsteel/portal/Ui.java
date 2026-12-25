@@ -28,21 +28,122 @@ import android.widget.TextView;
 import java.text.DecimalFormat;
 
 final class Ui {
-    static final int INK = Color.parseColor("#1B2A4A");
-    static final int ACC = Color.parseColor("#2954A5");
-    static final int ACC_BG = Color.parseColor("#EEF3FD");
-    static final int BG = Color.parseColor("#F4F6FA");
+    private static final class R_ {
+        static final int ms_mail = com.hanilsteel.portal.R.drawable.ms_mail, ms_approval = com.hanilsteel.portal.R.drawable.ms_approval,
+                ms_inventory_2 = com.hanilsteel.portal.R.drawable.ms_inventory_2, ms_move_to_inbox = com.hanilsteel.portal.R.drawable.ms_move_to_inbox,
+                ms_local_shipping = com.hanilsteel.portal.R.drawable.ms_local_shipping, ms_search = com.hanilsteel.portal.R.drawable.ms_search,
+                ms_architecture = com.hanilsteel.portal.R.drawable.ms_architecture, ms_edit_note = com.hanilsteel.portal.R.drawable.ms_edit_note,
+                ms_factory = com.hanilsteel.portal.R.drawable.ms_factory, ms_trending_up = com.hanilsteel.portal.R.drawable.ms_trending_up,
+                ms_shopping_cart = com.hanilsteel.portal.R.drawable.ms_shopping_cart, ms_chat = com.hanilsteel.portal.R.drawable.ms_chat,
+                ms_language = com.hanilsteel.portal.R.drawable.ms_language, ms_contact_page = com.hanilsteel.portal.R.drawable.ms_contact_page,
+                ms_refresh = com.hanilsteel.portal.R.drawable.ms_refresh, ms_more_vert = com.hanilsteel.portal.R.drawable.ms_more_vert,
+                ms_download = com.hanilsteel.portal.R.drawable.ms_download, ms_attach_file = com.hanilsteel.portal.R.drawable.ms_attach_file,
+                ms_qr_code_scanner = com.hanilsteel.portal.R.drawable.ms_qr_code_scanner;
+    }
+
+    /*  🎨 2026-12-25 사용자 「디자인 클래식하게 · AI 티 안 나게 · 상용 프로그램처럼」
+     *   ⭐ 업무용 프로그램 색: 짙은 남색 머리띠 · 흰 판 · 가는 회색 줄 · 한 가지 파랑. 알록달록한 파스텔을 뺐다.
+     *   ⭐ 모서리는 4dp(둥근 알약 모양 X) · 그림 글자(이모지) 대신 선 아이콘(Material Symbols) · 글자만으로 또렷하게. */
+    static final int INK = Color.parseColor("#1F2B42");
+    static final int ACC = Color.parseColor("#2A4A82");
+    static final int ACC_BG = Color.parseColor("#EDF1F7");
+    static final int BG = Color.parseColor("#F2F3F5");
     static final int CARD = Color.WHITE;
-    static final int LINE = Color.parseColor("#E3E8F0");
-    static final int TEXT = Color.parseColor("#111827");
-    static final int MUTE = Color.parseColor("#6B7280");
-    static final int RED = Color.parseColor("#DC2626");
-    static final int RED_BG = Color.parseColor("#FEF2F2");
-    static final int ORANGE = Color.parseColor("#C2410C");
-    static final int ORANGE_BG = Color.parseColor("#FFF7ED");
-    static final int GREEN = Color.parseColor("#15803D");
-    static final int GREEN_BG = Color.parseColor("#F0FDF4");
-    static final int YELLOW_BG = Color.parseColor("#FEFCE8");
+    static final int LINE = Color.parseColor("#D9DCE1");
+    static final int TEXT = Color.parseColor("#1D2129");
+    static final int MUTE = Color.parseColor("#6A717D");
+    static final int RED = Color.parseColor("#B3261E");
+    static final int RED_BG = Color.parseColor("#FBEFEE");
+    static final int ORANGE = Color.parseColor("#A15300");
+    static final int ORANGE_BG = Color.parseColor("#FBF3EA");
+    static final int GREEN = Color.parseColor("#1F6E43");
+    static final int GREEN_BG = Color.parseColor("#EEF5F0");
+    static final int YELLOW_BG = Color.parseColor("#FBF8EC");
+    static final int R = 4;          //  모서리(dp)
+
+    /** 그림 글자(이모지)를 빼고 글자만 — 단추·칩·제목 같은 틀에 쓴다(✓ ✕ ● ○ 같은 표시는 남긴다) */
+    static String clean(CharSequence cs) {
+        if (cs == null) return "";
+        String s = cs.toString();
+        StringBuilder b = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            i += Character.charCount(cp);
+            if (isPict(cp)) continue;
+            b.appendCodePoint(cp);
+        }
+        return b.toString().replaceAll("^[\\s·]+", "").replaceAll("\\s{2,}", " ").trim();
+    }
+
+    static boolean isPict(int cp) {
+        if (cp == 0xFE0F || cp == 0x200D || cp == 0x20E3) return true;
+        if (cp >= 0x1F000) return true;
+        if (cp >= 0x2600 && cp <= 0x27BF) return !(cp >= 0x2713 && cp <= 0x2717);
+        if (cp >= 0x2300 && cp <= 0x23FF) return true;
+        if (cp >= 0x2B00 && cp <= 0x2BFF) return true;
+        if (cp == 0x24D8 || cp == 0x2139 || cp == 0x27F3) return true;
+        return false;
+    }
+
+    /** 그림 글자를 모두 뺀다(앞뒤 정리 없이) — 앱이 만든 HTML 머리에 */
+    static String stripPict(String s) {
+        if (s == null) return "";
+        StringBuilder b = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); ) {
+            int cp = s.codePointAt(i);
+            i += Character.charCount(cp);
+            if (!isPict(cp)) b.appendCodePoint(cp);
+        }
+        return b.toString();
+    }
+
+    /** 글 앞머리의 그림 글자만 뺀다 — 본문(메일 제목 등)은 그대로 두고 「📷 찍기」 같은 머리표만 */
+    static CharSequence lead(CharSequence cs) {
+        if (!(cs instanceof String)) return cs;
+        String s = (String) cs;
+        int i = 0;
+        while (i < s.length()) {
+            int cp = s.codePointAt(i);
+            if (isPict(cp) || cp == ' ') i += Character.charCount(cp);
+            else break;
+        }
+        return i == 0 ? s : s.substring(i);
+    }
+
+    /** 선 아이콘(Material Symbols) — 메뉴 열쇠 · 머리띠 단추 이름으로 */
+    static int iconRes(String key) {
+        switch (key == null ? "" : key) {
+            case "mail": return R_.ms_mail;
+            case "appr": return R_.ms_approval;
+            case "stock": return R_.ms_inventory_2;
+            case "in": return R_.ms_move_to_inbox;
+            case "📥": return R_.ms_download;
+            case "out": return R_.ms_local_shipping;
+            case "items": case "🔍": case "search": return R_.ms_search;
+            case "drawing": return R_.ms_architecture;
+            case "prodwork": case "✍": case "✏️": return R_.ms_edit_note;
+            case "prod": case "🏭": return R_.ms_factory;
+            case "sales": return R_.ms_trending_up;
+            case "purchase": return R_.ms_shopping_cart;
+            case "chat": return R_.ms_chat;
+            case "portal": return R_.ms_language;
+            case "namecard": return R_.ms_contact_page;
+            case "⟳": return R_.ms_refresh;
+            case "⋮": return R_.ms_more_vert;
+            case "⤓": return R_.ms_download;
+            case "📎": return R_.ms_attach_file;
+            case "qr": return R_.ms_qr_code_scanner;
+            default: return 0;
+        }
+    }
+
+    static android.widget.ImageView icon(Context c, int res, int color, int sizeDp) {
+        android.widget.ImageView v = new android.widget.ImageView(c);
+        v.setImageResource(res);
+        v.setColorFilter(color);
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
+        return v;
+    }
 
     private Ui() {}
 
@@ -63,7 +164,7 @@ final class Ui {
     static GradientDrawable box(int fill, int radiusDp, int stroke, Context c) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(fill);
-        g.setCornerRadius(dp(c, radiusDp));
+        g.setCornerRadius(dp(c, radiusDp >= 99 ? 99 : Math.min(radiusDp, R)));
         if (stroke != 0) g.setStroke(dp(c, 1), stroke);
         return g;
     }
@@ -78,7 +179,7 @@ final class Ui {
 
     static TextView text(Context c, CharSequence s, float sp, int color, boolean bold) {
         TextView t = new TextView(c);
-        t.setText(s);
+        t.setText(lead(s));
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
         if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -141,7 +242,7 @@ final class Ui {
     }
 
     static TextView title(Context c, CharSequence s) {
-        return text(c, s, 16, TEXT, true);
+        return text(c, clean(s), 16, TEXT, true);
     }
 
     static TextView mute(Context c, CharSequence s) {
@@ -150,7 +251,7 @@ final class Ui {
 
     /** 단추 — primary 면 파란 바탕, 아니면 흰 바탕 파란 글자 */
     static TextView button(Context c, String label, boolean primary, View.OnClickListener on) {
-        TextView b = text(c, label, 15, primary ? Color.WHITE : ACC, true);
+        TextView b = text(c, clean(label), 15, primary ? Color.WHITE : ACC, true);
         b.setGravity(Gravity.CENTER);
         b.setMinHeight(dp(c, 46));
         int ph = dp(c, 16);
@@ -169,17 +270,17 @@ final class Ui {
 
     /** 고르는 칩(전체·안 읽음 …) */
     static TextView chip(Context c, String label, boolean on) {
-        TextView t = one(c, label, 14, on ? Color.WHITE : TEXT, on);
+        TextView t = one(c, clean(label), 14, on ? Color.WHITE : TEXT, on);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(c, 14), dp(c, 7), dp(c, 14), dp(c, 7));
-        pressable(t, on ? ACC : Color.WHITE, 99, on ? 0 : LINE);
+        pressable(t, on ? ACC : Color.WHITE, R, on ? 0 : LINE);
         return t;
     }
 
     static void chipOn(TextView t, boolean on) {
         t.setTextColor(on ? Color.WHITE : TEXT);
         t.setTypeface(Typeface.DEFAULT, on ? Typeface.BOLD : Typeface.NORMAL);
-        pressable(t, on ? ACC : Color.WHITE, 99, on ? 0 : LINE);
+        pressable(t, on ? ACC : Color.WHITE, R, on ? 0 : LINE);
     }
 
     /** 가로로 밀리는 칩 줄 */
@@ -199,9 +300,9 @@ final class Ui {
 
     /** 작은 딱지(상태·경고) */
     static TextView tag(Context c, String s, int fg, int bg) {
-        TextView t = one(c, s, 12, fg, true);
-        t.setPadding(dp(c, 8), dp(c, 3), dp(c, 8), dp(c, 3));
-        t.setBackground(box(bg, 6, 0, c));
+        TextView t = one(c, clean(s), 12, fg, true);
+        t.setPadding(dp(c, 7), dp(c, 2), dp(c, 7), dp(c, 2));
+        t.setBackground(box(bg, 3, fg & 0x40FFFFFF, c));
         return t;
     }
 
@@ -274,12 +375,8 @@ final class Ui {
         l.setGravity(Gravity.CENTER);
         int p = dp(c, 28);
         l.setPadding(p, p, p, p);
-        TextView i = text(c, icon, 40, TEXT, false);
-        i.setGravity(Gravity.CENTER);
-        l.addView(i);
-        TextView m = text(c, msg, 16, TEXT, true);
+        TextView m = text(c, clean(msg), 16, TEXT, true);
         m.setGravity(Gravity.CENTER);
-        m.setPadding(0, dp(c, 10), 0, 0);
         l.addView(m);
         if (sub != null && !sub.isEmpty()) {
             TextView s = text(c, sub, 14, MUTE, false);

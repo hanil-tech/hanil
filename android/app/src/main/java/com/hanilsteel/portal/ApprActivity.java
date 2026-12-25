@@ -446,7 +446,7 @@ public class ApprActivity extends BaseActivity {
         else if ("done".equals(state)) b.append(tagH("결재 완료", "#15803D", "#F0FDF4"));
         else if ("reject".equals(state)) b.append(tagH("반려", "#DC2626", "#FEF2F2"));
         else if ("back".equals(state)) b.append(tagH("보완 요청", "#C2410C", "#FFF7ED"));
-        else if ("ing".equals(state)) b.append(tagH("결재 중", "#2954A5", "#EEF3FD"));
+        else if ("ing".equals(state)) b.append(tagH("결재 중", "#2A4A82", "#EEF3FD"));
         else b.append(tagH(state, "#6B7280", "#F4F6FA"));
         if (d != null && d.optInt("urgent") > 0) b.append(tagH("긴급", "#DC2626", "#FEF2F2"));
         b.append("<span class=hk-m>").append(h(ItemsActivity.join(" · ", Api.s(d, "kind_label"), Api.s(d, "doc_no")))).append("</span></div>");
@@ -468,7 +468,7 @@ public class ApprActivity extends BaseActivity {
             if ("ok".equals(st)) lab = tagH("✓ " + role + " " + nm, "#15803D", "#F0FDF4");
             else if ("reject".equals(st)) lab = tagH("✕ " + role + " " + nm, "#DC2626", "#FEF2F2");
             else if ("back".equals(st)) lab = tagH("↩ " + role + " " + nm, "#C2410C", "#FFF7ED");
-            else if (x.optBoolean("now")) lab = tagH("● " + role + " " + nm, "#FFFFFF", "#2954A5");
+            else if (x.optBoolean("now")) lab = tagH("● " + role + " " + nm, "#FFFFFF", "#2A4A82");
             else if ("참조".equals(role)) lab = tagH("👁 " + role + " " + nm, "#6A4FB3", "#F3F0FB");
             else lab = tagH("○ " + role + " " + nm, "#6B7280", "#F4F6FA");
             line.append(lab);
@@ -492,16 +492,16 @@ public class ApprActivity extends BaseActivity {
     }
 
     static final String HEAD_CSS = ".noprint,.ppbar{display:none!important}html,body{background:#fff!important}"
-            + "#hk-head{font-family:sans-serif;font-size:15px;color:#111827;line-height:1.5;padding:12px 12px 0;margin:0 0 10px;background:#F4F6FA;text-align:left}"
+            + "#hk-head{font-family:sans-serif;font-size:15px;color:#111827;line-height:1.5;padding:12px 12px 0;margin:0 0 10px;background:#F2F3F5;text-align:left}"
             + "#hk-head *{box-sizing:border-box}.hk-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}"
-            + ".hk-t{display:inline-block;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:700;margin:0 6px 6px 0}"
-            + ".hk-m{color:#6B7280;font-size:13.5px}.hk-title{font-size:19px;font-weight:800;color:#1B2A4A;margin:6px 0 2px}"
+            + ".hk-t{display:inline-block;border-radius:3px;padding:2px 8px;font-size:12.5px;font-weight:700;margin:0 6px 6px 0}"
+            + ".hk-m{color:#6B7280;font-size:13.5px}.hk-title{font-size:19px;font-weight:800;color:#1F2B42;margin:6px 0 2px}"
             + ".hk-amt{font-weight:700;margin-top:2px}.hk-back{color:#C2410C;font-weight:700;margin-top:6px}.hk-line{margin-top:10px}"
-            + ".hk-box{background:#fff;border:1px solid #E3E8F0;border-radius:12px;padding:10px 12px;margin-top:10px}"
-            + ".hk-h{font-weight:800;color:#1B2A4A;margin-bottom:4px}.hk-note{margin-top:6px;font-size:14px}"
-            + ".hk-file{display:block;padding:10px 0;border-top:1px solid #E3E8F0;color:#2954A5;text-decoration:none}"
-            + ".hk-paper{display:flex;justify-content:space-between;align-items:center;padding:14px 2px 10px;font-weight:800;color:#1B2A4A}"
-            + ".hk-paper a{font-weight:600;font-size:14px;color:#2954A5;text-decoration:none;border:1px solid #E3E8F0;background:#fff;border-radius:999px;padding:5px 12px}";
+            + ".hk-box{background:#fff;border:1px solid #D9DCE1;border-radius:4px;padding:10px 12px;margin-top:10px}"
+            + ".hk-h{font-weight:800;color:#1F2B42;margin-bottom:4px}.hk-note{margin-top:6px;font-size:14px}"
+            + ".hk-file{display:block;padding:10px 0;border-top:1px solid #E3E8F0;color:#2A4A82;text-decoration:none}"
+            + ".hk-paper{display:flex;justify-content:space-between;align-items:center;padding:14px 2px 10px;font-weight:800;color:#1F2B42}"
+            + ".hk-paper a{font-weight:600;font-size:14px;color:#2A4A82;text-decoration:none;border:1px solid #D9DCE1;background:#fff;border-radius:4px;padding:5px 12px}";
 
     /*  📜 2026-12-21 사용자 「긴 문서는 다 안 보여」 → 「올리면 바로 아래로 내려가 볼 수가 없어」
      *   ⚠⚠ 문서(WebView)를 바깥 ScrollView 안에 두면 **두 스크롤이 손가락을 다툰다** — 고정 높이면 아랫부분이 안 보이고,
@@ -514,7 +514,7 @@ public class ApprActivity extends BaseActivity {
         int id = d == null ? 0 : d.optInt("id");
         boolean myTurn = j.optBoolean("my_turn");
         LinearLayout outer = Ui.vbox(this);
-        final String head = headHtml(j, id, myTurn);
+        final String head = Ui.stripPict(headHtml(j, id, myTurn));
         WebView wv = paperView(head, "/api/appr/" + id + "/print");
         outer.addView(wv, new LinearLayout.LayoutParams(-1, 0, 1f));
 
@@ -606,7 +606,7 @@ public class ApprActivity extends BaseActivity {
         StringBuilder b = new StringBuilder("<div id=hk-head><div class=hk-row>");
         if (myTurn) b.append(tagH("내 차례", "#DC2626", "#FEF2F2"));
         else if ("rej".equals(st) || "reject".equals(st)) b.append(tagH("반려", "#DC2626", "#FEF2F2"));
-        else if ("wait".equals(st)) b.append(tagH("결재 중", "#2954A5", "#EEF3FD"));
+        else if ("wait".equals(st)) b.append(tagH("결재 중", "#2A4A82", "#EEF3FD"));
         else b.append(tagH("결재 완료", "#15803D", "#F0FDF4"));
         b.append("<span class=hk-m>").append(h(ItemsActivity.join(" · ", "발주 결재", Api.s(po, "po_no")))).append("</span></div>");
         b.append("<div class=hk-title>").append(h(Api.s(po, "vendor"))).append(" 발주서</div>");
@@ -622,7 +622,7 @@ public class ApprActivity extends BaseActivity {
             String s2 = Api.s(x, "state"), nm = Api.s(x, "name"), role = Api.s(x, "role");
             if ("ok".equals(s2)) line.append(tagH("✓ " + role + " " + nm, "#15803D", "#F0FDF4"));
             else if ("rej".equals(s2) || "reject".equals(s2)) line.append(tagH("✕ " + role + " " + nm, "#DC2626", "#FEF2F2"));
-            else if (!nowShown && "wait".equals(st)) { nowShown = true; line.append(tagH("● " + role + " " + nm, "#FFFFFF", "#2954A5")); }
+            else if (!nowShown && "wait".equals(st)) { nowShown = true; line.append(tagH("● " + role + " " + nm, "#FFFFFF", "#2A4A82")); }
             else line.append(tagH("○ " + role + " " + nm, "#6B7280", "#F4F6FA"));
             if (!Api.s(x, "memo").isEmpty()) notes.append("<div class=hk-note><b>").append(h(nm)).append("</b> — ").append(h(Api.s(x, "memo"))).append("</div>");
         }
@@ -643,7 +643,7 @@ public class ApprActivity extends BaseActivity {
         }
         b.append("<div class=hk-paper><span>📄 발주서</span><a href=\"hanil:big\">🔍 크게 보기</a></div></div>");
         LinearLayout outer = Ui.vbox(this);
-        outer.addView(paperView(b.toString(), "/po/print/" + poId), new LinearLayout.LayoutParams(-1, 0, 1f));
+        outer.addView(paperView(Ui.stripPict(b.toString()), "/po/print/" + poId), new LinearLayout.LayoutParams(-1, 0, 1f));
         if (myTurn) {
             LinearLayout ab = Ui.hbox(this);
             ab.setBackgroundColor(Color.WHITE);

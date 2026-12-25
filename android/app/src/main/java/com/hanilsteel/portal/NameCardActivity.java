@@ -402,7 +402,7 @@ public class NameCardActivity extends BaseActivity {
             }, msg -> {
                 split.clear();
                 load();
-                new AlertDialog.Builder(this).setTitle("✅ 명함을 저장했습니다")
+                new AlertDialog.Builder(this).setTitle("명함을 저장했습니다")
                         .setMessage("포털 명함첩에 들어갔습니다.\n\n" + msg + (fresh ? "\n\n명함을 한 장 더 찍을까요?" : ""))
                         .setPositiveButton(fresh ? "📷 한 장 더" : "확인", (x, w) -> { if (fresh) startShoot(); })
                         .setNegativeButton(fresh ? "끝" : null, null).show();

@@ -213,7 +213,7 @@ public class OutActivity extends BaseActivity {
         JSONObject si = d.optJSONObject("serial_info");
         if (!serial.isEmpty() && !reuseOk && si != null && si.optBoolean("shipped")) {
             feedback(false);
-            new AlertDialog.Builder(this).setTitle("⚠ 이미 출하한 라벨입니다")
+            new AlertDialog.Builder(this).setTitle("이미 출하한 라벨입니다")
                     .setMessage("라벨 " + serial + "\n" + Api.s(si, "shipped_at") + " · 전표 " + Api.s(si, "ship_slip_no") + " · " + Api.s(si, "shipped_by")
                             + "\n\n라벨을 다시 쓰는 것이 맞으면 「다시 씀」을 누르세요.")
                     .setPositiveButton("다시 씀", (x, w) -> checkSerial(code, d, dupOk, true))
@@ -553,7 +553,7 @@ public class OutActivity extends BaseActivity {
             say("✅ 출고 저장: " + cust + " · 전표 " + slip + (Api.s(j, "merged_note").isEmpty() ? "" : "\n" + Api.s(j, "merged_note")), false);
             new AlertDialog.Builder(this).setTitle("출고를 저장했습니다")
                     .setMessage(cust + "\n전표 " + slip + "\n\n실은 모습을 사진으로 남길까요?")
-                    .setPositiveButton("📷 사진 찍기", (x, w) -> shoot(id))
+                    .setPositiveButton("사진 찍기", (x, w) -> shoot(id))
                     .setNegativeButton("닫기", null).show();
         }, e -> {
             feedback(false);
@@ -615,7 +615,7 @@ public class OutActivity extends BaseActivity {
         }, j -> {
             toast("사진을 올렸습니다");
             new AlertDialog.Builder(this).setTitle("사진을 올렸습니다").setMessage("한 장 더 찍을까요?")
-                    .setPositiveButton("📷 한 장 더", (x, w) -> shoot(slipId)).setNegativeButton("끝", null).show();
+                    .setPositiveButton("한 장 더", (x, w) -> shoot(slipId)).setNegativeButton("끝", null).show();
         });
     }
 

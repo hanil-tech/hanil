@@ -348,8 +348,8 @@ public class ChatWatch extends Service {
         PendingIntent pi = PendingIntent.getActivity(this, nid(id) + 7000, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification n = new NotificationCompat.Builder(this, CH_APPR)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setColor(0xFF2954A5)
-                .setContentTitle(title)
+                .setColor(0xFF2A4A82)
+                .setContentTitle(Ui.clean(title))
                 .setContentText(text.replace("\n", " · "))
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
@@ -357,7 +357,7 @@ public class ChatWatch extends Service {
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setAutoCancel(true)
                 .setContentIntent(pi)
-                .addAction(0, button, pi)
+                .addAction(0, Ui.clean(button), pi)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .build();
         NotificationManagerCompat.from(this).notify(nid(id), n);
@@ -370,8 +370,8 @@ public class ChatWatch extends Service {
         }
         Notification n = new NotificationCompat.Builder(this, CH_MSG)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setColor(0xFF1B2A4A)
-                .setContentTitle(title)
+                .setColor(0xFF1F2B42)
+                .setContentTitle(Ui.clean(title))
                 .setContentText(text)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)

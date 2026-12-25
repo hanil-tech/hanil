@@ -334,11 +334,14 @@ public class MainActivity extends BaseActivity {
                 JSONObject m = ms.optJSONObject(i);
                 if (m == null || !g[0].equals(Api.s(m, "group"))) continue;
                 if (grid == null) {
-                    TextView h = Ui.text(this, g[1], 14, Ui.MUTE, true);
-                    h.setPadding(Ui.dp(this, 4), any ? Ui.dp(this, 18) : 0, 0, Ui.dp(this, 8));
+                    TextView h = Ui.text(this, g[1], 13, Ui.MUTE, true);
+                    h.setPadding(Ui.dp(this, 2), any ? Ui.dp(this, 20) : 0, 0, Ui.dp(this, 7));
                     page.addView(h);
                     grid = new GridLayout(this);
                     grid.setColumnCount(cols(g[0]));
+                    //  ⭐ 칸 사이 가는 줄 — 바탕을 줄 색으로 두고 칸마다 1px 씩 띄운다(표 같은 업무 화면)
+                    grid.setBackgroundColor(Ui.LINE);
+                    grid.setPadding(1, 1, 0, 0);
                     page.addView(grid, Ui.fillW());
                 }
                 grid.addView(tile(m, g[0].equals("main") || g[0].equals("prod") || g[0].equals("biz")), cell());
@@ -371,8 +374,7 @@ public class MainActivity extends BaseActivity {
     GridLayout.LayoutParams cell() {
         GridLayout.LayoutParams p = new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED, 1f));
         p.width = 0;
-        int m = Ui.dp(this, 5);
-        p.setMargins(m, m, m, m);
+        p.setMargins(0, 0, 1, 1);
         return p;
     }
 
@@ -382,28 +384,39 @@ public class MainActivity extends BaseActivity {
         FrameLayout f = new FrameLayout(this);
         LinearLayout t = Ui.vbox(this);
         t.setGravity(Gravity.CENTER);
-        int pv = Ui.dp(this, big ? 22 : 14);
+        int pv = Ui.dp(this, big ? 20 : 15);
         t.setPadding(Ui.dp(this, 6), pv, Ui.dp(this, 6), pv);
-        Ui.pressable(t, can ? Color.WHITE : Color.parseColor("#F1F2F4"), 16, Ui.LINE);
-        TextView ic = Ui.text(this, Api.s(m, "icon"), big ? 38 : 28, Ui.TEXT, false);
-        ic.setGravity(Gravity.CENTER);
-        if (!can) ic.setAlpha(0.4f);
-        t.addView(ic);
-        TextView lb = Ui.one(this, Api.s(m, "label"), big ? 17 : 14.5f, can ? Ui.TEXT : Ui.MUTE, true);
+        Ui.pressable(t, can ? Color.WHITE : Color.parseColor("#F6F7F8"), 0, 0);
+        int res = Ui.iconRes(key);
+        if (res != 0) {
+            android.widget.ImageView ic = Ui.icon(this, res, can ? Ui.ACC : Ui.MUTE, big ? 30 : 26);
+            if (!can) ic.setAlpha(0.5f);
+            t.addView(ic);
+        } else {
+            //  아이콘이 없는 메뉴 — 첫 글자를 네모 안에(그림 글자 대신)
+            String lb0 = Ui.clean(Api.s(m, "label"));
+            TextView mono = Ui.text(this, lb0.isEmpty() ? "·" : lb0.substring(0, 1), big ? 16 : 14, Color.WHITE, true);
+            mono.setGravity(Gravity.CENTER);
+            mono.setBackground(Ui.box(can ? Ui.ACC : Ui.MUTE, 4, 0, this));
+            int sz = Ui.dp(this, big ? 30 : 26);
+            t.addView(mono, new LinearLayout.LayoutParams(sz, sz));
+        }
+        TextView lb = Ui.one(this, Ui.clean(Api.s(m, "label")), big ? 15.5f : 14, can ? Ui.TEXT : Ui.MUTE, big);
         lb.setGravity(Gravity.CENTER);
-        lb.setPadding(0, Ui.dp(this, 6), 0, 0);
+        lb.setPadding(0, Ui.dp(this, 8), 0, 0);
         t.addView(lb);
         if (!can) {
-            TextView no = Ui.one(this, "🔒 포털 권한 필요", 12, Ui.MUTE, false);
+            TextView no = Ui.one(this, "권한 필요", 11.5f, Ui.MUTE, false);
             no.setGravity(Gravity.CENTER);
             t.addView(no);
         }
-        f.addView(t, new FrameLayout.LayoutParams(-1, -2));
+        f.addView(t, new FrameLayout.LayoutParams(-1, -1));
         TextView bd = Ui.one(this, "", 12.5f, Color.WHITE, true);
         bd.setGravity(Gravity.CENTER);
         bd.setMinWidth(Ui.dp(this, 24));
         bd.setPadding(Ui.dp(this, 7), Ui.dp(this, 2), Ui.dp(this, 7), Ui.dp(this, 2));
         bd.setBackground(Ui.box(Ui.RED, 99, 0, this));
+        bd.setTextSize(11.5f);
         bd.setVisibility(View.GONE);
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
         bp.setMargins(0, Ui.dp(this, 8), Ui.dp(this, 8), 0);
@@ -580,6 +593,7 @@ public class MainActivity extends BaseActivity {
         acts.add(() -> alert("한일특장 포털", "앱 v" + BuildConfig.VERSION_NAME + "\n연결: " + Api.base
                 + (home != null && !Api.s(home, "portal").isEmpty() ? "\n포털 v" + Api.s(home, "portal") : "")
                 + "\n\n안드로이드 전용 화면 — 메일·자재·입고·출고·품번·도면·생산"));
+        for (int i = 0; i < items.size(); i++) items.set(i, Ui.clean(items.get(i)));
         new AlertDialog.Builder(this).setItems(items.toArray(new String[0]), (d, w) -> acts.get(w).run()).show();
     }
 
@@ -627,7 +641,7 @@ public class MainActivity extends BaseActivity {
         box.setPadding(p, Ui.dp(this, 6), p, 0);
         box.addView(Ui.mute(this, "아이디: " + id + "\n포털 비밀번호를 한 번만 넣어 주세요."));
         Ui.add(box, pw, 10);
-        AlertDialog dlg = new AlertDialog.Builder(this).setTitle("🔐 지문 로그인 켜기").setView(box)
+        AlertDialog dlg = new AlertDialog.Builder(this).setTitle("지문 로그인 켜기").setView(box)
                 .setPositiveButton("켜기", null).setNegativeButton("취소", null).create();
         dlg.setOnShowListener(x -> dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String pv = pw.getText().toString();
