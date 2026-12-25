@@ -144,17 +144,22 @@ public class ApprActivity extends BaseActivity {
      *   ⭐ 「내 차례」는 포털 미결함과 **같은 창구**(/api/appr/list?box=wait — 대결·병렬 합의·발주 결재까지)로 채운다.
      *     발주 결재는 앱 안에서 **id 를 음수**로 들고 다닌다(문서 번호와 겹치지 않게). */
     static JSONObject fetchList() throws Exception {
+        //  🐢 2026-12-25 사용자 「연결이 잘 안 되네」(빈 화면 스샷) — 셋을 **차례로** 물어 느린 망에서는 한참 비어 있었다.
+        //   ⭐ 셋을 **한꺼번에** 묻는다. 미결함·발주 결재함은 15초 안에 못 받으면 기본 목록만으로 보인다.
+        java.util.concurrent.Future<JSONObject> fw = Api.IO.submit(() -> Api.get("/api/appr/list?box=wait"));
+        java.util.concurrent.Future<JSONObject> fp = Api.IO.submit(() -> Api.get("/api/appr/box?tab=mine"));
         JSONObject l = Api.get("/api/apprdoc/list");
         JSONArray w;
         try {
-            w = Api.arr(Api.get("/api/appr/list?box=wait"), "rows");
+            w = Api.arr(fw.get(15, java.util.concurrent.TimeUnit.SECONDS), "rows");
         } catch (Exception e) {
+            fp.cancel(true);
             return l;               //  미결함을 못 읽으면 예전 목록 그대로
         }
         //  📦 발주 결재 — ⚠ 포털 미결함(box=wait)은 없는 표(po_line)를 읽다 조용히 비어 버린다(포털 쪽 고칠 것).
         //    그래서 발주 결재함(/api/appr/box?tab=mine)에서 따로 받아 붙인다.
         try {
-            JSONArray pb = Api.arr(Api.get("/api/appr/box?tab=mine"), "rows");
+            JSONArray pb = Api.arr(fp.get(15, java.util.concurrent.TimeUnit.SECONDS), "rows");
             JSONArray w2 = new JSONArray();
             java.util.Set<Integer> poIn = new java.util.HashSet<>();
             for (int i = 0; i < w.length(); i++) {
@@ -217,6 +222,10 @@ public class ApprActivity extends BaseActivity {
     }
 
     void load() {
+        if (list == null) {
+            holder.removeAllViews();
+            holder.addView(Ui.empty(this, "", "결재 문서를 불러오는 중…", "포털에 묻고 있습니다. 망이 느리면 몇 초 걸립니다."));
+        }
         run(ApprActivity::fetchList, j -> {
             list = j;
             //  알림으로 들어왔으면 그 문서가 있는 칸으로
@@ -231,6 +240,12 @@ public class ApprActivity extends BaseActivity {
                 wantDoc = 0;
                 openDoc(d);
             }
+        }, e -> {
+            if (list == null) {
+                holder.removeAllViews();
+                holder.addView(Ui.empty(this, "", "결재 문서를 못 불러왔습니다", e.getMessage() + "\n위 새로고침 단추로 다시 해 보세요."));
+            }
+            return false;
         });
     }
 
