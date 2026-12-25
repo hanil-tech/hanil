@@ -58,6 +58,7 @@ public class MailActivity extends BaseActivity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         setTitles("메일", "받은 편지함");
+        tabs("mail");
         addAction("🔍", v -> {
             search.setVisibility(search.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
             if (search.getVisibility() == View.VISIBLE) search.requestFocus();
@@ -404,9 +405,9 @@ public class MailActivity extends BaseActivity {
                 + "<style>body{margin:0;font-family:sans-serif;font-size:15px;color:#111;word-break:break-word}img{max-width:100%;height:auto}"
                 + "table{max-width:100%}blockquote{margin:6px 0;padding-left:10px;border-left:3px solid #ddd;color:#555}"
                 + ".hk-head{padding:14px 14px 10px;border-bottom:1px solid #E3E8F0;margin-bottom:12px;line-height:1.5}"
-                + ".hk-subj{font-size:19px;font-weight:800;color:#111827}.hk-from{color:#2A4A82;font-weight:700;font-size:15px;margin-top:6px}"
+                + ".hk-subj{font-size:19px;font-weight:800;color:#111827}.hk-from{color:#1E5BB8;font-weight:700;font-size:15px;margin-top:6px}"
                 + ".hk-m{color:#6B7280;font-size:13.5px;word-break:break-all}"
-                + ".hk-att{display:inline-block;margin:8px 6px 0 0;padding:6px 12px;border:1px solid #D9DCE1;border-radius:4px;color:#2A4A82;text-decoration:none;font-size:14px}"
+                + ".hk-att{display:inline-block;margin:8px 6px 0 0;padding:6px 12px;border:1px solid #E1E4E8;border-radius:4px;color:#1E5BB8;text-decoration:none;font-size:14px}"
                 + ".hk-att small{color:#6B7280}.hk-body{padding:0 12px 24px}</style></head><body>"
                 + Ui.stripPict(hd.toString()) + "<div class=hk-body>" + body + "</div></body></html>";
         w.loadDataWithBaseURL(Api.base + "/", doc, "text/html", "utf-8", null);

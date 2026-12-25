@@ -197,7 +197,7 @@ public class WebActivity extends AppCompatActivity {
 
         CookieManager.getInstance().setAcceptCookie(true);
         setupWeb(web, false);
-        swipe.setColorSchemeColors(Color.parseColor("#2A4A82"));
+        swipe.setColorSchemeColors(Color.parseColor("#1E5BB8"));
         swipe.setOnRefreshListener(() -> web.reload());
         //  ⚠ 당겨서 새로 고침은 **화면이 맨 위일 때만**. 메일·메신저·결재 문서처럼 화면 안의 상자가 밀리는 곳은
         //    화면 자체는 늘 맨 위라, 상자를 위로 되돌리려 끌면 새로 고침이 되어 「스크롤이 안 된다」였다.
@@ -1160,7 +1160,7 @@ public class WebActivity extends AppCompatActivity {
         }
         for (int i = 0; i < TABS.length; i++) {
             if (tabLabel[i] == null) continue;
-            int c = (i == sel) ? Color.parseColor("#2A4A82") : Color.parseColor("#6B7684");
+            int c = (i == sel) ? Color.parseColor("#1E5BB8") : Color.parseColor("#6B7684");
             tabLabel[i].setTextColor(c);
             tabLabel[i].setTypeface(null, i == sel ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
             tabIcon[i].setAlpha(i == sel ? 1f : 0.65f);

@@ -38,28 +38,31 @@ final class Ui {
                 ms_language = com.hanilsteel.portal.R.drawable.ms_language, ms_contact_page = com.hanilsteel.portal.R.drawable.ms_contact_page,
                 ms_refresh = com.hanilsteel.portal.R.drawable.ms_refresh, ms_more_vert = com.hanilsteel.portal.R.drawable.ms_more_vert,
                 ms_download = com.hanilsteel.portal.R.drawable.ms_download, ms_attach_file = com.hanilsteel.portal.R.drawable.ms_attach_file,
-                ms_qr_code_scanner = com.hanilsteel.portal.R.drawable.ms_qr_code_scanner;
+                ms_qr_code_scanner = com.hanilsteel.portal.R.drawable.ms_qr_code_scanner,
+                ms_home = com.hanilsteel.portal.R.drawable.ms_home, ms_settings = com.hanilsteel.portal.R.drawable.ms_settings;
     }
 
     /*  🎨 2026-12-25 사용자 「디자인 클래식하게 · AI 티 안 나게 · 상용 프로그램처럼」
      *   ⭐ 업무용 프로그램 색: 짙은 남색 머리띠 · 흰 판 · 가는 회색 줄 · 한 가지 파랑. 알록달록한 파스텔을 뺐다.
      *   ⭐ 모서리는 4dp(둥근 알약 모양 X) · 그림 글자(이모지) 대신 선 아이콘(Material Symbols) · 글자만으로 또렷하게. */
-    static final int INK = Color.parseColor("#1F2B42");
-    static final int ACC = Color.parseColor("#2A4A82");
-    static final int ACC_BG = Color.parseColor("#EDF1F7");
-    static final int BG = Color.parseColor("#F2F3F5");
+    //  🎨 2026-12-25 2차(사용자가 고른 「A안 · 그룹웨어형」) — 흰 머리띠 · 검은 글씨 · 파랑 하나 · 옅은 회색 바탕 · 아래 탭
+    static final int INK = Color.parseColor("#1B2433");
+    static final int ACC = Color.parseColor("#1E5BB8");
+    static final int ACC_BG = Color.parseColor("#EEF3FB");
+    static final int BG = Color.parseColor("#F5F6F8");
     static final int CARD = Color.WHITE;
-    static final int LINE = Color.parseColor("#D9DCE1");
-    static final int TEXT = Color.parseColor("#1D2129");
-    static final int MUTE = Color.parseColor("#6A717D");
-    static final int RED = Color.parseColor("#B3261E");
-    static final int RED_BG = Color.parseColor("#FBEFEE");
+    static final int LINE = Color.parseColor("#E1E4E8");
+    static final int TEXT = Color.parseColor("#14181F");
+    static final int MUTE = Color.parseColor("#6B7280");
+    static final int ICON = Color.parseColor("#3A3F47");
+    static final int RED = Color.parseColor("#C5221F");
+    static final int RED_BG = Color.parseColor("#FDF1F0");
     static final int ORANGE = Color.parseColor("#A15300");
     static final int ORANGE_BG = Color.parseColor("#FBF3EA");
-    static final int GREEN = Color.parseColor("#1F6E43");
-    static final int GREEN_BG = Color.parseColor("#EEF5F0");
+    static final int GREEN = Color.parseColor("#1E7B45");
+    static final int GREEN_BG = Color.parseColor("#EEF6F1");
     static final int YELLOW_BG = Color.parseColor("#FBF8EC");
-    static final int R = 4;          //  모서리(dp)
+    static final int R = 8;          //  모서리(dp) — 카드 8 · 아이콘 칸 12 는 box(…, 12) 로 직접
 
     /** 그림 글자(이모지)를 빼고 글자만 — 단추·칩·제목 같은 틀에 쓴다(✓ ✕ ● ○ 같은 표시는 남긴다) */
     static String clean(CharSequence cs) {
@@ -133,6 +136,8 @@ final class Ui {
             case "⤓": return R_.ms_download;
             case "📎": return R_.ms_attach_file;
             case "qr": return R_.ms_qr_code_scanner;
+            case "home": return R_.ms_home;
+            case "settings": return R_.ms_settings;
             default: return 0;
         }
     }
@@ -164,7 +169,7 @@ final class Ui {
     static GradientDrawable box(int fill, int radiusDp, int stroke, Context c) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(fill);
-        g.setCornerRadius(dp(c, radiusDp >= 99 ? 99 : Math.min(radiusDp, R)));
+        g.setCornerRadius(dp(c, radiusDp >= 99 ? 99 : Math.min(radiusDp, 12)));
         if (stroke != 0) g.setStroke(dp(c, 1), stroke);
         return g;
     }
@@ -275,6 +280,28 @@ final class Ui {
         t.setPadding(dp(c, 14), dp(c, 7), dp(c, 14), dp(c, 7));
         pressable(t, on ? ACC : Color.WHITE, R, on ? 0 : LINE);
         return t;
+    }
+
+    /** 밑줄 탭(전자결재 「결재할 문서 · 진행 중 · 완료」) — 고른 것은 파랑 글씨 + 굵은 밑줄 */
+    static TextView tab(Context c, String label, boolean on) {
+        TextView t = one(c, clean(label), 15, on ? ACC : MUTE, on);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(c, 6), dp(c, 12), dp(c, 6), dp(c, 12));
+        tabOn(t, on);
+        return t;
+    }
+
+    static void tabOn(TextView t, boolean on) {
+        Context c = t.getContext();
+        t.setTextColor(on ? ACC : MUTE);
+        t.setTypeface(Typeface.DEFAULT, on ? Typeface.BOLD : Typeface.NORMAL);
+        GradientDrawable line = new GradientDrawable();
+        line.setColor(on ? ACC : Color.TRANSPARENT);
+        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{new android.graphics.drawable.ColorDrawable(Color.WHITE), line});
+        ld.setLayerGravity(1, Gravity.BOTTOM);
+        ld.setLayerHeight(1, dp(c, on ? 3 : 0));
+        t.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.parseColor("#14000000")), ld, null));
+        t.setClickable(true);
     }
 
     static void chipOn(TextView t, boolean on) {

@@ -70,6 +70,70 @@ public abstract class BaseActivity extends AppCompatActivity {
 
     LinearLayout root, bar, actions;
     TextView titleV, subV, backV;
+    View barLine;
+    LinearLayout tabBar;
+    boolean tabsOn = true;
+
+    /*  🧭 아래 탭(홈 · 메일 · 결재 · 설정) — 2026-12-25 사용자가 고른 A안.
+     *   ⭐ 첫 화면 · 메일 · 전자결재에서만 보이고, 문서를 열면(자세히) 숨는다. 메일 · 결재 탭은 그 메뉴 권한이 있을 때만. */
+    static java.util.Set<String> tabKeys = new java.util.HashSet<>();
+
+    void tabs(String active) {
+        tabBar.removeAllViews();
+        View top = new View(this);
+        top.setBackgroundColor(Ui.LINE);
+        tabBar.addView(top, new LinearLayout.LayoutParams(-1, 1));
+        LinearLayout row = Ui.hbox(this);
+        row.setBackgroundColor(Color.WHITE);
+        String[][] T = {{"home", "홈"}, {"mail", "메일"}, {"appr", "결재"}, {"settings", "설정"}};
+        for (String[] t : T) {
+            if ((t[0].equals("mail") || t[0].equals("appr")) && !tabKeys.contains(t[0])) continue;
+            boolean on = t[0].equals(active);
+            int col = on ? Ui.ACC : Color.parseColor("#7A818C");
+            LinearLayout b = Ui.vbox(this);
+            b.setGravity(Gravity.CENTER);
+            b.addView(Ui.icon(this, Ui.iconRes(t[0]), col, 24));
+            TextView l = Ui.one(this, t[1], 11.5f, col, on);
+            l.setGravity(Gravity.CENTER);
+            l.setPadding(0, Ui.dp(this, 2), 0, 0);
+            b.addView(l);
+            android.util.TypedValue tv = new android.util.TypedValue();
+            getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true);
+            b.setBackgroundResource(tv.resourceId);
+            b.setClickable(true);
+            b.setContentDescription(t[1]);
+            b.setOnClickListener(v -> { if (!on) goTab(t[0]); else onTabAgain(); });
+            row.addView(b, new LinearLayout.LayoutParams(0, Ui.dp(this, 60), 1f));
+        }
+        tabBar.addView(row, Ui.fillW());
+        tabBar.setVisibility(View.VISIBLE);
+        ViewCompat.requestApplyInsets(root);
+    }
+
+    void showTabs(boolean on) {
+        tabsOn = on;
+        if (tabBar.getChildCount() > 0) {
+            tabBar.setVisibility(on ? View.VISIBLE : View.GONE);
+            ViewCompat.requestApplyInsets(root);
+        }
+    }
+
+    /** 지금 탭을 한 번 더 눌렀을 때(예: 목록 맨 위로) — 기본은 아무것도 안 함 */
+    void onTabAgain() {
+    }
+
+    void goTab(String key) {
+        Intent i;
+        if (key.equals("home") || key.equals("settings")) {
+            i = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            if (key.equals("settings")) i.putExtra("settings", true);
+        } else {
+            i = new Intent(this, key.equals("mail") ? MailActivity.class : ApprActivity.class);
+        }
+        startActivity(i);
+        if (!(this instanceof MainActivity)) finish();
+        overridePendingTransition(0, 0);
+    }
     FrameLayout content;
     ProgressBar busyBar;
     int busy;
@@ -90,22 +154,22 @@ public abstract class BaseActivity extends AppCompatActivity {
             getWindow().setNavigationBarColor(Ui.BG);
             WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView()).setAppearanceLightNavigationBars(true);
         }
-        WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView()).setAppearanceLightStatusBars(false);
+        WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView()).setAppearanceLightStatusBars(true);   //  흰 머리띠 — 위 상태 줄 글씨를 검게
 
         root = Ui.vbox(this);
         root.setBackgroundColor(Ui.BG);
 
         bar = Ui.hbox(this);
-        bar.setBackgroundColor(Ui.INK);
+        bar.setBackgroundColor(Color.WHITE);
         bar.setMinimumHeight(Ui.dp(this, 56));
-        backV = Ui.text(this, "‹", 30, Color.WHITE, false);
+        backV = Ui.text(this, "‹", 30, Ui.TEXT, false);
         backV.setGravity(Gravity.CENTER);
         backV.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 10), Ui.dp(this, 4));
         backV.setOnClickListener(v -> getOnBackPressedDispatcher().onBackPressed());
         bar.addView(backV, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 56)));
         LinearLayout tt = Ui.vbox(this);
-        titleV = Ui.one(this, "", 18, Color.WHITE, true);
-        subV = Ui.one(this, "", 12.5f, Color.parseColor("#B8C4DD"), false);
+        titleV = Ui.one(this, "", 19, Ui.TEXT, true);
+        subV = Ui.one(this, "", 12.5f, Ui.MUTE, false);
         subV.setVisibility(View.GONE);
         tt.addView(titleV);
         tt.addView(subV);
@@ -113,6 +177,9 @@ public abstract class BaseActivity extends AppCompatActivity {
         actions = Ui.hbox(this);
         bar.addView(actions);
         root.addView(bar, Ui.fillW());
+        barLine = new View(this);
+        barLine.setBackgroundColor(Ui.LINE);
+        root.addView(barLine, new LinearLayout.LayoutParams(-1, 1));
 
         busyBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         busyBar.setIndeterminate(true);
@@ -121,13 +188,24 @@ public abstract class BaseActivity extends AppCompatActivity {
 
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        tabBar = Ui.vbox(this);
+        tabBar.setVisibility(View.GONE);
+        root.addView(tabBar, Ui.fillW());
         setContentView(root);
 
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, in) -> {
             Insets sys = in.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             Insets ime = in.getInsets(WindowInsetsCompat.Type.ime());
             bar.setPadding(sys.left, sys.top, sys.right, 0);
-            content.setPadding(sys.left, 0, sys.right, Math.max(sys.bottom, ime.bottom));
+            boolean typing = ime.bottom > sys.bottom;
+            if (tabBar.getChildCount() > 0 && tabsOn) {
+                //  아래 탭이 있으면 — 폰 아래 줄 만큼은 탭이 비켜 주고, 글자판이 올라오면 탭을 숨긴다
+                tabBar.setVisibility(typing ? View.GONE : View.VISIBLE);
+                tabBar.setPadding(sys.left, 0, sys.right, sys.bottom);
+                content.setPadding(sys.left, 0, sys.right, typing ? ime.bottom : 0);
+            } else {
+                content.setPadding(sys.left, 0, sys.right, Math.max(sys.bottom, ime.bottom));
+            }
             return WindowInsetsCompat.CONSUMED;
         });
 
@@ -185,7 +263,7 @@ public abstract class BaseActivity extends AppCompatActivity {
             //  선 아이콘(그림 글자 대신) — 누르면 옅게 번지는 표시
             FrameLayout f = new FrameLayout(this);
             f.setMinimumWidth(Ui.dp(this, 48));
-            android.widget.ImageView iv = Ui.icon(this, ic, Color.WHITE, 24);
+            android.widget.ImageView iv = Ui.icon(this, ic, Ui.ICON, 24);
             f.addView(iv, new FrameLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24), Gravity.CENTER));
             android.util.TypedValue tv = new android.util.TypedValue();
             getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv, true);
@@ -196,7 +274,7 @@ public abstract class BaseActivity extends AppCompatActivity {
             return f;
         }
         label = Ui.clean(label);
-        TextView t = Ui.text(this, label, label.length() <= 2 ? 21 : 15, Color.WHITE, label.length() > 2);
+        TextView t = Ui.text(this, label, label.length() <= 2 ? 21 : 15, Ui.ACC, label.length() > 2);
         t.setGravity(Gravity.CENTER);
         t.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
         t.setMinWidth(Ui.dp(this, 48));
@@ -461,6 +539,7 @@ public abstract class BaseActivity extends AppCompatActivity {
                 list.setVisibility(View.GONE);
                 detail.setVisibility(View.VISIBLE);
                 showing = true;
+                showTabs(false);
             }
         }
 
@@ -470,6 +549,7 @@ public abstract class BaseActivity extends AppCompatActivity {
                 list.setVisibility(View.VISIBLE);
                 detail.removeAllViews();
                 showing = false;
+                showTabs(true);
                 if (listTitle != null) setTitles(listTitle, listSub);
                 return true;
             }

@@ -348,7 +348,7 @@ public class ChatWatch extends Service {
         PendingIntent pi = PendingIntent.getActivity(this, nid(id) + 7000, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification n = new NotificationCompat.Builder(this, CH_APPR)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setColor(0xFF2A4A82)
+                .setColor(0xFF1E5BB8)
                 .setContentTitle(Ui.clean(title))
                 .setContentText(text.replace("\n", " · "))
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
@@ -370,7 +370,7 @@ public class ChatWatch extends Service {
         }
         Notification n = new NotificationCompat.Builder(this, CH_MSG)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setColor(0xFF1F2B42)
+                .setColor(0xFF14181F)
                 .setContentTitle(Ui.clean(title))
                 .setContentText(text)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(text))

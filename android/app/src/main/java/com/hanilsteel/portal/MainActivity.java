@@ -96,6 +96,10 @@ public class MainActivity extends BaseActivity {
 
     void takePath(android.content.Intent i) {
         if (i == null) return;
+        if (i.getBooleanExtra("settings", false)) {
+            i.removeExtra("settings");
+            if (home != null) page.post(this::menu);
+        }
         int doc = i.getIntExtra("doc", 0);
         if (doc != 0) {
             pendingDoc = doc;
@@ -271,8 +275,7 @@ public class MainActivity extends BaseActivity {
         JSONObject u = home.optJSONObject("user");
         String name = Api.s(u, "name");
         String dept = Api.s(u, "dept");
-        setTitles("한일특장 포털", (name.isEmpty() ? "" : name + (dept.isEmpty() ? "" : " · " + dept) + " · ")
-                + (Api.isLan() ? "사내망" : "외부 접속"));
+        setTitles("한일특장", Api.isLan() ? "사내망 접속" : "외부 접속");
         page.removeAllViews();
         badges.clear();
 
@@ -314,18 +317,23 @@ public class MainActivity extends BaseActivity {
             cp.setMargins(Ui.dp(this, 5), 0, Ui.dp(this, 5), Ui.dp(this, 14));
             page.addView(bc, cp);
         }
-        //  📷 QR 찍어 자재 확인 — 자재관리를 쓸 수 있는 사람에게 맨 위 큰 단추
+        //  🧾 맨 위 요약 — 이름 · 결재 대기 · 안 읽은 메일 …(A안). 숫자를 누르면 그 화면으로.
+        tabKeys.clear();
+        boolean stockOk = false;
         for (int i = 0; i < ms.length(); i++) {
             JSONObject m = ms.optJSONObject(i);
-            if (m != null && "stock".equals(Api.s(m, "key")) && m.optBoolean("can", true)) {
-                TextView qr = Ui.button(this, "📷  QR 찍어 자재 확인", true,
-                        v -> startActivity(new Intent(this, StockActivity.class).putExtra("scan", true)));
-                qr.setTextSize(17);
-                qr.setMinHeight(Ui.dp(this, 56));
-                LinearLayout.LayoutParams qp = Ui.fillW();
-                qp.setMargins(Ui.dp(this, 5), 0, Ui.dp(this, 5), Ui.dp(this, 16));
-                page.addView(qr, qp);
-                break;
+            if (m == null || !m.optBoolean("can", true)) continue;
+            tabKeys.add(Api.s(m, "key"));
+            if ("stock".equals(Api.s(m, "key"))) stockOk = true;
+        }
+        page.addView(summary(name, dept), Ui.fillW());
+        //  📷 QR 찍어 자재 확인 — 자재관리를 쓸 수 있으면 「주요 업무」 첫 칸
+        if (stockOk) {
+            try {
+                JSONArray ms2 = new JSONArray().put(new JSONObject().put("key", "qr").put("label", "QR 확인").put("group", "main").put("can", true));
+                for (int i = 0; i < ms.length(); i++) ms2.put(ms.get(i));
+                ms = ms2;
+            } catch (Exception ignore) {
             }
         }
         for (String[] g : groups) {
@@ -334,17 +342,20 @@ public class MainActivity extends BaseActivity {
                 JSONObject m = ms.optJSONObject(i);
                 if (m == null || !g[0].equals(Api.s(m, "group"))) continue;
                 if (grid == null) {
-                    TextView h = Ui.text(this, g[1], 13, Ui.MUTE, true);
-                    h.setPadding(Ui.dp(this, 2), any ? Ui.dp(this, 20) : 0, 0, Ui.dp(this, 7));
-                    page.addView(h);
+                    LinearLayout card = Ui.vbox(this);
+                    card.setBackground(Ui.box(Color.WHITE, 8, Ui.LINE, this));
+                    card.setPadding(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 6));
+                    TextView h = Ui.text(this, g[1], 14, Ui.TEXT, true);
+                    h.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), 0, Ui.dp(this, 2));
+                    card.addView(h);
                     grid = new GridLayout(this);
                     grid.setColumnCount(cols(g[0]));
-                    //  ⭐ 칸 사이 가는 줄 — 바탕을 줄 색으로 두고 칸마다 1px 씩 띄운다(표 같은 업무 화면)
-                    grid.setBackgroundColor(Ui.LINE);
-                    grid.setPadding(1, 1, 0, 0);
-                    page.addView(grid, Ui.fillW());
+                    card.addView(grid, Ui.fillW());
+                    LinearLayout.LayoutParams cp = Ui.fillW();
+                    cp.topMargin = Ui.dp(this, 12);
+                    page.addView(card, cp);
                 }
-                grid.addView(tile(m, g[0].equals("main") || g[0].equals("prod") || g[0].equals("biz")), cell());
+                grid.addView(tile(m, false), cell());
                 any = true;
             }
         }
@@ -357,6 +368,7 @@ public class MainActivity extends BaseActivity {
             n.setBackground(Ui.box(Ui.ORANGE_BG, 10, 0, this));
             Ui.add(page, n, 18);
         }
+        tabs("home");
         TextView foot = Ui.text(this, "앱 v" + BuildConfig.VERSION_NAME + (Api.s(home, "portal").isEmpty() ? "" : " · 포털 v" + Api.s(home, "portal"))
                 + "\n" + Api.base, 12, Color.parseColor("#98A1B0"), false);
         foot.setGravity(Gravity.CENTER);
@@ -367,61 +379,110 @@ public class MainActivity extends BaseActivity {
     int cols(String group) {
         boolean tab = Ui.isTablet(this);
         boolean land = getResources().getConfiguration().screenWidthDp > getResources().getConfiguration().screenHeightDp;
-        if (group.equals("main") || group.equals("prod") || group.equals("biz")) return tab ? 4 : (land ? 4 : 2);
-        return tab ? 4 : (land ? 4 : 3);
+        return tab || land ? 6 : 4;
+    }
+
+    final Map<String, TextView> stats = new HashMap<>();
+
+    /** 맨 위 요약 카드 — 이름 · 부서, 그 밑에 숫자 셋(쓸 수 있는 메뉴만) */
+    View summary(String name, String dept) {
+        stats.clear();
+        LinearLayout c = Ui.vbox(this);
+        c.setBackground(Ui.box(Color.WHITE, 8, Ui.LINE, this));
+        int p = Ui.dp(this, 16);
+        c.setPadding(p, p, p, Ui.dp(this, 12));
+        if (!dept.isEmpty()) c.addView(Ui.one(this, dept, 13, Ui.MUTE, false));
+        TextView nm = Ui.one(this, name.isEmpty() ? "한일특장" : name, 18, Ui.TEXT, true);
+        nm.setPadding(0, Ui.dp(this, 2), 0, 0);
+        c.addView(nm);
+        String[][] S = {{"appr", "결재 대기"}, {"mail", "안 읽은 메일"}, {"chat", "안 읽은 쪽지"}, {"in", "입고 대기"}};
+        LinearLayout row = Ui.hbox(this);
+        int n = 0;
+        for (String[] st : S) {
+            if (n >= 3 || !tabKeys.contains(st[0])) continue;
+            if (n > 0) {
+                View sep = new View(this);
+                sep.setBackgroundColor(Color.parseColor("#EEF0F2"));
+                row.addView(sep, new LinearLayout.LayoutParams(1, Ui.dp(this, 40)));
+            }
+            LinearLayout b = Ui.vbox(this);
+            b.setGravity(Gravity.CENTER);
+            TextView num = Ui.one(this, "–", 22, st[0].equals("appr") ? Ui.RED : st[0].equals("mail") ? Ui.ACC : Ui.TEXT, true);
+            num.setGravity(Gravity.CENTER);
+            b.addView(num);
+            TextView lb = Ui.one(this, st[1], 12.5f, Ui.MUTE, false);
+            lb.setGravity(Gravity.CENTER);
+            b.addView(lb);
+            Ui.pressable(b, Color.WHITE, 8, 0);
+            b.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+            String key = st[0];
+            b.setOnClickListener(v -> {
+                try {
+                    open(new JSONObject().put("key", key));
+                } catch (Exception ignore) {
+                }
+            });
+            row.addView(b, Ui.weight(1));
+            stats.put(key, num);
+            n++;
+        }
+        if (n > 0) {
+            View line = new View(this);
+            line.setBackgroundColor(Color.parseColor("#EEF0F2"));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 1);
+            lp.setMargins(0, Ui.dp(this, 14), 0, Ui.dp(this, 10));
+            c.addView(line, lp);
+            c.addView(row, Ui.fillW());
+        }
+        return c;
     }
 
     GridLayout.LayoutParams cell() {
         GridLayout.LayoutParams p = new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED, 1f));
         p.width = 0;
-        p.setMargins(0, 0, 1, 1);
         return p;
     }
 
     View tile(JSONObject m, boolean big) {
         String key = Api.s(m, "key");
         boolean can = m.optBoolean("can", true);
-        FrameLayout f = new FrameLayout(this);
         LinearLayout t = Ui.vbox(this);
-        t.setGravity(Gravity.CENTER);
-        int pv = Ui.dp(this, big ? 20 : 15);
-        t.setPadding(Ui.dp(this, 6), pv, Ui.dp(this, 6), pv);
-        Ui.pressable(t, can ? Color.WHITE : Color.parseColor("#F6F7F8"), 0, 0);
+        t.setGravity(Gravity.CENTER_HORIZONTAL);
+        t.setPadding(Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 10));
+        Ui.pressable(t, Color.WHITE, 8, 0);
+        //  아이콘 칸 — 옅은 파랑 둥근 네모(권한 없으면 회색) · 숫자 표는 칸 오른쪽 위
+        FrameLayout sq = new FrameLayout(this);
+        sq.setClipChildren(false);
+        View bgv = new View(this);
+        bgv.setBackground(Ui.box(can ? Ui.ACC_BG : Color.parseColor("#F1F2F4"), 12, 0, this));
+        int S = Ui.dp(this, 48);
+        sq.addView(bgv, new FrameLayout.LayoutParams(S, S, Gravity.CENTER));
         int res = Ui.iconRes(key);
         if (res != 0) {
-            android.widget.ImageView ic = Ui.icon(this, res, can ? Ui.ACC : Ui.MUTE, big ? 30 : 26);
-            if (!can) ic.setAlpha(0.5f);
-            t.addView(ic);
+            android.widget.ImageView ic = Ui.icon(this, res, can ? Ui.ACC : Color.parseColor("#A0A6B0"), 26);
+            sq.addView(ic, new FrameLayout.LayoutParams(Ui.dp(this, 26), Ui.dp(this, 26), Gravity.CENTER));
         } else {
-            //  아이콘이 없는 메뉴 — 첫 글자를 네모 안에(그림 글자 대신)
             String lb0 = Ui.clean(Api.s(m, "label"));
-            TextView mono = Ui.text(this, lb0.isEmpty() ? "·" : lb0.substring(0, 1), big ? 16 : 14, Color.WHITE, true);
+            TextView mono = Ui.text(this, lb0.isEmpty() ? "·" : lb0.substring(0, 1), 17, can ? Ui.ACC : Color.parseColor("#A0A6B0"), true);
             mono.setGravity(Gravity.CENTER);
-            mono.setBackground(Ui.box(can ? Ui.ACC : Ui.MUTE, 4, 0, this));
-            int sz = Ui.dp(this, big ? 30 : 26);
-            t.addView(mono, new LinearLayout.LayoutParams(sz, sz));
+            sq.addView(mono, new FrameLayout.LayoutParams(S, S, Gravity.CENTER));
         }
-        TextView lb = Ui.one(this, Ui.clean(Api.s(m, "label")), big ? 15.5f : 14, can ? Ui.TEXT : Ui.MUTE, big);
-        lb.setGravity(Gravity.CENTER);
-        lb.setPadding(0, Ui.dp(this, 8), 0, 0);
-        t.addView(lb);
-        if (!can) {
-            TextView no = Ui.one(this, "권한 필요", 11.5f, Ui.MUTE, false);
-            no.setGravity(Gravity.CENTER);
-            t.addView(no);
-        }
-        f.addView(t, new FrameLayout.LayoutParams(-1, -1));
-        TextView bd = Ui.one(this, "", 12.5f, Color.WHITE, true);
+        TextView bd = Ui.one(this, "", 10.5f, Color.WHITE, true);
         bd.setGravity(Gravity.CENTER);
-        bd.setMinWidth(Ui.dp(this, 24));
-        bd.setPadding(Ui.dp(this, 7), Ui.dp(this, 2), Ui.dp(this, 7), Ui.dp(this, 2));
-        bd.setBackground(Ui.box(Ui.RED, 99, 0, this));
-        bd.setTextSize(11.5f);
+        bd.setMinWidth(Ui.dp(this, 18));
+        bd.setPadding(Ui.dp(this, 5), 0, Ui.dp(this, 5), Ui.dp(this, 1));
+        bd.setBackground(Ui.box(Color.parseColor("#D93025"), 99, 0, this));
         bd.setVisibility(View.GONE);
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-        bp.setMargins(0, Ui.dp(this, 8), Ui.dp(this, 8), 0);
-        f.addView(bd, bp);
+        sq.addView(bd, bp);
         badges.put(key, bd);
+        t.addView(sq, new LinearLayout.LayoutParams(S + Ui.dp(this, 14), S + Ui.dp(this, 6)));
+        String label = Ui.clean(Api.s(m, "label"));
+        TextView lb = Ui.one(this, label, 13, can ? Color.parseColor("#2B2F36") : Ui.MUTE, false);
+        lb.setGravity(Gravity.CENTER);
+        lb.setPadding(0, Ui.dp(this, 5), 0, 0);
+        t.addView(lb, Ui.fillW());
+        t.setContentDescription(label + (can ? "" : " (권한 필요)"));
         t.setOnClickListener(v -> {
             if (!can) {
                 alert(Api.s(m, "label"), "이 메뉴는 앱에 보이도록 설정되어 있지만, 포털에서 이 메뉴를 쓸 권한이 없습니다.\n관리자에게 직원 계정의 메뉴 권한을 요청해 주세요.");
@@ -429,7 +490,7 @@ public class MainActivity extends BaseActivity {
             }
             open(m);
         });
-        return f;
+        return t;
     }
 
     /*  📇 명함 등록 — 포털 「명함첩(namecard)」 권한이 있으면 저절로 보인다.
@@ -451,6 +512,10 @@ public class MainActivity extends BaseActivity {
         String key = Api.s(m, "key");
         String web = Api.s(m, "web");
         Class<?> c = null;
+        if ("qr".equals(key)) {
+            startActivity(new Intent(this, StockActivity.class).putExtra("scan", true));
+            return;
+        }
         switch (key) {
             case "mail": c = MailActivity.class; break;
             case "stock": c = StockActivity.class; break;
@@ -474,6 +539,8 @@ public class MainActivity extends BaseActivity {
     }
 
     void badge(String key, int n) {
+        TextView st = stats.get(key);
+        if (st != null) st.setText(n > 999 ? "999+" : String.valueOf(Math.max(0, n)));
         TextView b = badges.get(key);
         if (b == null) return;
         if (n > 0) {
@@ -494,7 +561,7 @@ public class MainActivity extends BaseActivity {
             }
         });
         if (badges.containsKey("appr")) quiet("/api/deskmsg", j -> badge("appr", j.optInt("n_appr")));
-        if (badges.containsKey("chat")) quiet("/api/chat/unread", j -> badge("chat", j.optInt("n", j.optInt("unread"))));
+        if (badges.containsKey("chat") || stats.containsKey("chat")) quiet("/api/chat/unread", j -> badge("chat", j.optInt("n", j.optInt("unread"))));
         if (badges.containsKey("in")) quiet("/api/pv/pending?state=wait", j -> badge("in", j.optInt("wait_n")));
     }
 
@@ -528,6 +595,12 @@ public class MainActivity extends BaseActivity {
     boolean lastNotiOk = true;
 
     // ── ⋮ 메뉴 ───────────────────────────────────────────────
+    @Override
+    void goTab(String key) {
+        if (key.equals("settings")) menu();
+        else super.goTab(key);
+    }
+
     void menu() {
         boolean admin = home != null && home.optJSONObject("user") != null && home.optJSONObject("user").optBoolean("isAdmin");
         SharedPreferences sp = getSharedPreferences("hanil", MODE_PRIVATE);

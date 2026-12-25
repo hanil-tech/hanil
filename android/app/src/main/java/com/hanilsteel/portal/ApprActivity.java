@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 
 public class ApprActivity extends BaseActivity {
 
-    static final String[][] TABS = {{"mine", "✍ 내 차례"}, {"waiting", "⏳ 진행 중"}, {"done", "📁 끝난 것"}, {"search", "🔎 찾기"}};
+    static final String[][] TABS = {{"mine", "결재할 문서"}, {"waiting", "진행 중"}, {"done", "완료"}, {"search", "찾기"}};
     //  🔎 찾기 — 포털 「문서 검색」(/api/appr/search)과 같은 창구. 볼 권한이 있는 문서만 나온다(포털이 거른다).
     static final String[][] FIELDS = {{"", "전체"}, {"title", "제목"}, {"body", "내용"}, {"doc_no", "문서번호"}, {"drafter", "작성자"}, {"approver", "결재자"}, {"file", "첨부파일"}};
     static final String[][] STATES = {{"", "모든 상태"}, {"ing", "결재 중"}, {"done", "완료"}, {"reject", "반려"}, {"back", "보완 요청"}};
@@ -65,24 +65,31 @@ public class ApprActivity extends BaseActivity {
         setTitles("전자결재", "");
         addAction("⟳", v -> load());
         wantDoc = getIntent().getIntExtra("doc", 0);
+        tabs("appr");
 
         LinearLayout col = Ui.vbox(this);
         LinearLayout top = Ui.vbox(this);
         int p = Ui.dp(this, 10);
-        top.setPadding(p, p, p, Ui.dp(this, 6));
+        top.setPadding(0, 0, 0, 0);
+        //  밑줄 탭(A안) — 네 칸을 고르게, 밑에 가는 줄
         tabRow = new LinearLayout(this);
+        tabRow.setBackgroundColor(android.graphics.Color.WHITE);
         for (String[] t : TABS) {
-            TextView c = Ui.chip(this, t[1], t[0].equals(tab));
+            TextView c = Ui.tab(this, t[1], t[0].equals(tab));
             c.setOnClickListener(v -> {
                 tab = t[0];
                 drawList();
             });
-            Ui.addChip(tabRow, c);
+            tabRow.addView(c, new LinearLayout.LayoutParams(0, -2, t[0].equals("mine") ? 1.5f : 1f));
         }
-        top.addView(Ui.chipRow(this, tabRow));
+        top.addView(tabRow, Ui.fillW());
+        View tl = new View(this);
+        tl.setBackgroundColor(Ui.LINE);
+        top.addView(tl, new LinearLayout.LayoutParams(-1, 1));
         searchBox = buildSearch();
         searchBox.setVisibility(View.GONE);
         Ui.add(top, searchBox, 8);
+        ((LinearLayout.LayoutParams) searchBox.getLayoutParams()).setMargins(p, Ui.dp(this, 8), p, Ui.dp(this, 6));
         col.addView(top);
         rows = new Rows(new Rows.Binder() {
             public View make(android.content.Context c) {
@@ -262,7 +269,7 @@ public class ApprActivity extends BaseActivity {
             int n = srch ? 0 : Api.arr(list, TABS[i][0]).length();
             TextView c = (TextView) tabRow.getChildAt(i);
             c.setText(TABS[i][1] + (!srch && (i == 0 || n > 0) ? " " + n : ""));
-            Ui.chipOn(c, TABS[i][0].equals(tab));
+            Ui.tabOn(c, TABS[i][0].equals(tab));
         }
         boolean srch = "search".equals(tab);
         searchBox.setVisibility(srch ? View.VISIBLE : View.GONE);
@@ -461,7 +468,7 @@ public class ApprActivity extends BaseActivity {
         else if ("done".equals(state)) b.append(tagH("결재 완료", "#15803D", "#F0FDF4"));
         else if ("reject".equals(state)) b.append(tagH("반려", "#DC2626", "#FEF2F2"));
         else if ("back".equals(state)) b.append(tagH("보완 요청", "#C2410C", "#FFF7ED"));
-        else if ("ing".equals(state)) b.append(tagH("결재 중", "#2A4A82", "#EEF3FD"));
+        else if ("ing".equals(state)) b.append(tagH("결재 중", "#1E5BB8", "#EEF3FD"));
         else b.append(tagH(state, "#6B7280", "#F4F6FA"));
         if (d != null && d.optInt("urgent") > 0) b.append(tagH("긴급", "#DC2626", "#FEF2F2"));
         b.append("<span class=hk-m>").append(h(ItemsActivity.join(" · ", Api.s(d, "kind_label"), Api.s(d, "doc_no")))).append("</span></div>");
@@ -483,7 +490,7 @@ public class ApprActivity extends BaseActivity {
             if ("ok".equals(st)) lab = tagH("✓ " + role + " " + nm, "#15803D", "#F0FDF4");
             else if ("reject".equals(st)) lab = tagH("✕ " + role + " " + nm, "#DC2626", "#FEF2F2");
             else if ("back".equals(st)) lab = tagH("↩ " + role + " " + nm, "#C2410C", "#FFF7ED");
-            else if (x.optBoolean("now")) lab = tagH("● " + role + " " + nm, "#FFFFFF", "#2A4A82");
+            else if (x.optBoolean("now")) lab = tagH("● " + role + " " + nm, "#FFFFFF", "#1E5BB8");
             else if ("참조".equals(role)) lab = tagH("👁 " + role + " " + nm, "#6A4FB3", "#F3F0FB");
             else lab = tagH("○ " + role + " " + nm, "#6B7280", "#F4F6FA");
             line.append(lab);
@@ -507,16 +514,16 @@ public class ApprActivity extends BaseActivity {
     }
 
     static final String HEAD_CSS = ".noprint,.ppbar{display:none!important}html,body{background:#fff!important}"
-            + "#hk-head{font-family:sans-serif;font-size:15px;color:#111827;line-height:1.5;padding:12px 12px 0;margin:0 0 10px;background:#F2F3F5;text-align:left}"
+            + "#hk-head{font-family:sans-serif;font-size:15px;color:#111827;line-height:1.5;padding:12px 12px 0;margin:0 0 10px;background:#F5F6F8;text-align:left}"
             + "#hk-head *{box-sizing:border-box}.hk-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}"
             + ".hk-t{display:inline-block;border-radius:3px;padding:2px 8px;font-size:12.5px;font-weight:700;margin:0 6px 6px 0}"
-            + ".hk-m{color:#6B7280;font-size:13.5px}.hk-title{font-size:19px;font-weight:800;color:#1F2B42;margin:6px 0 2px}"
+            + ".hk-m{color:#6B7280;font-size:13.5px}.hk-title{font-size:19px;font-weight:800;color:#14181F;margin:6px 0 2px}"
             + ".hk-amt{font-weight:700;margin-top:2px}.hk-back{color:#C2410C;font-weight:700;margin-top:6px}.hk-line{margin-top:10px}"
-            + ".hk-box{background:#fff;border:1px solid #D9DCE1;border-radius:4px;padding:10px 12px;margin-top:10px}"
-            + ".hk-h{font-weight:800;color:#1F2B42;margin-bottom:4px}.hk-note{margin-top:6px;font-size:14px}"
-            + ".hk-file{display:block;padding:10px 0;border-top:1px solid #E3E8F0;color:#2A4A82;text-decoration:none}"
-            + ".hk-paper{display:flex;justify-content:space-between;align-items:center;padding:14px 2px 10px;font-weight:800;color:#1F2B42}"
-            + ".hk-paper a{font-weight:600;font-size:14px;color:#2A4A82;text-decoration:none;border:1px solid #D9DCE1;background:#fff;border-radius:4px;padding:5px 12px}";
+            + ".hk-box{background:#fff;border:1px solid #E1E4E8;border-radius:4px;padding:10px 12px;margin-top:10px}"
+            + ".hk-h{font-weight:800;color:#14181F;margin-bottom:4px}.hk-note{margin-top:6px;font-size:14px}"
+            + ".hk-file{display:block;padding:10px 0;border-top:1px solid #E3E8F0;color:#1E5BB8;text-decoration:none}"
+            + ".hk-paper{display:flex;justify-content:space-between;align-items:center;padding:14px 2px 10px;font-weight:800;color:#14181F}"
+            + ".hk-paper a{font-weight:600;font-size:14px;color:#1E5BB8;text-decoration:none;border:1px solid #E1E4E8;background:#fff;border-radius:4px;padding:5px 12px}";
 
     /*  📜 2026-12-21 사용자 「긴 문서는 다 안 보여」 → 「올리면 바로 아래로 내려가 볼 수가 없어」
      *   ⚠⚠ 문서(WebView)를 바깥 ScrollView 안에 두면 **두 스크롤이 손가락을 다툰다** — 고정 높이면 아랫부분이 안 보이고,
@@ -621,7 +628,7 @@ public class ApprActivity extends BaseActivity {
         StringBuilder b = new StringBuilder("<div id=hk-head><div class=hk-row>");
         if (myTurn) b.append(tagH("내 차례", "#DC2626", "#FEF2F2"));
         else if ("rej".equals(st) || "reject".equals(st)) b.append(tagH("반려", "#DC2626", "#FEF2F2"));
-        else if ("wait".equals(st)) b.append(tagH("결재 중", "#2A4A82", "#EEF3FD"));
+        else if ("wait".equals(st)) b.append(tagH("결재 중", "#1E5BB8", "#EEF3FD"));
         else b.append(tagH("결재 완료", "#15803D", "#F0FDF4"));
         b.append("<span class=hk-m>").append(h(ItemsActivity.join(" · ", "발주 결재", Api.s(po, "po_no")))).append("</span></div>");
         b.append("<div class=hk-title>").append(h(Api.s(po, "vendor"))).append(" 발주서</div>");
@@ -637,7 +644,7 @@ public class ApprActivity extends BaseActivity {
             String s2 = Api.s(x, "state"), nm = Api.s(x, "name"), role = Api.s(x, "role");
             if ("ok".equals(s2)) line.append(tagH("✓ " + role + " " + nm, "#15803D", "#F0FDF4"));
             else if ("rej".equals(s2) || "reject".equals(s2)) line.append(tagH("✕ " + role + " " + nm, "#DC2626", "#FEF2F2"));
-            else if (!nowShown && "wait".equals(st)) { nowShown = true; line.append(tagH("● " + role + " " + nm, "#FFFFFF", "#2A4A82")); }
+            else if (!nowShown && "wait".equals(st)) { nowShown = true; line.append(tagH("● " + role + " " + nm, "#FFFFFF", "#1E5BB8")); }
             else line.append(tagH("○ " + role + " " + nm, "#6B7280", "#F4F6FA"));
             if (!Api.s(x, "memo").isEmpty()) notes.append("<div class=hk-note><b>").append(h(nm)).append("</b> — ").append(h(Api.s(x, "memo"))).append("</div>");
         }
