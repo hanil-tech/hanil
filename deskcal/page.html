@@ -287,6 +287,16 @@ body.glass .row b,body.glass .todo span,body.glass .pad b{font-weight:800}
 #tdTbl tr.done td{opacity:.55}
 #tdTbl .tg{display:inline-block;background:var(--coBg);color:var(--co);border-radius:10px;padding:0 7px;font-size:11.5px;margin-right:3px}
 #tdTbl .x{border:0;background:none;color:var(--sub);font-size:16px}
+/* 💬 📱 메시지·문자 */
+#msgDlg .dlg{width:min(1000px,100%);height:100%}
+#msgDlg .mtabs{display:flex;gap:4px}
+#msgDlg .mtabs button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:4px 12px;font-weight:800}
+#msgDlg .mtabs button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+#mFrame{flex:1;border:0;width:100%;background:#fff;min-height:0}
+#mNone{flex:1;padding:30px;text-align:center;display:none;overflow:auto}
+#mNone input{width:min(360px,90%);margin:8px auto;display:block}
+#mNone pre{text-align:left;font-size:11.5px;color:var(--sub);white-space:pre-wrap;max-width:640px;margin:12px auto}
+.chrow .n{margin-left:auto;align-self:center;background:#e5534b;color:#fff;border-radius:10px;padding:0 7px;font-size:11.5px;font-weight:800}
 #ver{position:fixed;right:8px;bottom:3px;font-size:10.5px;color:var(--sub);opacity:.7;pointer-events:none}
 
 /* 🖨 인쇄 */
@@ -339,6 +349,8 @@ body.glass .row b,body.glass .todo span,body.glass .pad b{font-weight:800}
   <div id="badges"></div>
   <span id="conn"></span>
   <span id="alphaBox" title="투명도 — 바탕화면이 비쳐 보이게">🌫 <input type="range" id="alphaTop" min="30" max="100" step="5"> <b id="alphaTopV"></b></span>
+  <button class="btn" id="chatBtn" title="직원 메시지 — 포털 메신저">💬</button>
+  <button class="btn" id="smsBtn" title="문자 보내기 — 포털 문자">📱</button>
   <button class="btn" id="refBtn" title="새로고침 — 포털에서 다시 받아 오기 (30초마다 저절로도 합니다)">🔄</button>
   <button class="btn" id="printBtn" title="인쇄">🖨</button>
   <button class="btn" id="sideBtn" title="옆 칸 보이기·숨기기">☰</button>
@@ -356,6 +368,7 @@ body.glass .row b,body.glass .todo span,body.glass .pad b{font-weight:800}
   </div>
   <div id="side">
     <div class="sec" id="secWait"><h3>📄 결재할 문서 <span class="n" id="nWait">0</span><a data-open="/approval">결재함 ›</a></h3><div class="lst" id="lWait"></div></div>
+    <div class="sec" id="secChat"><h3>💬 메시지 <span class="n" id="nChat">0</span><a id="chatOpen">메신저 ›</a><a id="smsOpen" style="margin-left:8px">📱 문자 ›</a></h3><div class="lst" id="lChat"></div></div>
     <div class="sec" id="secTodoList"><h3>☑ 할 일 <span class="n" id="nTd">0</span><a id="tdTable" title="할 일을 표로 — 상태·태그·마감·담당">표 ›</a><a id="tdClean" style="margin-left:8px">끝난 것 지우기</a></h3><div class="lst" id="lTd"></div><input id="todoIn" placeholder="＋ 할 일 적고 Enter (예: 견적서 보내기 11/20)"></div>
     <div class="sec" id="secPad"><h3>📝 메모장 <span class="n" id="nPad">0</span><a id="padNew">＋ 새 메모</a></h3><div class="lst" id="lPad"></div></div>
     <div class="sec" id="secTodo"><h3>✅ 포털 할 일 <a data-open="/mywork">열기 ›</a></h3><div class="lst" id="lTodo"></div></div>
@@ -437,6 +450,20 @@ body.glass .row b,body.glass .todo span,body.glass .pad b{font-weight:800}
   <div class="dh"><span id="dTitle">결재 문서</span><button class="x" data-close>×</button></div>
   <iframe id="dFrame" title="결재 문서"></iframe>
   <div class="df"><button class="b" data-close>닫기</button><button class="b pri" id="dOpen">🌐 포털에서 결재하기</button></div>
+</div></div>
+
+<!-- 💬 메신저 · 📱 문자 — 포털 화면을 그대로 틀에 -->
+<div class="ov" id="msgDlg"><div class="dlg">
+  <div class="dh"><div class="mtabs"><button data-mk="chat">💬 직원 메시지</button><button data-mk="sms">📱 문자 보내기</button></div><small id="mHint" class="hint" style="font-weight:400;margin-left:8px"></small><button class="x" data-close>×</button></div>
+  <iframe id="mFrame" title="메시지"></iframe>
+  <div id="mNone">
+    <div style="font-size:40px">📱</div>
+    <b id="mNoneT">포털에서 문자 보내기 화면을 찾지 못했습니다</b>
+    <p class="hint">포털에서 문자를 보내는 화면의 주소를 넣어 주세요 — 예: <code>/sms</code> 또는 <code>https://work.hanil-steel.com/sms</code><br>(포털에서 그 화면을 연 뒤 주소창의 주소를 복사해 붙여 넣으면 됩니다)</p>
+    <input id="mAddr" placeholder="/sms"><button class="b pri" id="mAddrGo">저장하고 열기</button> <button class="b" id="mRe">다시 찾기</button>
+    <pre id="mLog"></pre>
+  </div>
+  <div class="df"><a id="mAddrEdit" class="hint" style="margin-right:auto;cursor:pointer">문자 화면 주소 바꾸기</a><button class="b" id="mOpen">🌐 포털에서 열기</button><button class="b pri" data-close>닫기</button></div>
 </div></div>
 
 <!-- 🔔 결재 차례 · ⏰ 일정 알림 -->
@@ -780,6 +807,9 @@ function banner() {
 }
 function retry() { if (PORTAL) return location.reload(); fetch('/__cal/retry', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { S.portal = j.portal || ''; if (j.portal) { setOffline(false); poll(); } }).catch(function () {}); }
 function openPortal(u) {
+  //  💬 메신저는 달력 안에서 연다(방 번호가 있으면 그 방으로)
+  var cm = /^\/chat(?:[?#].*?(?:hanilc=|cid=|channel=)(\w+))?/.exec(String(u || ''));
+  if (cm && !/^\/chat\/./.test(u)) { openMsg('chat', { chan: cm[1] || '' }); return; }
   if (PORTAL) { location.href = u; return; }
   fetch('/__cal/open?u=' + encodeURIComponent(u), { cache: 'no-store' }).catch(function () {});
 }
@@ -912,7 +942,101 @@ function diag(k, v) {
   DIAG[k] = 1;
   try { fetch('/__cal/diag', { method: 'POST', body: k + ' ' + JSON.stringify(v).slice(0, 3000) }).catch(function () {}); } catch (e) {}
 }
+//  💬 메신저 방 — 안 읽은 수(포털 /api/chat/channels · 칸 이름이 달라도 읽는다)
+function loadChans() {
+  return api('/api/chat/channels').then(function (d) {
+    var L = Array.isArray(d) ? d : (d.channels || d.items || d.list || d.data || []);
+    S.chans = (Array.isArray(L) ? L : []).map(function (c) {
+      return { id: c.id != null ? c.id : (c.cid != null ? c.cid : c.channel_id), name: c.name || c.title || c.channel_name || c.peer_name || c.other_name || ('방 ' + (c.id || '')),
+        unread: Number(c.unread || c.unread_count || c.unreadCnt || 0) || 0, last: c.last_text || c.last_msg || c.lastMessage || c.last || '', at: c.last_at || c.updated_at || c.lastAt || '' };
+    }).filter(function (c) { return c.id != null; });
+    S.chans.sort(function (a, b) { return (b.unread - a.unread) || String(b.at).localeCompare(String(a.at)); });
+    diag('chat-channels', L.slice ? L.slice(0, 2) : L);
+  }).catch(function () { S.chans = S.chans || []; });
+}
+function drawChans() {
+  var C = S.chans || [], un = C.reduce(function (a, c) { return a + c.unread; }, 0);
+  $('#nChat').textContent = un; $('#nChat').className = 'n' + (un ? ' hot' : '');
+  $('#lChat').innerHTML = !S.login ? '<div class="empty">로그인하면 보입니다</div>' : (C.length ? C.slice(0, 8).map(function (c) {
+    return '<div class="row chrow" data-chan="' + esc(String(c.id)) + '"><i>💬</i><div class="tx"><b>' + esc(c.name) + '</b>' + (c.last ? '<small>' + esc(typeof c.last === 'string' ? c.last : (c.last.text || '')) + '</small>' : '') + '</div>' + (c.unread ? '<span class="n hot">' + c.unread + '</span>' : '') + '</div>';
+  }).join('') : '<div class="empty">「메신저 ›」 에서 직원에게 메시지를 보낼 수 있습니다</div>');
+}
+//  💬 📱 포털의 메신저 · 문자 화면을 달력 창 안에 그대로 연다(보내기 규칙·기록은 포털이 정한다)
+var MP = null, mKind = 'chat', mOpts = {};
+function msgPages(run) {
+  if (PORTAL) return Promise.resolve({ chat: '/chat', sms: P().smsPage || '' });
+  return fetch('/__cal/msgpages' + (run ? '?run=1' : ''), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (m) { MP = m; return m; });
+}
+function openMsg(kind, opts) {
+  mKind = kind; mOpts = opts || {};
+  $$('#msgDlg [data-mk]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-mk') === kind); });
+  $('#mHint').textContent = '불러오는 중…';
+  $('#msgDlg').classList.add('on'); win('front');
+  if (S.desktop) win('talpha', 100);   //  글을 읽고 쓰는 창 — 투명하지 않게(닫으면 되돌림)
+  (MP && (MP[kind] || MP.at) && !mOpts.run ? Promise.resolve(MP) : msgPages(true)).then(function (m) {
+    var pth = m[kind];
+    if (!pth && kind === 'sms' && MP && MP.at && !mOpts.run) return msgPages(true).then(function (m2) { return m2[kind]; });
+    return pth;
+  }).catch(function () { return ''; }).then(function (pth) {
+    var fr = $('#mFrame');
+    if (!pth) {
+      fr.style.display = 'none'; $('#mNone').style.display = 'block';
+      $('#mNoneT').textContent = kind === 'sms' ? '포털에서 문자 보내기 화면을 찾지 못했습니다' : '포털 메신저 화면을 찾지 못했습니다';
+      $('#mAddr').value = (MP && MP.manual) || '';
+      $('#mLog').textContent = MP && MP.log ? '찾아본 것:\n' + MP.log.join('\n') : '';
+      $('#mHint').textContent = S.login ? '' : '먼저 포털에 로그인해 주세요';
+      if (mOpts.fill) { try { navigator.clipboard.writeText(mOpts.fill); $('#mHint').textContent = '보낼 글은 복사해 두었습니다'; } catch (e) {} }
+      return;
+    }
+    $('#mNone').style.display = 'none'; fr.style.display = '';
+    $('#mHint').textContent = kind === 'sms' ? '포털 문자 화면 · 보내기 규칙은 포털과 같습니다' : '포털 메신저 · 직원에게 메시지';
+    fr.dataset.path = pth;
+    fr.onload = function () { msgPush(); };
+    if (fr.getAttribute('src') === pth && fr.contentWindow && fr.contentWindow.location.pathname === pth) msgPush();
+    else fr.setAttribute('src', pth);
+  });
+}
+//  틀 안 포털 화면에 「이 방 열기 · 이 글 넣기」 를 보낸다(같은 출처끼리만 받는다)
+function msgPush() {
+  var fr = $('#mFrame'), w = fr.contentWindow; if (!w) return;
+  try {
+    if (mOpts.chan) w.postMessage({ hanilChan: mOpts.chan }, location.origin);
+    if (mOpts.fill) w.postMessage({ hanilFill: mOpts.fill }, location.origin);
+  } catch (e) {}
+  mOpts = {};
+}
+new MutationObserver(function () {
+  if (!$('#msgDlg').classList.contains('on') && S.desktop) win('talpha', '');
+}).observe($('#msgDlg'), { attributes: true, attributeFilter: ['class'] });
+$('#msgDlg').addEventListener('click', function (e) { var b = e.target.closest('[data-mk]'); if (b) openMsg(b.getAttribute('data-mk')); });
+$('#chatBtn').onclick = function () { openMsg('chat'); };
+$('#smsBtn').onclick = function () { openMsg('sms'); };
+$('#chatOpen').onclick = function () { openMsg('chat'); };
+$('#smsOpen').onclick = function () { openMsg('sms'); };
+$('#mOpen').onclick = function () { var pth = $('#mFrame').dataset.path || (mKind === 'chat' ? '/chat' : ''); if (pth) { if (PORTAL) location.href = pth; else fetch('/__cal/open?u=' + encodeURIComponent(pth)); } };
+$('#mRe').onclick = function () { openMsg(mKind, { run: 1 }); };
+$('#mAddrEdit').onclick = function () { $('#mFrame').style.display = 'none'; $('#mNone').style.display = 'block'; $('#mNoneT').textContent = '문자 보내기 화면 주소'; $('#mAddr').value = (MP && (MP.manual || MP.sms)) || P().smsPage || ''; $('#mAddr').focus(); };
+$('#mAddrGo').onclick = function () {
+  var v = $('#mAddr').value.trim();
+  if (PORTAL) { try { v = new URL(v, location.href).pathname; } catch (e) {} DATA.prefs = Object.assign({}, DATA.prefs, { smsPage: v }); saveData(); MP = null; openMsg('sms'); return; }
+  $('#mHint').textContent = '확인하는 중…';
+  fetch('/__cal/msgpages', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'sms=' + encodeURIComponent(v) })
+    .then(function (r) { return r.json(); }).then(function (m) {
+      if (m.error) { $('#mHint').textContent = m.error; return; }
+      MP = m; openMsg('sms');
+    }).catch(function () { $('#mHint').textContent = '저장하지 못했습니다'; });
+};
+$('#mAddr').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('#mAddrGo').click(); });
+//  일정 · 할 일을 메시지·문자로 알리기 — 보낼 글을 만들어 틀 안의 입력칸에 넣는다(받는 사람은 포털 화면에서 고른다)
+function shareText(e) {
+  var RP = { weekly: '매주', monthly: '매월', yearly: '매년' }, when = e.start === e.end || !e.end ? e.start : e.start + ' ~ ' + e.end;
+  return '[일정] ' + e.title + '\n' + when.replace(/-/g, '.') + (e.time ? ' ' + e.time + (e.endTime ? '~' + e.endTime : '') : '') + (e.repeat ? ' (' + RP[e.repeat] + ')' : '') + (e.place ? '\n장소: ' + e.place : '') + (e.memo ? '\n' + e.memo : '');
+}
+function shareFind(id) {
+  return S.events.concat(S.pcEvents || [], S.gevents || []).filter(function (x) { return String(x.id) === String(id); })[0];
+}
 function loadMsgs() {
+  loadChans().then(function () { drawChans(); });
   return api('/api/deskmsg').then(function (d) {
     var items = (d.items || []).map(function (x) {
       return { key: String(x.key || (x.kind + ':' + (x.id || x.cid || '') + ':' + (x.title || ''))), kind: x.kind || '', title: x.title || x.from || '', text: x.text || x.body || '',
@@ -1459,6 +1583,12 @@ document.addEventListener('click', function (e) {
   var an = t.closest('[data-anv]'); if (an) { openSettings('anv'); return; }
   var ad = t.closest('[data-add]'); if (ad) { newEvent(ad.getAttribute('data-add')); return; }
   var mo = t.closest('[data-day]'); if (mo) { dayList(mo.getAttribute('data-day')); return; }
+  var ch = t.closest('[data-chan]'); if (ch) { openMsg('chat', { chan: ch.getAttribute('data-chan') }); return; }
+  var sh = t.closest('[data-share]'); if (sh) {
+    var se = shareFind(sh.getAttribute('data-sid'));
+    if (se) { $$('.ov.on').forEach(function (o) { if (o.id !== 'msgDlg') o.classList.remove('on'); }); openMsg(sh.getAttribute('data-share'), { fill: shareText(se) }); }
+    return;
+  }
   var sl = t.closest('[data-slot]'); if (sl) { var sp = sl.getAttribute('data-slot').split('|'); newEvent(sp[0], '', pad(+sp[1]) + ':00'); return; }
   var gd = t.closest('[data-goday]'); if (gd) { S.sel = gd.getAttribute('data-goday'); S.anchor = S.sel; DATA.prefs = Object.assign({}, DATA.prefs, { view: 'day' }); saveData(); draw(); return; }
   var np = t.closest('[data-newpage]'); if (np) { newPage(np.getAttribute('data-npd') || '', np.getAttribute('data-newpage') || '', np.getAttribute('data-npt') || ''); return; }
@@ -1941,14 +2071,17 @@ function newEvent(d, title, time) {
   $('input[name=kind][value=' + (canCo ? 'company' : 'private') + ']').checked = true;
   holRow(); $('#evDel').style.display = 'none';
   $('#evDlg').classList.add('on'); win('front');
-  setTimeout(function () { $('#fTitle').focus(); }, 30);
+  $('#fTitle').focus();
+  //  ⚠ 늦게 한 번 더 옮길 때는 — 이미 창 안의 다른 칸에서 치고 있으면 건드리지 않는다(치던 글이 제목에 붙었다)
+  setTimeout(function () { var a = document.activeElement; if (!a || !a.closest || !a.closest('#evDlg')) $('#fTitle').focus(); }, 30);
 }
 //  📝 일정·날짜에 붙인 메모 페이지(회의록 · 작업 기록)
 function pagesOf(f) { return (DATA.memos || []).filter(f); }
 function pagesBlock(evId, title, date) {
   var L = pagesOf(function (m) { return evId && m.ev === String(evId); });
   return '<dt>📝 페이지</dt><dd>' + L.map(function (m) { return '<div class="row" data-pad="' + m.id + '"><i>📝</i><div class="tx"><b>' + esc(padFirst(m.t)[0]) + '</b></div></div>'; }).join('')
-    + '<button class="b" data-newpage="' + esc(evId || '') + '" data-npt="' + esc(title || '') + '" data-npd="' + esc(date || '') + '">＋ 회의록 페이지 만들기</button></dd>';
+    + '<button class="b" data-newpage="' + esc(evId || '') + '" data-npt="' + esc(title || '') + '" data-npd="' + esc(date || '') + '">＋ 회의록 페이지 만들기</button></dd>'
+    + (evId ? '<dt>알리기</dt><dd><button class="b" data-share="chat" data-sid="' + esc(evId) + '">💬 메시지로</button> <button class="b" data-share="sms" data-sid="' + esc(evId) + '">📱 문자로</button></dd>' : '');
 }
 function evText(e) {
   var when = e.start === e.end ? e.start : e.start + ' ~ ' + e.end, RP = { weekly: '매주', monthly: '매월', yearly: '매년' };

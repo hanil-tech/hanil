@@ -560,6 +560,55 @@ const ymd = (t) => t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, 
   await pg.click('#tdDlg .x');
   ok(!(await pg.evaluate(() => window.__cal.DATA().todos.some((x) => !String(x.t || '').trim()))), '이름 없이 남은 줄은 닫을 때 버린다');
 
+  //  ════ 💬 직원 메시지 · 📱 문자 — 포털 화면을 달력 안 틀에 ════
+  await noAlert();
+  const mp = await (await fetch(G + '/__cal/msgpages?run=1')).json();
+  ok(mp.chat === '/chat' && mp.sms === '/tools/sms', '메신저·문자 화면을 스스로 찾음: ' + mp.chat + ' · ' + mp.sms);
+  ok(mp.writes.includes('/api/chat/') && mp.writes.includes('/api/sms/') && !mp.writes.some((w) => /users|admin|appr/.test(w)), '쓰기는 메시지·문자 API 만 연다: ' + mp.writes.join(' '));
+  await pg.evaluate(() => window.__cal.poll()); await sleep(1500); await noAlert();
+  ok((await pg.textContent('#lChat')).includes('박대리') && (await pg.textContent('#nChat')) === '2', '옆 칸 💬 메시지: 방 목록 · 안 읽은 수');
+  await pg.click('#lChat [data-chan="7"]');
+  await pg.waitForSelector('#msgDlg.on');
+  const mf = () => pg.frame({ url: /\/chat$/ });
+  for (let i = 0; i < 40 && !(mf() && (await mf().textContent('#cur').catch(() => '')) === '방 7'); i++) await sleep(150);
+  ok(mf() && (await mf().textContent('#cur')) === '방 7', '방을 누르면 달력 안 메신저가 그 방으로(X-Frame-Options 떼고)');
+  ok((await mf().textContent('#me')) === '김부장', '메신저 화면이 부르는 읽기(/api/me)는 통과');
+  await mf().fill('#msg', '달력에서 보낸 메시지'); await mf().click('#send'); await sleep(500);
+  let sent = await (await fetch(P + '/__test/sent')).json();
+  ok(sent.chat.some((m) => m.text === '달력에서 보낸 메시지' && String(m.cid) === '7' && m.from === '김부장'), '메신저로 보내기(포털 세션으로)');
+  const danger = await mf().evaluate(() => fetch('/api/admin/danger', { method: 'POST' }).then((r) => r.status));
+  ok(danger === 403, '메신저 화면이라도 메시지·문자 밖 쓰기는 막는다(' + danger + ')');
+  await mf().click('#adm');
+  await sleep(600);
+  ok(/달력 안에서 열 수 없습니다/.test(await pg.frameLocator('#mFrame').locator('body').textContent()), '틀 안에서 다른 포털 화면으로 가면 「포털에서 열기」 안내');
+  await pg.click('#msgDlg .x');
+  //  일정 → 📱 문자로 알리기 — 글이 문자 화면 입력칸에 들어간다
+  await pg.click('[data-vw="list"]');
+  await pg.click('.lv .chip[data-ev]:has-text("월간 안전 회의")');
+  await pg.waitForSelector('#evDlg.on');
+  await pg.click('#evPages [data-share="sms"]');
+  await pg.waitForSelector('#msgDlg.on');
+  const sf = () => pg.frame({ url: /\/tools\/sms$/ });
+  for (let i = 0; i < 40 && !(sf() && /월간 안전 회의/.test(await sf().inputValue('#smsText').catch(() => ''))); i++) await sleep(150);
+  const smsTxt = sf() ? await sf().inputValue('#smsText') : '';
+  ok(/^\[일정\] 월간 안전 회의/.test(smsTxt) && smsTxt.includes('14:00'), '일정 「📱 문자로」 → 문자 화면에 글이 들어감: ' + smsTxt.split('\n').join(' / '));
+  for (let i = 0; i < 20 && !(await sf().inputValue('#to')); i++) await sleep(100);
+  await sf().click('#smsSend'); await sleep(500);
+  sent = await (await fetch(P + '/__test/sent')).json();
+  ok(sent.sms.some((m) => m.to === '010-1111-2222' && /월간 안전 회의/.test(m.text)) && (await sf().textContent('#res')) === '보냄', '문자 보내기(포털 문자 API · 사람 목록 읽기도)');
+  await pg.click('#msgDlg .x');
+  await pg.click('[data-vw="month"]');
+  //  ⚠ 다른 웹사이트가 몰래 보내는 쓰기 · 다른 이름으로 부르기는 막는다
+  const http = require('http');
+  const raw = (opt, body) => new Promise((r) => { const q = http.request(Object.assign({ host: '127.0.0.1', port: GP }, opt), (s2) => { s2.resume(); r(s2.statusCode); }); q.on('error', () => r(0)); q.end(body || ''); });
+  ok(await raw({ method: 'POST', path: '/api/sms/send', headers: { Origin: 'http://evil.example', 'Content-Type': 'application/json' } }, '{"to":"1","text":"x"}') === 403, '다른 사이트(Origin)에서 온 쓰기는 403');
+  ok(await raw({ method: 'POST', path: '/api/cal/events', headers: { 'Sec-Fetch-Site': 'cross-site', 'Content-Type': 'application/json' } }, '{}') === 403, '다른 사이트(Sec-Fetch-Site)에서 온 일정 쓰기도 403');
+  ok(await raw({ method: 'GET', path: '/api/chat/channels', headers: { Host: 'evil.example:' + GP } }) === 403, '다른 이름(Host)으로 부르면 403');
+  sent = await (await fetch(P + '/__test/sent')).json();
+  ok(!sent.sms.some((m) => m.to === '1'), '막힌 문자는 포털에 가지 않았다');
+  const badAddr = await (await fetch(G + '/__cal/msgpages', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'sms=/api/admin/danger' })).status;
+  ok(badAddr === 400, '문자 화면 주소로 API 를 넣으면 거절');
+
   //  🌫 투명할 때 날짜·글자는 진하게
   await pg.evaluate(() => { window.__cal.S.desktop = true; window.__cal.draw(); });
   await pg.$eval('#alphaTop', (el) => { el.value = '60'; el.dispatchEvent(new Event('input')); });

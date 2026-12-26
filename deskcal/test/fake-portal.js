@@ -19,7 +19,7 @@ const done = [{ id: 80, title: '10월 안전점검 결과', drafter_name: '김�
 let nextId = 102;
 
 app.get('/', (req, res) => {
-  if (req.session.user) return res.send('<h1>포털 첫 화면</h1>');
+  if (req.session.user) return res.send('<!doctype html><meta charset=utf-8><body><h1>포털 첫 화면</h1><nav><a href="/chat">메신저</a> <a href="/tools/sms"><span>📱</span> 문자 보내기</a> <a href="/approval">결재</a></nav></body>');
   res.send(`<!doctype html><meta charset=utf-8><body><h1>한일 포털 로그인</h1>${req.query.err ? '<p id=err>' + req.query.err + '</p>' : ''}
 <form method="post" action="/login">${req.query.next ? '<input type=hidden name=next value="' + req.query.next + '">' : ''}<input name=username id=u><input name=password id=p type=password><button id=go>로그인</button></form></body>`);
 });
@@ -78,6 +78,33 @@ app.get('/api/schedule/list', need, (req, res) => res.json({ ok: true, rows: [
 app.get('/api/deskmsg', need, (req, res) => res.json({ ok: true, n: 1, items: [
   { kind: 'dm', key: 'dm:7:55', title: '박대리', text: '견적서 보내드렸습니다', cid: 7 },
   { kind: 'notice', key: 'n:3', title: '공지', text: '11/14 소방 훈련', url: '/notice/3' }] }));
+//  💬 메신저 · 📱 문자 — 진짜 포털처럼 화면이 스스로 API 를 부른다(틀에 못 넣게 X-Frame-Options 도)
+const SENT = { chat: [], sms: [] };
+const CH = [{ id: 7, name: '박대리', unread: 2, last_text: '견적서 보내드렸습니다' }, { id: 9, name: '생산팀', unread: 0, last_text: '내일 작업 순서' }];
+app.get('/api/chat/channels', need, (req, res) => res.json({ channels: CH }));
+app.get('/api/chat/msgs', need, (req, res) => res.json({ items: SENT.chat.filter((m) => String(m.cid) === String(req.query.cid)) }));
+app.post('/api/chat/send', need, express.json(), (req, res) => { SENT.chat.push({ cid: req.body.cid, text: req.body.text, from: req.session.user.name }); res.json({ ok: true }); });
+app.get('/api/me', need, (req, res) => res.json({ name: req.session.user.name }));
+app.get('/api/users/list', need, (req, res) => res.json({ users: [{ name: '박대리', phone: '010-1111-2222' }, { name: '이과장', phone: '010-3333-4444' }] }));
+app.post('/api/sms/send', need, express.json(), (req, res) => { SENT.sms.push({ to: req.body.to, text: req.body.text }); res.json({ ok: true, cost: 1 }); });
+app.post('/api/admin/danger', need, (req, res) => res.json({ ok: true, danger: true }));
+app.get('/__test/sent', (req, res) => res.json(SENT));
+app.get('/js/chat.js', (req, res) => res.type('js').send(`var CHANS = [], CUR = null;
+function selChan(id) { CUR = id; document.getElementById('cur').textContent = '방 ' + id; loadMsgs(); }
+function loadMsgs() { if (CUR == null) return; return fetch('/api/chat/msgs?cid=' + CUR).then(function (r) { return r.json(); }).then(function (d) { document.getElementById('log').innerHTML = d.items.map(function (m) { return '<p>' + m.text + '</p>'; }).join(''); }); }
+fetch('/api/chat/channels').then(function (r) { return r.json(); }).then(function (d) { CHANS = d.channels; document.getElementById('rooms').textContent = CHANS.map(function (c) { return c.name; }).join(','); });
+fetch('/api/me').then(function (r) { return r.json(); }).then(function (d) { document.getElementById('me').textContent = d.name || ('X ' + JSON.stringify(d)); });
+document.getElementById('send').onclick = function () { fetch('/api/chat/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cid: CUR, text: document.getElementById('msg').value }) }).then(loadMsgs); };`));
+app.get('/chat', (req, res) => {
+  if (!req.session.user) return res.redirect('/');
+  res.set('X-Frame-Options', 'DENY').send('<!doctype html><meta charset=utf-8><body><h2>메신저 <span id=me></span></h2><div id=rooms></div><div id=cur>방 없음</div><div id=log></div><textarea id=msg></textarea><button id=send>보내기</button> <a href="/admin/secret" id=adm>관리</a><script src="/js/chat.js"></script></body>');
+});
+app.get('/tools/sms', (req, res) => {
+  if (!req.session.user) return res.redirect('/');
+  res.set('X-Frame-Options', 'SAMEORIGIN').send(`<!doctype html><meta charset=utf-8><body><h2>문자 보내기</h2><select id=to></select><textarea id=smsText style="width:400px;height:120px"></textarea><button id=smsSend>보내기</button><div id=res></div>
+<script>fetch('/api/users/list').then(r=>r.json()).then(d=>{document.getElementById('to').innerHTML=d.users.map(u=>'<option>'+u.phone+'</option>').join('')});
+document.getElementById('smsSend').onclick=()=>fetch('/api/sms/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to:document.getElementById('to').value,text:document.getElementById('smsText').value})}).then(r=>r.json()).then(d=>{document.getElementById('res').textContent=d.ok?'보냄':'실패'});</script></body>`);
+});
 app.get('/admin/secret', need, (req, res) => res.send('관리자 화면'));
 app.post('/__test/wait', (req, res) => {
   waiting = waiting.concat([{ id: nextId, title: '긴급 외주 가공 품의 #' + nextId, drafter_name: '최과장', created_at: d(0), state: 'ing' }]);
