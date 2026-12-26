@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 📷 QR·바코드 찍기, 사진 올리기 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- 🚚 기사님 화면의 위치(포털이 물을 때만) -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- 내려받기(안드로이드 9 이하) -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+
+    <!-- 📳 바코드·QR 을 찍었을 때 진동(포털 화면의 navigator.vibrate) -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 🔁 앱 새 판을 스스로 받아 설치 화면을 띄운다 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- 🔔 메신저 새 쪽지 알림(앱을 닫아 두어도) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/AppTheme"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:supportsRtl="false">
+
+        <!-- 🏠 v2 첫 화면(앱 전용) — 관리자가 체크한 메뉴만. 이름(.MainActivity)은 v1 과 같게 둔다:
+             바꾸면 폰 바탕화면에 올려 둔 앱 아이콘이 사라진다. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="fullSensor"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 🔑 로그인 · ✉️ 메일 · 📦 자재 · 📥 입고 · 🚚 출고 · 🔎 품번 · 📐 도면 · 🏭 생산 -->
+        <activity android:name=".LoginActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".MailActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ComposeActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".StockActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".InActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".OutActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ItemsActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".DrawingActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ProdActivity" android:exported="false" android:screenOrientation="fullSensor" />
+        <activity android:name=".ProdWorkActivity" android:exported="false" android:screenOrientation="fullSensor" />
+        <activity android:name=".NameCardActivity" android:exported="false" android:screenOrientation="fullSensor" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <!-- 🏠 홈 화면 위젯 — 결재 대기 · 안 읽은 메일 -->
+        <receiver android:name=".HomeWidget" android:exported="false" android:label="한일특장 결재 · 메일">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_home_info" />
+        </receiver>
+        <!-- 📂 폰의 PDF · DWG · DXF · STP · IGES 를 「한일특장」으로 열기(내 파일 · 카톡 · 공유) -->
+        <activity
+            android:name=".OpenFileActivity"
+            android:exported="true"
+            android:label="한일특장 도면 보기"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="image/vnd.dwg" />
+                <data android:mimeType="image/x-dwg" />
+                <data android:mimeType="application/acad" />
+                <data android:mimeType="application/dwg" />
+                <data android:mimeType="application/dxf" />
+                <data android:mimeType="image/vnd.dxf" />
+                <data android:mimeType="model/step" />
+                <data android:mimeType="application/step" />
+                <data android:mimeType="model/iges" />
+                <data android:mimeType="application/iges" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="image/vnd.dwg" />
+                <data android:mimeType="application/acad" />
+                <data android:mimeType="application/dxf" />
+                <data android:mimeType="model/step" />
+                <data android:mimeType="application/step" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".PdfActivity" android:exported="false" android:screenOrientation="fullSensor" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <activity android:name=".FileViewActivity" android:exported="false" android:screenOrientation="fullSensor" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <activity android:name=".ApprWriteActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ApprActivity" android:exported="false" android:screenOrientation="fullSensor" android:launchMode="singleTop" />
+        <activity android:name=".TradeActivity" android:exported="false" android:screenOrientation="fullSensor" />
+
+        <!-- 🌐 포털 화면(결재·메신저·포털 전체) — 앱 화면이 없는 것만 여기서 -->
+        <activity
+            android:name=".WebActivity"
+            android:exported="false"
+            android:screenOrientation="fullSensor"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 📷 바코드·QR 찍기 — 폰을 세워서도 찍게(기본은 가로 고정) -->
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="fullSensor"
+            android:stateNotNeeded="true"
+            tools:replace="screenOrientation" />
+
+        <!-- 🧊 도면 보기(3D STEP·IGES · 2D DWG·DXF) — 돌려도 다시 읽지 않게 -->
+        <activity
+            android:name=".Viewer3dActivity"
+            android:exported="false"
+            android:screenOrientation="fullSensor"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
+            android:theme="@style/AppTheme" />
+
+        <!-- 🔔 메신저 새 쪽지를 지켜보는 일꾼 -->
+        <service
+            android:name=".ChatWatch"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="사내 포털 메신저의 새 쪽지를 받아 알림으로 보여 줍니다" />
+        </service>
+        <!-- ⏰ 5분마다 깨우기 · 폰을 켰을 때 · 앱을 새로 깔았을 때 다시 세운다 -->
+        <receiver
+            android:name=".ChatWatch$Wake"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 📷 카메라로 찍은 사진을 포털에 올릴 때 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>
