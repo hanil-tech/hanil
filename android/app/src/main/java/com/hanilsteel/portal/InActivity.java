@@ -48,6 +48,9 @@ public class InActivity extends BaseActivity {
         col.addView(Ui.chipRow(this, tabs));
         body = new FrameLayout(this);
         col.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
+        //  📷 첫 화면 「QR 확인」에서 찍고 넘어왔으면 그 QR 을 곧바로 읽는다
+        String qc = getIntent().getStringExtra("code");
+        if (qc != null && !qc.isEmpty()) body.post(() -> read(qc));
         setBody(col);
 
         scanPage = new ScrollView(this);
@@ -272,6 +275,10 @@ public class InActivity extends BaseActivity {
             toast(m);
             read(code);
         }, e -> {
+            if (keepOffline(e, "/api/scanin/put", b, "입고 " + Api.s(r, "part_no") + " " + Ui.num(qty) + (bad > 0 ? " (불량 " + Ui.num(bad) + ")" : ""))) {
+                feedback(true);
+                return true;
+            }
             if (e.code == 409 && e.body.optBoolean("over")) {
                 confirm("남은 수량보다 많습니다", "남은 수량은 " + Ui.num(Api.n(e.body, "left")) + " 입니다.\n그래도 " + Ui.num(qty) + " 을 입고할까요?",
                         "그래도 입고", () -> put(code, kind, r, qty, bad, memo, true));

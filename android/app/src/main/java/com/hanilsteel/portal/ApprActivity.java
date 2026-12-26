@@ -73,7 +73,7 @@ public class ApprActivity extends BaseActivity {
         top.setPadding(0, 0, 0, 0);
         //  밑줄 탭(A안) — 네 칸을 고르게, 밑에 가는 줄
         tabRow = new LinearLayout(this);
-        tabRow.setBackgroundColor(android.graphics.Color.WHITE);
+        tabRow.setBackgroundColor(Ui.CARD);
         for (String[] t : TABS) {
             TextView c = Ui.tab(this, t[1], t[0].equals(tab));
             c.setOnClickListener(v -> {
@@ -601,7 +601,7 @@ public class ApprActivity extends BaseActivity {
         // 내 차례면 아래에 큰 단추
         if (myTurn) {
             LinearLayout ab = Ui.hbox(this);
-            ab.setBackgroundColor(Color.WHITE);
+            ab.setBackgroundColor(Ui.CARD);
             int q = Ui.dp(this, 10);
             ab.setPadding(q, q, q, q);
             TextView rej = Ui.dangerButton(this, "반려", v -> act(id, "reject"));
@@ -727,7 +727,7 @@ public class ApprActivity extends BaseActivity {
         outer.addView(paperView(Ui.stripPict(b.toString()), "/po/print/" + poId), new LinearLayout.LayoutParams(-1, 0, 1f));
         if (myTurn) {
             LinearLayout ab = Ui.hbox(this);
-            ab.setBackgroundColor(Color.WHITE);
+            ab.setBackgroundColor(Ui.CARD);
             int q = Ui.dp(this, 10);
             ab.setPadding(q, q, q, q);
             int bh = Ui.dp(this, 54);
@@ -767,10 +767,33 @@ public class ApprActivity extends BaseActivity {
         EditText e = Ui.input(this, "ok".equals(kind) ? "의견 (없어도 됩니다)" : "reject".equals(kind) ? "반려 사유 (꼭 적어 주세요)" : "무엇을 보완해야 하나요? (쓴 사람에게 그대로 갑니다)");
         e.setSingleLine(false);
         e.setMinLines(2);
+        //  💬 2026-12-26 자주 쓰는 말 — 누르면 의견 칸에 들어간다(이어 붙이기 · 고쳐 쓰기 가능)
+        String[] quick = "ok".equals(kind)
+                ? new String[]{"확인했습니다", "이상 없습니다", "진행 바랍니다", "금액 확인했습니다"}
+                : "reject".equals(kind)
+                ? new String[]{"금액 재확인 바랍니다", "필요성이 부족합니다", "중복 요청입니다", "다음 달로 미뤄 주세요"}
+                : new String[]{"견적서 첨부 바랍니다", "금액 재확인 바랍니다", "사유를 자세히 적어 주세요", "품번 · 수량 확인 바랍니다"};
+        LinearLayout chips = new LinearLayout(this);
+        for (String q : quick) {
+            TextView c = Ui.chip(this, q, false);
+            c.setOnClickListener(v -> {
+                String cur = e.getText().toString().trim();
+                e.setText(cur.isEmpty() ? q : cur + " " + q);
+                e.setSelection(e.getText().length());
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.rightMargin = Ui.dp(this, 6);
+            chips.addView(c, lp);
+        }
+        LinearLayout box = Ui.vbox(this);
+        box.addView(Ui.chipRow(this, chips), Ui.fillW());
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-1, -2);
+        elp.topMargin = Ui.dp(this, 8);
+        box.addView(e, elp);
         FrameLayout w = new FrameLayout(this);
         int p = Ui.dp(this, 20);
         w.setPadding(p, Ui.dp(this, 8), p, 0);
-        w.addView(e);
+        w.addView(box);
         String title = "ok".equals(kind) ? "이 문서를 승인할까요?" : "reject".equals(kind) ? "반려" : "보완 요청";
         String yes = "ok".equals(kind) ? "승인" : "reject".equals(kind) ? "반려하기" : "보완 요청 보내기";
         AlertDialog dlg = new AlertDialog.Builder(this).setTitle(title).setView(w)

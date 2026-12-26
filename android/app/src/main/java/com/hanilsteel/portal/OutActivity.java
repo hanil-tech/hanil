@@ -74,6 +74,9 @@ public class OutActivity extends BaseActivity {
         col.addView(Ui.chipRow(this, tabs));
         body = new FrameLayout(this);
         col.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
+        //  📷 첫 화면 「QR 확인」에서 찍고 넘어왔으면 그 QR 을 곧바로 읽는다
+        String qc = getIntent().getStringExtra("code");
+        if (qc != null && !qc.isEmpty()) body.post(() -> read(qc));
         setBody(col);
 
         scanPage = new ScrollView(this);

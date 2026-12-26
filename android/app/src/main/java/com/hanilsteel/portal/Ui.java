@@ -46,22 +46,60 @@ final class Ui {
      *   ⭐ 업무용 프로그램 색: 짙은 남색 머리띠 · 흰 판 · 가는 회색 줄 · 한 가지 파랑. 알록달록한 파스텔을 뺐다.
      *   ⭐ 모서리는 4dp(둥근 알약 모양 X) · 그림 글자(이모지) 대신 선 아이콘(Material Symbols) · 글자만으로 또렷하게. */
     //  🎨 2026-12-25 2차(사용자가 고른 「A안 · 그룹웨어형」) — 흰 머리띠 · 검은 글씨 · 파랑 하나 · 옅은 회색 바탕 · 아래 탭
-    static final int INK = Color.parseColor("#1B2433");
-    static final int ACC = Color.parseColor("#1E5BB8");
-    static final int ACC_BG = Color.parseColor("#EEF3FB");
-    static final int BG = Color.parseColor("#F5F6F8");
-    static final int CARD = Color.WHITE;
-    static final int LINE = Color.parseColor("#E1E4E8");
-    static final int TEXT = Color.parseColor("#14181F");
-    static final int MUTE = Color.parseColor("#6B7280");
-    static final int ICON = Color.parseColor("#3A3F47");
-    static final int RED = Color.parseColor("#C5221F");
-    static final int RED_BG = Color.parseColor("#FDF1F0");
-    static final int ORANGE = Color.parseColor("#A15300");
-    static final int ORANGE_BG = Color.parseColor("#FBF3EA");
-    static final int GREEN = Color.parseColor("#1E7B45");
-    static final int GREEN_BG = Color.parseColor("#EEF6F1");
-    static final int YELLOW_BG = Color.parseColor("#FBF8EC");
+    //  🎨 색 — 밝은 화면 / 🌙 어두운 화면(2026-12-26). theme() 가 화면을 만들기 전에 고른다
+    static boolean dark;
+    static int INK, ACC, ACC_BG, BG, CARD, LINE, TEXT, MUTE, ICON, RED, RED_BG, ORANGE, ORANGE_BG, GREEN, GREEN_BG, YELLOW_BG;
+    static int ON_ACC, SOFT, OFF_BG, OFF_FG, SEP, LABEL, TAB_OFF, HINT, FAINT;
+
+    static {
+        palette(false);
+    }
+
+    static void palette(boolean d) {
+        dark = d;
+        INK = c(d, "#1B2433", "#E6E9EF");
+        ACC = c(d, "#1E5BB8", "#7FAEF5");
+        ACC_BG = c(d, "#EEF3FB", "#1C2A40");
+        BG = c(d, "#F5F6F8", "#111418");
+        CARD = c(d, "#FFFFFF", "#1B1F25");
+        LINE = c(d, "#E1E4E8", "#2C323A");
+        TEXT = c(d, "#14181F", "#E8EAED");
+        MUTE = c(d, "#6B7280", "#9AA1AC");
+        ICON = c(d, "#3A3F47", "#C4C9D0");
+        RED = c(d, "#C5221F", "#F28B82");
+        RED_BG = c(d, "#FDF1F0", "#3A1F1E");
+        ORANGE = c(d, "#A15300", "#F0A85A");
+        ORANGE_BG = c(d, "#FBF3EA", "#38291A");
+        GREEN = c(d, "#1E7B45", "#6CC08D");
+        GREEN_BG = c(d, "#EEF6F1", "#17301F");
+        YELLOW_BG = c(d, "#FBF8EC", "#33301A");
+        ON_ACC = c(d, "#FFFFFF", "#0E1A2E");     //  파랑 단추 위 글씨
+        SOFT = c(d, "#EAF1FC", "#1E2D45");       //  첫 화면 메뉴 동그라미
+        OFF_BG = c(d, "#F1F2F4", "#23272E");
+        OFF_FG = c(d, "#A0A6B0", "#5E6570");
+        SEP = c(d, "#EEF0F2", "#2A2F36");
+        LABEL = c(d, "#2B2F36", "#D5D9DF");
+        TAB_OFF = c(d, "#7A818C", "#8C939E");
+        HINT = c(d, "#9CA3AF", "#6B7280");
+        FAINT = c(d, "#98A1B0", "#6B7280");
+    }
+
+    private static int c(boolean d, String light, String night) {
+        return Color.parseColor(d ? night : light);
+    }
+
+    /** 설정(자동 · 밝게 · 어둡게)대로 색을 고른다 — 화면 만들기 전에 */
+    static void theme(Context ctx) {
+        String m = ctx.getSharedPreferences("hanil", Context.MODE_PRIVATE).getString("theme", "auto");
+        int want = "dark".equals(m) ? androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
+                : "light".equals(m) ? androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO
+                : androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
+        if (androidx.appcompat.app.AppCompatDelegate.getDefaultNightMode() != want) androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(want);
+        boolean d = "dark".equals(m) || (!"light".equals(m)
+                && (ctx.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES);
+        if (d != dark) palette(d);
+    }
+
     static final int R = 8;          //  모서리(dp) — 카드 8 · 아이콘 칸 12 는 box(…, 12) 로 직접
 
     /** 그림 글자(이모지)를 빼고 글자만 — 단추·칩·제목 같은 틀에 쓴다(✓ ✕ ● ○ 같은 표시는 남긴다) */
@@ -281,12 +319,12 @@ final class Ui {
 
     /** 단추 — primary 면 파란 바탕, 아니면 흰 바탕 파란 글자 */
     static TextView button(Context c, String label, boolean primary, View.OnClickListener on) {
-        TextView b = text(c, clean(label), 15, primary ? Color.WHITE : ACC, true);
+        TextView b = text(c, clean(label), 15, primary ? ON_ACC : ACC, true);
         b.setGravity(Gravity.CENTER);
         b.setMinHeight(dp(c, 46));
         int ph = dp(c, 16);
         b.setPadding(ph, dp(c, 10), ph, dp(c, 10));
-        pressable(b, primary ? ACC : Color.WHITE, 10, primary ? 0 : ACC);
+        pressable(b, primary ? ACC : CARD, 10, primary ? 0 : ACC);
         if (on != null) b.setOnClickListener(on);
         return b;
     }
@@ -294,16 +332,16 @@ final class Ui {
     static TextView dangerButton(Context c, String label, View.OnClickListener on) {
         TextView b = button(c, label, false, on);
         b.setTextColor(RED);
-        pressable(b, Color.WHITE, 10, RED);
+        pressable(b, CARD, 10, RED);
         return b;
     }
 
     /** 고르는 칩(전체·안 읽음 …) */
     static TextView chip(Context c, String label, boolean on) {
-        TextView t = one(c, clean(label), 14, on ? Color.WHITE : TEXT, on);
+        TextView t = one(c, clean(label), 14, on ? ON_ACC : TEXT, on);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(c, 14), dp(c, 7), dp(c, 14), dp(c, 7));
-        pressable(t, on ? ACC : Color.WHITE, R, on ? 0 : LINE);
+        pressable(t, on ? ACC : CARD, R, on ? 0 : LINE);
         return t;
     }
 
@@ -322,7 +360,7 @@ final class Ui {
         t.setTypeface(Typeface.DEFAULT, on ? Typeface.BOLD : Typeface.NORMAL);
         GradientDrawable line = new GradientDrawable();
         line.setColor(on ? ACC : Color.TRANSPARENT);
-        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{new android.graphics.drawable.ColorDrawable(Color.WHITE), line});
+        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{new android.graphics.drawable.ColorDrawable(CARD), line});
         ld.setLayerGravity(1, Gravity.BOTTOM);
         ld.setLayerHeight(1, dp(c, on ? 3 : 0));
         t.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.parseColor("#14000000")), ld, null));
@@ -330,9 +368,9 @@ final class Ui {
     }
 
     static void chipOn(TextView t, boolean on) {
-        t.setTextColor(on ? Color.WHITE : TEXT);
+        t.setTextColor(on ? ON_ACC : TEXT);
         t.setTypeface(Typeface.DEFAULT, on ? Typeface.BOLD : Typeface.NORMAL);
-        pressable(t, on ? ACC : Color.WHITE, R, on ? 0 : LINE);
+        pressable(t, on ? ACC : CARD, R, on ? 0 : LINE);
     }
 
     /** 가로로 밀리는 칩 줄 */
@@ -363,9 +401,9 @@ final class Ui {
         e.setHint(hint);
         e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         e.setTextColor(TEXT);
-        e.setHintTextColor(Color.parseColor("#9CA3AF"));
+        e.setHintTextColor(HINT);
         e.setSingleLine(true);
-        e.setBackground(box(Color.WHITE, 10, LINE, c));
+        e.setBackground(box(CARD, 10, LINE, c));
         int p = dp(c, 12);
         e.setPadding(p, dp(c, 10), p, dp(c, 10));
         e.setMinHeight(dp(c, 46));

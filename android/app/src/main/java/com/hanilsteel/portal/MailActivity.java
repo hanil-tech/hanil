@@ -59,6 +59,7 @@ public class MailActivity extends BaseActivity {
         super.onCreate(b);
         setTitles("메일", "받은 편지함");
         tabs("mail");
+        wantUid = getIntent().getLongExtra("uid", 0);
         addAction("🔍", v -> {
             search.setVisibility(search.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
             if (search.getVisibility() == View.VISIBLE) search.requestFocus();
@@ -69,7 +70,7 @@ public class MailActivity extends BaseActivity {
         //  👥 개인메일 | 대표메일 — 2026-12-25 사용자 「자기 메일도 별도로 볼 수 있게, 대표메일 · 개인메일」
         //   ⭐ 포털 메일과 같은 스위치(/api/webmail/account 의 use_shared)를 쓴다 — 회사 공용 계정이 있을 때만 보인다.
         acctRow = new LinearLayout(this);
-        acctRow.setBackgroundColor(android.graphics.Color.WHITE);
+        acctRow.setBackgroundColor(Ui.CARD);
         acctRow.setVisibility(View.GONE);
         String[][] AC = {{"me", "개인메일"}, {"shared", "대표메일"}};
         for (String[] a : AC) {
@@ -136,6 +137,20 @@ public class MailActivity extends BaseActivity {
         loadAcct();
         loadFolders();
         reload();
+    }
+
+    long wantUid;     //  ✉ 메일 알림을 눌러 들어왔으면 그 메일
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        ChatWatch.viewingMail = true;
+    }
+
+    @Override
+    protected void onPause() {
+        ChatWatch.viewingMail = false;
+        super.onPause();
     }
 
     LinearLayout acctRow;
@@ -275,6 +290,13 @@ public class MailActivity extends BaseActivity {
             for (int i = 0; i < a.length(); i++) l.add(a.optJSONObject(i));
             if (more) rows.append(l);
             else rows.set(l);
+            if (!more && wantUid > 0) {
+                for (int k = 0; k < l.size(); k++) if (l.get(k).optLong("uid") == wantUid) {
+                    open(l.get(k), k);
+                    break;
+                }
+                wantUid = 0;
+            }
             rows.more = (rows.data.size() < total && !l.isEmpty()) ? () -> {
                 page++;
                 load(true);
