@@ -568,6 +568,21 @@ public class ApprActivity extends BaseActivity {
             + ".hk-paper{display:flex;justify-content:space-between;align-items:center;padding:14px 2px 10px;font-weight:800;color:#14181F}"
             + ".hk-paper a{font-weight:600;font-size:14px;color:#1E5BB8;text-decoration:none;border:1px solid #E1E4E8;background:#fff;border-radius:4px;padding:5px 12px}";
 
+    /*  📐 2026-12-26 사용자 「결재 문서 확인할 때 한 화면에 자동으로 맞춰 줘」
+     *   ⚠ 종이는 A4 폭(약 800px)이라 폰에서는 오른쪽이 잘려 옆으로 밀어야 했다.
+     *   ⭐ 다 불러온 뒤 종이 폭을 재서 화면보다 넓으면 **종이만** 화면 폭에 맞게 줄인다(위 머리 글씨 크기는 그대로).
+     *     손가락으로 벌려 키우는 것은 그대로 되고, 「크게 보기」는 원래 크기 종이를 연다.
+     *     그림·글꼴이 늦게 와 폭이 바뀔 수 있어 조금 뒤에 한 번 더, 화면을 돌리면 다시 맞춘다. */
+    static final String FIT_JS = "(function(){"
+            + "var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}"
+            + "m.content='width=device-width,initial-scale=1,maximum-scale=5,user-scalable=yes';"
+            + "function fit(){var b=document.body,de=document.documentElement;if(!b)return;var W=de.clientWidth||window.innerWidth;de.style.overflowX='';"
+            + "var ks=[].slice.call(b.children).filter(function(e){if(e.id==='hk-head'||/^(SCRIPT|STYLE|LINK)$/.test(e.tagName))return false;var cs=getComputedStyle(e);return cs.position!=='fixed'&&cs.position!=='absolute'&&cs.display!=='none';});"
+            + "ks.forEach(function(e){e.style.zoom='';});var z=1;"
+            + "for(var i=0;i<5;i++){var sw=de.scrollWidth;if(sw<=W+2)break;z=z*(W-2)/sw;if(z<0.25){z=0.25;}ks.forEach(function(e){e.style.zoom=z;});if(z<=0.25)break;}"
+            + "de.style.overflowX='hidden';b.style.margin='0';}"
+            + "fit();setTimeout(fit,400);setTimeout(fit,1500);window.addEventListener('resize',fit);})()";
+
     /*  📜 2026-12-21 사용자 「긴 문서는 다 안 보여」 → 「올리면 바로 아래로 내려가 볼 수가 없어」
      *   ⚠⚠ 문서(WebView)를 바깥 ScrollView 안에 두면 **두 스크롤이 손가락을 다툰다** — 고정 높이면 아랫부분이 안 보이고,
      *     내용만큼 늘리면 높이가 바뀔 때마다 화면이 튄다. 두 번 다 실패했다.
@@ -657,6 +672,7 @@ public class ApprActivity extends BaseActivity {
                         + "var d=document.createElement('div');d.innerHTML=" + JSONObject.quote(head) + ";"
                         + "var b=document.body;if(b)b.insertBefore(d.firstChild,b.firstChild);})()";
                 view.evaluateJavascript(js, null);
+                view.evaluateJavascript(FIT_JS, null);
             }
         });
         wv.loadUrl(Api.url(printPath));

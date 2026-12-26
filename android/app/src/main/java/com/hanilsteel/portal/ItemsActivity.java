@@ -189,7 +189,14 @@ public class ItemsActivity extends BaseActivity {
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
             iv.setBackgroundColor(Color.WHITE);
             Rows.img(iv, "/api/items/img/" + o.optInt("id"), 1000);
+            //  🔍 2026-12-26 사용자 「품목 조회에서 이미지 확대 가능하게」 — 누르면 크게(두 손가락으로 벌려 확대)
+            iv.setOnClickListener(v -> FileViewActivity.open(a, "/api/items/img/" + o.optInt("id"), (pn.isEmpty() ? "item" : pn) + ".jpg"));
+            iv.setContentDescription("사진 — 누르면 크게");
             c.addView(iv, new LinearLayout.LayoutParams(-1, Ui.dp(a, 220)));
+            TextView hint = Ui.one(a, "사진을 누르면 크게 볼 수 있습니다", 12, Ui.MUTE, false);
+            hint.setGravity(android.view.Gravity.CENTER);
+            hint.setPadding(0, Ui.dp(a, 4), 0, Ui.dp(a, 6));
+            c.addView(hint, Ui.fillW());
         }
         TextView t = Ui.text(a, pn, 20, Ui.TEXT, true);
         t.setTextIsSelectable(true);

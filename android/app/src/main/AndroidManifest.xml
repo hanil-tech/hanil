@@ -62,6 +62,43 @@
         <activity android:name=".ProdActivity" android:exported="false" android:screenOrientation="fullSensor" />
         <activity android:name=".ProdWorkActivity" android:exported="false" android:screenOrientation="fullSensor" />
         <activity android:name=".NameCardActivity" android:exported="false" android:screenOrientation="fullSensor" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <!-- 📂 폰의 PDF · DWG · DXF · STP · IGES 를 「한일특장」으로 열기(내 파일 · 카톡 · 공유) -->
+        <activity
+            android:name=".OpenFileActivity"
+            android:exported="true"
+            android:label="한일특장 도면 보기"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="image/vnd.dwg" />
+                <data android:mimeType="image/x-dwg" />
+                <data android:mimeType="application/acad" />
+                <data android:mimeType="application/dwg" />
+                <data android:mimeType="application/dxf" />
+                <data android:mimeType="image/vnd.dxf" />
+                <data android:mimeType="model/step" />
+                <data android:mimeType="application/step" />
+                <data android:mimeType="model/iges" />
+                <data android:mimeType="application/iges" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="image/vnd.dwg" />
+                <data android:mimeType="application/acad" />
+                <data android:mimeType="application/dxf" />
+                <data android:mimeType="model/step" />
+                <data android:mimeType="application/step" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+        </activity>
         <activity android:name=".PdfActivity" android:exported="false" android:screenOrientation="fullSensor" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
         <activity android:name=".FileViewActivity" android:exported="false" android:screenOrientation="fullSensor" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
         <activity android:name=".ApprActivity" android:exported="false" android:screenOrientation="fullSensor" android:launchMode="singleTop" />

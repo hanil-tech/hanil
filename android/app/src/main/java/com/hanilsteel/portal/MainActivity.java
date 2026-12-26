@@ -647,6 +647,8 @@ public class MainActivity extends BaseActivity {
             items.add("🔐 지문 로그인 켜기");
             acts.add(this::bioSetup);
         }
+        items.add("폰의 파일 열기 (PDF · DWG · STP)");
+        acts.add(() -> startActivity(new Intent(this, OpenFileActivity.class).putExtra("pick", true)));
         items.add("🔁 새 판 확인");
         acts.add(() -> {
             lastUpdateCheck = 0;

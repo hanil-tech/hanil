@@ -269,7 +269,7 @@ public class FileViewActivity extends BaseActivity {
     }
 
     static String page(String body, String css) {
-        return "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+        return "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1,maximum-scale=10,user-scalable=yes'>"
                 + "<style>html,body{margin:0;font-family:sans-serif;color:#111}" + css + "</style></head><body>" + body + "</body></html>";
     }
 

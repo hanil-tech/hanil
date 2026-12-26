@@ -58,6 +58,13 @@ public class PdfActivity extends BaseActivity {
             File f = file;
             if (f != null) viewLocal(f, name);
         });
+        String local = getIntent().getStringExtra("file");     //  📂 폰에 있던 파일(OpenFileActivity) — 받지 않고 바로
+        if (local != null) {
+            file = new File(local);
+            setTitles(name == null ? "PDF" : name, "폰의 파일");
+            render(file);
+            return;
+        }
         run(() -> Api.download(this, path, name == null || !name.toLowerCase().endsWith(".pdf") ? (name == null ? "file" : name) + ".pdf" : name), f -> {
             file = f;
             render(f);
