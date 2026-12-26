@@ -64,6 +64,12 @@ DEFAULT_DIE = {
     "margin": 90,                       # 스트립·부품 둘레 여유 mm
     "overhead_pct": 10.0,
     "profit_pct": 10.0,
+    # 강판 다이 세트 금형의 제작·설계는 "문헌 시간 모델 × 임률" (dieestimate: Boothroyd·Dewhurst·Knight 3판 9장, Zenger 1989,
+    # Suchy 금형 설계 핸드북 15장) — 공정마다 외곽 둘레·크기·구멍 수·절곡선 길이로 시간을 세고 임률을 곱한다.
+    "hour_model": 1,                    # 1 문헌 시간 모델, 0 예전 방식 (공정당 고정 금액)
+    "making_rate": 45_000,              # 금형 제작 임률 원/시간 (와이어 컷·MCT·연삭·조립·트라이 평균, 2024 중소 금형 업체)
+    "design_rate": 50_000,              # 설계 임률 원/시간
+    "progressive_factor": 2.0,          # 순차 금형 = 단발 금형 합 × 이 값 (1.5 아주 간단 ~ 3 아주 복잡)
     # 대형 금형은 다이 몸체를 주물(회주철 FC300=GC300, 드로우 펀치·누르개는 구상흑연주철 FCD)로 만든다.
     # 견적은 "금형 무게 × kg 단가 + 금형 가공" (다이 베이스 + 공구실 비용, aPriori·현장 관례). 단가는 업체 견적으로 고칠 것.
     "structure": 0,                     # 0 자동 (크기·무게로), 1 강판 다이 세트, 2 주물
@@ -361,9 +367,10 @@ class DieQuote:
         return sum(x[2] for x in self.lines)
 
 
-def die_quote(item, method, ops, costing, settings: bc.BendSettings, plan=None, press_tonf=0.0):
+def die_quote(item, method, ops, costing, settings: bc.BendSettings, plan=None, press_tonf=0.0, annual=None):
     """금형 1 벌(순차·복합·트랜스퍼) 또는 공정별 단발 금형들의 합.
-    plan: 순차 금형의 스트립 공정도 (있으면 금형 길이·폭을 실제 피치·스트립 폭으로)."""
+    plan: 순차 금형의 스트립 공정도 (있으면 금형 길이·폭을 실제 피치·스트립 폭으로).
+    annual: 연간 수량 (판 두께·수명 보정 fp 에 씀; 없으면 1.0)."""
     d = costing["die"]
     r = item.result
     if r is None or "레이저" in method or method == "기계 가공":
@@ -412,7 +419,13 @@ def die_quote(item, method, ops, costing, settings: bc.BendSettings, plan=None, 
         steel_kg = 0.0
     else:
         cast_kg = 0.0
-        lines = [
+        hours = None
+        if int(d.get("hour_model", 1)):
+            hours = _hour_model_lines(d, item, r, ops, method, n, sets, L, W, T, steel_kg, insert_kg, settings, annual)
+        if hours is not None:
+            lines = hours
+        else:
+            lines = [
             ("설계", f"{n} 공정 × {d['design_per_station']:,}", n * d["design_per_station"] * (1 if sets == 1 else 1.2)),
             ("다이 세트·플레이트", f"{L:.0f}×{W:.0f}×{T:.0f} mm{' × ' + str(sets) + ' 벌' if sets > 1 else ''} ≈ "
                                f"{steel_kg:,.0f} kg × {d['steel_kg']:,}", steel_kg * d["steel_kg"]),
@@ -425,7 +438,7 @@ def die_quote(item, method, ops, costing, settings: bc.BendSettings, plan=None, 
             ("조립·트라이", f"{sets} × {d['assembly_base']:,} + {n} × {d['assembly_per_station']:,}"
                          + (f" × {k_form:g}" if k_form != 1 else ""),
              (sets * d["assembly_base"] + n * d["assembly_per_station"]) * k_form),
-        ]
+            ]
     sub = sum(x[2] for x in lines)
     oh = sub * d["overhead_pct"] / 100
     pf = (sub + oh) * d["profit_pct"] / 100
@@ -445,6 +458,52 @@ def die_quote(item, method, ops, costing, settings: bc.BendSettings, plan=None, 
         pass
     return DieQuote(item.no, item.name, method, n, (L, W, T), lines, sets, list(ops), plan, outline, holes,
                     press_tonf, steel_kg, insert_kg, "주물" if cast else "강판", cast_kg, reason)
+
+
+def _hour_model_lines(d, item, r, ops, method, n, sets, L, W, T, steel_kg, insert_kg, settings, annual):
+    """강판 금형 내역 — 문헌 시간 모델 (dieestimate) × 임률. 못 세면 None (예전 방식으로)."""
+    from . import dieestimate as de
+    outline, holes = None, []
+    try:
+        from .nesting import NestPart
+        np_ = NestPart.from_result("p", r)
+        outline, holes = np_.outer, list(np_.holes)
+    except Exception:  # noqa: BLE001
+        pass
+    depth = 0.0
+    try:
+        from OCP.Bnd import Bnd_Box
+        from OCP.BRepBndLib import BRepBndLib
+        if getattr(item, "solid", None) is not None:
+            bb = Bnd_Box()
+            BRepBndLib.Add_s(item.solid, bb, False)
+            mn, mx = bb.CornerMin(), bb.CornerMax()
+            depth = min(mx.X() - mn.X(), mx.Y() - mn.Y(), mx.Z() - mn.Z())      # 세워진 높이 (가장 짧은 변)
+    except Exception:  # noqa: BLE001
+        depth = 0.0
+    try:
+        dh = de.estimate(r, ops, method, outline, holes, uts_mpa=float(getattr(settings.mat, "tensile_mpa", 0) or de.UTS_LOW_CARBON),
+                         volume=annual, progressive_factor=float(d.get("progressive_factor", 2.0)), depth_mm=depth)
+    except Exception:  # noqa: BLE001
+        return None
+    if not dh.stations:
+        return None
+    rate, drate = d.get("making_rate", 45_000), d.get("design_rate", 50_000)
+    lines = [("설계", f"{dh.design_hours:.0f} h ({dh.design_note}) × {drate:,}", dh.design_hours * drate),
+             ("다이 세트·플레이트", f"{L:.0f}×{W:.0f}×{T:.0f} mm{' × ' + str(sets) + ' 벌' if sets > 1 else ''} ≈ "
+                               f"{steel_kg:,.0f} kg × {d['steel_kg']:,}", steel_kg * d["steel_kg"]),
+             ("인서트 (SKD11)", f"{insert_kg:,.0f} kg × {d['insert_steel_kg']:,}", insert_kg * d["insert_steel_kg"]),
+             ("열처리", f"{insert_kg:,.0f} kg × {d['heat_kg']:,}", insert_kg * d["heat_kg"])]
+    mult = dh.f_p * dh.method_factor
+    tail = ((f" × fp {dh.f_p:.2f}" if dh.f_p != 1 else "") + (f" × {dh.method_factor:.2f}" if dh.method_factor != 1 else "")
+            + f" × {rate:,}")
+    for st_ in dh.stations:
+        lines.append((f"제작 · {st_.op} ({st_.kind})", f"{st_.formula} = {st_.hours:.1f} h{tail}", st_.hours * mult * rate))
+    note = dh.method_note + (f" · 플레이트 {dh.h_p:.0f} mm (연 {annual:,} 개) → fp {dh.f_p:.2f}" if annual else "")
+    lines.append(("  (제작 시간 합)", f"{dh.station_hours:.0f} h × {mult:.2f} = {dh.station_hours * mult:,.0f} h — {note}", 0.0))
+    lines.append(("표준 부품", f"{sets} 벌 × {d['std_parts_base']:,} + {n} × {d['std_parts_per_station']:,}",
+                  sets * d["std_parts_base"] + n * d["std_parts_per_station"]))
+    return lines
 
 
 def cast_size(d, w, h):
@@ -512,6 +571,8 @@ DIE_NAMES = {
     "assembly_per_station": "조립·트라이 (원/공정)", "drawing_factor": "성형 공정 배수",
     "plate_thickness": "다이 세트 두께 (mm)", "margin": "둘레 여유 (mm)", "overhead_pct": "일반관리비 (%)",
     "profit_pct": "이윤 (%)",
+    "hour_model": "강판 금형 산출 (1 문헌 시간 모델 · 0 공정당 고정액)", "making_rate": "금형 제작 임률 (원/시간)",
+    "design_rate": "설계 임률 (원/시간)", "progressive_factor": "순차 금형 배수 (단발 합 ×, 1.5~3)",
     "structure": "금형 몸체", "cast_size_mm": "주물로: 금형 긴 변 넘으면 (mm)",
     "cast_kg_limit": "주물로: 강판 세트 무게 넘으면 (kg)", "cast_kg": "주물 FC300 (원/kg)",
     "cast_fcd_kg": "주물 FCD (원/kg)", "pattern_kg": "발포 모형 (원/kg)", "cast_fill": "주물 채움 비 (리브 구조)",

@@ -288,7 +288,7 @@ def part_cost(item, settings: bc.BendSettings, rates, annual, cache=None, lot=1)
                 cache[pkey] = plan
     tons = [o.tonf for o in opc if o.kind == cs.PRESS]
     press = sum(tons) if ("순차" in method or "트랜스퍼" in method or "복합" in method) else max(tons, default=0)
-    die = cs.die_quote(item, method, ops, costing, settings, plan, press)
+    die = cs.die_quote(item, method, ops, costing, settings, plan, press, annual=annual)
     return PartCost(item.no, item.name, item.qty, item.category, spec, method, opc, item.weight, gross,
                     material, die)
 

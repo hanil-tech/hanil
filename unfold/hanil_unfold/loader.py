@@ -185,8 +185,9 @@ def load(path: str, use_cache: bool = True, flat: dict | None = None,
     if not os.path.isfile(path):
         raise FileNotFoundError(f"파일이 없습니다: {path}")
     from . import cadconvert
-    if ext in BLENDER_EXTENSIONS:
-        # Blender · FBX · Collada · USD: 이 PC 의 Blender 로 OBJ (메시) 를 만들어 연다
+    if ext in BLENDER_EXTENSIONS and not (ext in MESH_EXTENSIONS and _native_mesh_ok(path)):
+        # Blender · 바이너리 FBX · 바이너리 USD: 이 PC 의 Blender 로 OBJ (메시) 를 만들어 연다
+        # (DAE · X3D · WRL · USDA · ASCII FBX 는 자체 파서로 바로 읽으니 여기 오지 않는다)
         from . import blenderbridge
         try:
             obj = blenderbridge.to_obj(path, progress=progress)
@@ -196,7 +197,8 @@ def load(path: str, use_cache: bool = True, flat: dict | None = None,
         m.path = path
         m.converted_from = obj
         return m
-    if ext in _CONVERT_HELP or cadconvert.is_cad(path):
+    if (ext in _CONVERT_HELP or cadconvert.is_cad(path)) and not (ext in MESH_EXTENSIONS and _native_mesh_ok(path)):
+        # (.3dxml 에 삼각형 표현이 들어 있으면 위에서 자체 파서로 읽힌다)
         # CAD 고유 형식: 외부 변환기 또는 그 PC 의 CAD (CATIA · 솔리드웍스 · 인벤터) 로 STEP 을 만들어 연다
         try:
             step = cadconvert.convert_to_step(path, progress=progress)
@@ -275,7 +277,8 @@ def load(path: str, use_cache: bool = True, flat: dict | None = None,
     else:
         raise UnsupportedFormat(
             f"알 수 없는 파일 형식입니다: {ext or '(확장자 없음)'}\n"
-            "여는 형식: STEP · IGES · BREP · DXF/DWG · STL · OBJ · PLY · glTF · 3MF · Blender (.blend · FBX · DAE · USD) · "
+            "여는 형식: STEP · IGES · BREP · DXF/DWG · STL · OBJ · PLY · glTF · 3MF · AMF · 3DS · DAE · X3D · WRL · 3DXML · USD · FBX · "
+            "Blender (.blend) · "
             "CAD 고유 형식 (CATIA · 솔리드웍스 · 인벤터 …)"
         )
 
@@ -347,6 +350,16 @@ def cache_dir_for(path):
         return ""
     key = f"{os.path.abspath(path)}|{st.st_size}|{int(st.st_mtime)}|{CACHE_VERSION}"
     return os.path.join(cache_root(), hashlib.sha1(key.encode("utf-8")).hexdigest()[:20])
+
+
+def _native_mesh_ok(path):
+    """Blender 형식과 겹치는 확장자 (.dae .x3d .wrl .fbx .usda .usdz): 자체 파서로 읽히면 True (Blender 불필요)."""
+    from . import meshformats
+    try:
+        meshformats.read_native(path)
+        return True
+    except Exception:  # noqa: BLE001 — 바이너리 FBX · usdc 등
+        return False
 
 
 def _read_cache(cdir):

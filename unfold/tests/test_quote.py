@@ -121,13 +121,21 @@ def test_die_quote_parts(assy):
     qt = q.build(m, parts, st, rates, sets=1000, annual=300_000)
     d = next(p.die for p in qt.parts if p.name == "SIDE PANEL")
     names = [x[0] for x in d.lines]
-    assert names[:7] == ["설계", "다이 세트·플레이트", "인서트 (SKD11)", "열처리", "가공 (와이어·MCT·연삭)",
-                         "표준 부품", "조립·트라이"]
-    sub = sum(x[2] for x in d.lines[:7])
+    assert names[:4] == ["설계", "다이 세트·플레이트", "인서트 (SKD11)", "열처리"]
+    assert any(n.startswith("제작 · ") for n in names) and "표준 부품" in names
+    body = [x for x in d.lines if not x[0].startswith(("일반관리비", "이윤"))]
+    sub = sum(x[2] for x in body)
     assert d.cost == pytest.approx(sub * 1.1 * 1.1)
-    rates["costing"]["die"]["machining_per_station"] *= 2
+    # 제작 시간 줄: 시간 × 임률
+    mk = next(x for x in d.lines if x[0].startswith("제작 · "))
+    assert mk[2] > 0 and " h" in mk[1]
+    rates["costing"]["die"]["making_rate"] *= 2
     d2 = next(p.die for p in q.build(m, parts, st, rates, sets=1000, annual=300_000).parts if p.name == "SIDE PANEL")
     assert d2.cost > d.cost
+    # 예전 방식 (공정당 고정액) 도 고를 수 있다
+    rates["costing"]["die"]["hour_model"] = 0
+    d3 = next(p.die for p in q.build(m, parts, st, rates, sets=1000, annual=300_000).parts if p.name == "SIDE PANEL")
+    assert [x[0] for x in d3.lines][:5] == ["설계", "다이 세트·플레이트", "인서트 (SKD11)", "열처리", "가공 (와이어·MCT·연삭)"]
     supply, vat, total = q.die_total_with_vat(qt)
     assert supply == pytest.approx(qt.die_total) and total == supply + vat
 

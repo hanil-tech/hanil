@@ -35,7 +35,8 @@ from .unfolder import AUTO, MODE_NAMES, UnfoldError, unfold
 
 APP_NAME = company.PRODUCT          # 판 (전체 / 전개 전용) 에 따라
 CAD_GLOB = "*.CATPart *.CATProduct *.sldprt *.sldasm *.ipt *.iam *.prt *.x_t *.x_b *.sat *.jt"
-MESH_GLOB = "*.stl *.obj *.ply *.glb *.gltf *.3mf *.off *.blend *.fbx *.dae *.usd *.usda *.usdc *.usdz *.x3d *.wrl"
+MESH_GLOB = ("*.stl *.obj *.ply *.glb *.gltf *.3mf *.off *.amf *.3ds *.dae *.x3d *.wrl *.vrml *.iv *.3dxml "
+             "*.blend *.fbx *.usd *.usda *.usdc *.usdz")
 OPEN_FILTER = (f"도면 (*.stp *.step *.igs *.iges *.brep *.dxf *.dwg {MESH_GLOB} {CAD_GLOB});;3D 도면 (*.stp *.step *.igs *.iges *.brep);;"
                f"메시 · Blender ({MESH_GLOB});;"
                f"CAD 고유 형식 — STEP 으로 바꿔 열기 ({CAD_GLOB});;"

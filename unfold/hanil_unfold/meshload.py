@@ -1,4 +1,4 @@
-"""메시 파일 (STL · OBJ · PLY · glTF/GLB · 3MF · OFF) → 판금 솔리드.
+"""메시 파일 (STL · OBJ · PLY · glTF/GLB · 3MF · OFF · DAE · X3D · WRL · AMF · 3DS · 3DXML · USDA · FBX 텍스트) → 판금 솔리드.
 
 Blender 같은 모델링 프로그램은 면을 삼각형 그물 (메시) 로만 저장한다. 그대로는 평면 · 원통을 모르니
 전개할 수 없어, 여기서 되살린다:
@@ -40,7 +40,9 @@ from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Shape
 from OCP.collections import (IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as _E2F,
                              IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as _ShapeMap)
 
-MESH_EXTENSIONS = (".stl", ".obj", ".ply", ".glb", ".gltf", ".3mf", ".off")
+from .meshformats import NATIVE_EXTENSIONS, FormatError, read_native  # noqa: E402
+
+MESH_EXTENSIONS = (".stl", ".obj", ".ply", ".glb", ".gltf", ".3mf", ".off") + NATIVE_EXTENSIONS
 MAX_TRIANGLES = 250_000          # 이보다 많으면 (조각 · 스캔 데이터) 판금이 아니라고 보고 거절
 WELD_TOL = 1e-4                  # 같은 점으로 볼 거리 (mm)
 METER_IF_SMALLER_THAN = 3.0      # 부품 전체 크기가 이보다 작으면 단위가 m (3 mm 짜리 판금 부품은 없다)
@@ -71,6 +73,12 @@ def read_mesh(path: str) -> tuple[list, float | None]:
         return _read_3mf(path)
     if ext in (".glb", ".gltf"):
         return _read_gltf(path), 1000.0          # glTF 는 m 가 규격
+    if ext in NATIVE_EXTENSIONS:
+        # Collada · X3D · VRML · AMF · 3DS · 3DXML · USD(텍스트) · FBX(텍스트): 자체 파서
+        try:
+            return read_native(path)
+        except FormatError as e:
+            raise MeshError(str(e)) from e
     raise MeshError(f"메시 형식이 아닙니다: {ext}")
 
 
