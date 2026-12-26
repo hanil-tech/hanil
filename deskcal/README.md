@@ -3,10 +3,18 @@
 DesktopCal 처럼 **바탕화면 자체가 달력**이 되는 Windows 프로그램에 **회사 포털을 붙였습니다.**
 결재 문서 · 회사 일정 · 쪽지가 달력에 나오고, 메모는 **다른 PC·폰과 동기화**되며, **개인 구글 캘린더**와도 주고받습니다.
 
-**[⬇ hanil-cal-v1.5.1.exe](https://github.com/hanil-tech/hanil/raw/claude/magical-pascal-b2ksp0/release/hanil-cal-v1.5.1.exe)** (직원 PC, 설치 파일 하나)
+**[⬇ hanil-cal-v1.5.2.exe](https://github.com/hanil-tech/hanil/raw/claude/magical-pascal-b2ksp0/release/hanil-cal-v1.5.2.exe)** (직원 PC, 설치 파일 하나)
 · **[⬇ hanil-cal-portal.zip](https://github.com/hanil-tech/hanil/raw/claude/magical-pascal-b2ksp0/release/hanil-cal-portal.zip)** (포털 서버 — 회사 일정·자동 휴일·동기화·구글·폰 달력)
 
 ![달력 화면](docs/calendar.png)
+
+## 1.5.2 — 포털 일정(직원 개인 · 회사 공통)이 다 안 나오던 것
+- 포털 응답 안의 목록을 **첫 하나만** 읽었다 → {개인:[…], 공통:[…]} 처럼 둘 이상이면 나머지(공통 일정 등)를 버렸다. 이제 **모두** 읽는다.
+- 날짜 칸 이름이 정해 둔 것과 다르면(bgn_de · start_dt · sch_sdate …) 그 일정이 빠졌다 → 아는 이름을 늘리고, 모르는 이름이면 날짜처럼 생긴 값을 찾아 읽는다.
+- 포털이 기본으로 몇 개만 주면 나머지가 빠졌다 → 한 번에 1000개까지 달라고 한다.
+- 회사 공통 일정은 🏢, 개인 일정은 📅 로 보인다. 포털의 /api/cal/events 도 칸 이름이 다르면 고쳐 읽는다.
+- ⚙ → 달력 → 「포털 달력」 아래에 **주소·목록마다 «받은 수 · 올린 수 · 날짜 못 읽은 수»** 가 보인다 — 그래도 빠지면 이것을 찍어 보내 주세요.
+- 새 판이면 포털 달력을 바로 다시 찾고, 그 뒤로는 하루에 한 번 다시 찾는다.
 
 ## 1.5.1
 - **📌 일정 등록 날짜** — 「＋ 일정」 이 늘 오늘(다른 달이면 1일)로 열렸다 → 날짜 칸을 **한 번 누르면 그 날을 고르고**(파란 테두리) 「＋ 일정」 이 그 날짜로 열린다.
@@ -131,7 +139,7 @@ DesktopCal 처럼 **바탕화면 자체가 달력**이 되는 Windows 프로그�
 ## 설치
 
 ### 직원 PC
-`hanil-cal-v1.5.1.exe` 를 두 번 누르면 끝(관리자 권한 필요 없음). `%LOCALAPPDATA%\HanilCal\app\` 에 스스로 설치하고 아이콘·시작프로그램을 만듭니다.
+`hanil-cal-v1.5.2.exe` 를 두 번 누르면 끝(관리자 권한 필요 없음). `%LOCALAPPDATA%\HanilCal\app\` 에 스스로 설치하고 아이콘·시작프로그램을 만듭니다.
 처음 한 번 **「로그인」** 띠를 눌러 포털 로그인(2단계 인증 포함 그대로) — 「로그인 유지」를 켜 두세요.
 
 > **파일이 안 열릴 때** — "Windows의 PC 보호" → **[추가 정보]** → **[실행]** (사내 프로그램이라 서명이 없어서).

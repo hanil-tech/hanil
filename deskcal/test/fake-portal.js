@@ -55,12 +55,20 @@ app.get('/api/appr/:id(\\d+)', need, (req, res) => {
   res.json({ ok: true, doc: x, steps: steps[x.id] || [], body: '', my_turn: !!(c && c.name === req.session.user.name) });
 });
 //  🗓 포털에 원래 있는 달력 — 화면(/schedule)이 /api/schedule/list 를 부른다
-app.get('/schedule', need, (req, res) => res.send('<html><body><div id=cal></div><script>fetch("/api/schedule/list?ym=" + ym).then(r=>r.json()); fetch("/api/schedule/company?ym=" + ym)</script></body></html>'));
+app.get('/schedule', need, (req, res) => res.send('<html><body><div id=cal></div><script>fetch("/api/schedule/list?ym=" + ym).then(r=>r.json()); fetch("/api/schedule/company?ym=" + ym); fetch("/api/schedule/all")</script></body></html>'));
 app.get('/m', need, (req, res) => res.send('<html><body><a href="/schedule">일정</a><a href="/approval">결재</a></body></html>'));
 //  🔑 세션을 모두 끝낸다(포털 세션이 만료된 것처럼) · 몇 번 로그인했나
 let logins = 0;
 app.post('/__test/expire', (req, res) => req.sessionStore.clear(() => res.json({ ok: true })));
 app.get('/__test/logins', (req, res) => res.json({ logins }));
+//  📅 실제 포털에 있을 법한 모양 — 개인·공통 목록이 한 응답에 따로 · 다른 날짜 칸 이름 · 기본 1개만(개수를 크게 달라 해야 다)
+const ymd8 = (n) => d(n).slice(0, 10).replace(/-/g, '');
+app.get('/api/schedule/all', need, (req, res) => {
+  const common = [{ idx: 1, subject: '전사 안전교육', start_dt: d(8).slice(0, 10) + ' 00:00:00', end_dt: d(9).slice(0, 10) + ' 00:00:00', gubun: 'COMPANY' },
+    { idx: 2, subject: '연말 대청소', start_dt: d(9).slice(0, 10) + ' 00:00:00', gubun: 'COMPANY' }];
+  const all = req.query.limit === '1000';
+  res.json({ total: 3, data: { mine: [{ sch_id: 9, sch_title: '김부장 거래처 미팅', bgn_de: ymd8(7), end_de: ymd8(7), begin_time: '10:30' }], common: all ? common : common.slice(0, 1) } });
+});
 //  📅 공용 일정 — 화면(/schedule)이 부르는 두 번째 주소 · 같은 주소에 all=1 을 붙이면 공용까지
 app.get('/api/schedule/company', need, (req, res) => res.json({ ok: true, rows: [{ seq: 31, subject: '공장 정기 설비 휴무', sdate: d(4).slice(0, 10), writer_name: '관리부' }] }));
 app.get('/api/schedule/list', need, (req, res) => res.json({ ok: true, rows: [

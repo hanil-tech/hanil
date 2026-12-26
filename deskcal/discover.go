@@ -45,6 +45,7 @@ type discovered struct {
 	APIs []calAPI   `json:"apis"`
 	Page string     `json:"page"` //  그 일정이 보이는 포털 화면(「포털에서 열기」)
 	At   int64      `json:"at"`
+	Ver  string     `json:"ver"` //  찾은 프로그램 판 — 판이 바뀌면 다시 찾는다(찾는 방법이 나아졌을 수 있다)
 	Log  []probeRow `json:"log"`
 }
 
@@ -60,6 +61,9 @@ func loadDiscovered() {
 	if b, err := os.ReadFile(discFile()); err == nil {
 		discMu.Lock()
 		_ = json.Unmarshal(b, &discNow)
+		if discNow.Ver != VERSION {
+			discNow.At = 0 //  ⭐ 새 판 — 화면이 로그인하자마자 다시 찾는다
+		}
 		discMu.Unlock()
 	}
 }
@@ -119,8 +123,10 @@ func countRows(b []byte) (int, string) {
 	if json.Unmarshal(b, &v) != nil {
 		return -1, "JSON 아님"
 	}
-	arr := findArray(v, 0)
-	if arr == nil {
+	//  ⭐ 응답 안의 객체 목록을 **모두** 센다 — {개인:[…], 공통:[…]} 처럼 둘 이상이어도(예전에는 첫 하나만)
+	var arr []any
+	collectArrays(v, 0, &arr)
+	if len(arr) == 0 {
 		return 0, "목록 없음"
 	}
 	dated := 0
@@ -141,6 +147,34 @@ func countRows(b []byte) (int, string) {
 		return 0, "날짜가 든 줄이 없음"
 	}
 	return dated, ""
+}
+
+// 객체가 든 목록을 모두 모은다(깊이 4까지)
+func collectArrays(v any, depth int, out *[]any) {
+	if depth > 4 {
+		return
+	}
+	switch t := v.(type) {
+	case []any:
+		objs := false
+		for _, x := range t {
+			if _, ok := x.(map[string]any); ok {
+				objs = true
+				break
+			}
+		}
+		if objs {
+			*out = append(*out, t...)
+			return
+		}
+		for _, x := range t {
+			collectArrays(x, depth+1, out)
+		}
+	case map[string]any:
+		for _, x := range t {
+			collectArrays(x, depth+1, out)
+		}
+	}
 }
 
 func findArray(v any, depth int) []any {
@@ -194,7 +228,7 @@ func (g *gateway) discover() discovered {
 	discMu.Unlock()
 	defer func() { discMu.Lock(); discBusy = false; discMu.Unlock() }()
 
-	out := discovered{At: time.Now().UnixMilli()}
+	out := discovered{At: time.Now().UnixMilli(), Ver: VERSION}
 	up := g.current()
 	if up == nil {
 		out.Log = append(out.Log, probeRow{Note: "포털에 연결되지 않음"})
@@ -203,7 +237,7 @@ func (g *gateway) discover() discovered {
 	now := time.Now()
 	from := now.AddDate(0, -1, 0).Format("2006-01-02")
 	to := now.AddDate(0, 2, 0).Format("2006-01-02")
-	q := "?from=" + from + "&to=" + to + "&start=" + from + "&end=" + to + "&year=" + now.Format("2006") + "&month=" + now.Format("1") + "&ym=" + now.Format("2006-01")
+	q := "?from=" + from + "&to=" + to + "&start=" + from + "&end=" + to + "&year=" + now.Format("2006") + "&month=" + now.Format("1") + "&ym=" + now.Format("2006-01") + "&limit=1000&size=1000&pageSize=1000&page_size=1000&per_page=1000&perPage=1000&count=1000&max=1000&page=1"
 
 	//  ① 화면에서 주소 뽑기
 	apis := map[string]string{} //  API → 그것이 나온 화면

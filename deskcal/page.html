@@ -832,8 +832,18 @@ function loadEvents() {
   var r = loadRange();
   if (P().gg) loadGoogle(r);
   if (P().pc && S.pcApi) loadPortalCal(r);
-  return api('/api/cal/events?from=' + r[0] + '&to=' + r[1]).then(function (d) {
-    S.events = d.events || []; S.me = d.me || null; S.evOK = true;
+  return api('/api/cal/events?from=' + r[0] + '&to=' + r[1] + PAGEQ + '&all=1&scope=all&include_shared=1').then(function (d) {
+    //  ⚠ 포털이 만든 /api/cal/events 는 칸 이름이 다를 수 있다 — start 가 없으면 고쳐 읽는다
+    var ev = d.events || d.items || d.rows || d.list || (Array.isArray(d) ? d : []);
+    S.evStat = { got: ev.length, fixed: 0, bad: 0 };
+    S.events = ev.map(function (e, i) {
+      if (e && e.start && e.end) return e;
+      var n = e && normItem(e, '', i);
+      if (!n) { S.evStat.bad++; return null; }
+      S.evStat.fixed++;
+      return Object.assign({}, e, { id: e.id != null ? String(e.id) : n.id, title: e.title || n.title, start: n.start, end: n.end, time: e.time || n.time, kind: e.kind || (n.common ? 'company' : 'private'), ownerName: e.ownerName || n.who });
+    }).filter(Boolean);
+    S.me = d.me || null; S.evOK = true;
   }).catch(function (e) {
     if (e.status === 404 || e.status === 403) S.evOK = false;   //  포털에 일정 조각(calendar-route.js)이 아직 없다
     throw e;
@@ -847,33 +857,83 @@ function findArr(v, dep) {
   if (typeof v === 'object') { var K = ['events', 'items', 'list', 'rows', 'data', 'schedules', 'schedule', 'result', 'results', 'calendar']; for (var i = 0; i < K.length; i++) { var a = findArr(v[K[i]], dep + 1); if (a) return a; } }
   return null;
 }
+//  ⭐ 사용자 「직원 개개인 일정 및 회사 공통 일정이 나와야 하는데 다 안 나와」
+//   예전에는 응답 안의 **첫 목록 하나만** 읽었다 → {개인:[…], 공통:[…]} 처럼 둘 이상이면 나머지를 버렸다.
+//   이제 응답 안의 **객체 목록을 모두**(이름과 함께) 모은다.
+function allArrs(v, key, dep, out) {
+  out = out || [];
+  if (!v || dep > 4) return out;
+  if (Array.isArray(v)) {
+    if (v.length && v.some(function (x) { return x && typeof x === 'object' && !Array.isArray(x); })) out.push({ key: key || '', arr: v });
+    else v.forEach(function (x) { allArrs(x, key, dep + 1, out); });
+    return out;
+  }
+  if (typeof v === 'object') Object.keys(v).forEach(function (k) { allArrs(v[k], k, dep + 1, out); });
+  return out;
+}
 function timeOf(v) { var m = /[T\s](\d{1,2}):(\d{2})/.exec(String(v || '')); return m && !(m[1] === '00' && m[2] === '00' && !/T/.test(String(v))) ? pad(+m[1]) + ':' + m[2] : ''; }
-function normPortalCal(j) {
-  return (findArr(j, 0) || []).map(function (x, i) {
-    var s0 = pick(x, ['start', 'start_date', 'startDate', 'sdate', 's_date', 'start_at', 'startAt', 'begin', 'from', 'date', 'day', 'ymd', 'cal_date', 'sch_date', 'event_date']);
-    var e0 = pick(x, ['end', 'end_date', 'endDate', 'edate', 'e_date', 'end_at', 'endAt', 'finish', 'to', 'until']);
-    var s = dateOf(/^\d{8}$/.test(s0) ? s0.slice(0, 4) + '-' + s0.slice(4, 6) + '-' + s0.slice(6) : s0), e = dateOf(/^\d{8}$/.test(e0) ? e0.slice(0, 4) + '-' + e0.slice(4, 6) + '-' + e0.slice(6) : e0) || s;
-    if (!s) return null;
-    if (e < s) e = s;
-    //  종일 일정을 «다음날 0시까지» 로 주는 경우
-    if (e > s && /00:00/.test(String(e0)) && !timeOf(s0)) e = addDays(e, -1);
-    return { id: 'pc-' + (x.id || x.no || x.seq || i), title: String(pick(x, ['title', 'subject', 'name', 'summary', 'content', 'text', 'memo', 'contents']) || '(제목 없음)').replace(/<[^>]+>/g, '').slice(0, 200),
-      start: s, end: e, time: pick(x, ['time', 'start_time', 'stime']) || timeOf(s0), endTime: pick(x, ['end_time', 'etime']) || timeOf(e0),
-      place: String(pick(x, ['place', 'location', 'loc', 'where', 'room']) || ''), memo: String(pick(x, ['memo', 'description', 'desc', 'note', 'body', 'content', 'contents']) || '').replace(/<[^>]+>/g, '').slice(0, 500),
-      who: String(pick(x, ['writer_name', 'owner_name', 'user_name', 'author', 'writer', 'name_kr', 'reg_name', 'created_by']) || ''), color: /^#[0-9a-f]{6}$/i.test(x.color || '') ? x.color : '', kind: 'portal' };
-  }).filter(Boolean);
+var RE_DATE = /^\d{4}[-./]\d{1,2}[-./]\d{1,2}|^\d{8}$|^\d{8}T?\d{4}/;
+function d8(v) { v = String(v == null ? '' : v).trim(); return /^\d{8}/.test(v) ? v.slice(0, 4) + '-' + v.slice(4, 6) + '-' + v.slice(6, 8) + v.slice(8) : v; }
+var START_KEYS = ['start', 'start_date', 'startDate', 'sdate', 's_date', 'start_at', 'startAt', 'start_dt', 'startDt', 'st_date', 'stdt', 'sch_sdate', 'sch_start', 'bgn_de', 'bgnde', 'begin', 'begin_date', 'from', 'fromDate', 'from_date', 'date', 'day', 'ymd', 'cal_date', 'sch_date', 'event_date', 'eventDate', 'plan_date', 'reg_date_s'];
+var END_KEYS = ['end', 'end_date', 'endDate', 'edate', 'e_date', 'end_at', 'endAt', 'end_dt', 'endDt', 'ed_date', 'eddt', 'sch_edate', 'sch_end', 'end_de', 'endde', 'finish', 'to', 'toDate', 'to_date', 'until'];
+//  🏢 회사 공통인가 — 목록 이름 · 종류 칸 · 공개 표시로 가린다
+var RE_COMMON = /common|company|public|share|shared|all|global|corp|org|전사|공통|회사|공용|전체/i;
+function isCommon(x, key) {
+  if (RE_COMMON.test(key || '')) return true;
+  var k = String(pick(x, ['type', 'kind', 'category', 'cate', 'scope', 'share_type', 'open_type', 'gubun', 'gbn', 'sch_type', 'cal_type', 'visibility']) || '');
+  if (k && RE_COMMON.test(k)) return true;
+  return x.is_public === true || x.is_public === 1 || x.isPublic === true || x.public === true || x.public === 1 || x.shared === true || x.is_company === 1 || x.company === true || x.common === true || x.common === 1;
+}
+function normItem(x, key, i) {
+  var s0 = pick(x, START_KEYS), e0 = pick(x, END_KEYS);
+  //  모르는 이름이면 — 날짜처럼 생긴 값을 차례로(첫째 = 시작, 둘째 = 끝)
+  if (!s0) {
+    var ds = Object.keys(x).filter(function (k) { return typeof x[k] === 'string' && RE_DATE.test(x[k].trim()) && !/reg|creat|upd|mod|write|insert|chg/i.test(k); });
+    if (ds.length) { s0 = x[ds[0]]; if (!e0 && ds[1]) e0 = x[ds[1]]; }
+  }
+  var s = dateOf(d8(s0)), e = dateOf(d8(e0)) || s;
+  if (!s) return null;
+  if (e < s) e = s;
+  if (e > s && /00:00/.test(String(e0)) && !timeOf(s0)) e = addDays(e, -1);      //  종일 일정을 «다음날 0시까지» 로 주는 경우
+  var co = isCommon(x, key);
+  return { id: 'pc-' + (key ? key + '-' : '') + (x.id || x.no || x.seq || x.sch_id || x.idx || i),
+    title: String(pick(x, ['title', 'subject', 'name', 'summary', 'sch_title', 'sch_nm', 'sj', 'content', 'text', 'memo', 'contents']) || '(제목 없음)').replace(/<[^>]+>/g, '').slice(0, 200),
+    start: s, end: e, time: pick(x, ['time', 'start_time', 'stime', 'begin_time']) || timeOf(d8(s0)), endTime: pick(x, ['end_time', 'etime']) || timeOf(d8(e0)),
+    place: String(pick(x, ['place', 'location', 'loc', 'where', 'room']) || ''), memo: String(pick(x, ['memo', 'description', 'desc', 'note', 'body', 'content', 'contents']) || '').replace(/<[^>]+>/g, '').slice(0, 500),
+    who: String(pick(x, ['writer_name', 'owner_name', 'user_name', 'author', 'writer', 'name_kr', 'reg_name', 'created_by', 'emp_nm']) || ''),
+    color: /^#[0-9a-f]{6}$/i.test(x.color || '') ? x.color : '', kind: 'portal', common: co };
+}
+//  응답 하나 → 일정 목록 + 진단(목록마다 받은 줄 · 날짜를 못 읽은 줄)
+function normPortalCal(j, stat) {
+  var out = [];
+  allArrs(j, '', 0).forEach(function (A) {
+    var ok = 0, bad = 0, badKeys = '';
+    A.arr.forEach(function (x, i) {
+      if (!x || typeof x !== 'object') return;
+      var e = normItem(x, A.key, i);
+      if (e) { out.push(e); ok++; } else { bad++; if (!badKeys) badKeys = Object.keys(x).slice(0, 12).join(','); }
+    });
+    if (stat) stat.push({ key: A.key || '(목록)', got: A.arr.length, ok: ok, bad: bad, badKeys: badKeys });
+  });
+  return out;
 }
 //  ⭐ 사용자 「포털의 공용 일정 등이 안 나와」 — 일정이 여러 주소(내 일정·공용·부서)에 나뉘어 있을 수 있다 → 찾은 주소를 **모두** 읽어 합친다
+var PAGEQ = '&limit=1000&size=1000&pageSize=1000&page_size=1000&per_page=1000&perPage=1000&count=1000&max=1000&page=1';
 function loadPortalCal(r) {
   var list = (S.pcApis && S.pcApis.length) ? S.pcApis : (S.pcApi ? [{ path: S.pcApi, extra: '' }] : []);
   if (!list.length || PORTAL) return Promise.resolve();
   var y = r[0].slice(0, 4), m = +r[0].slice(5, 7);
-  var q = '?from=' + r[0] + '&to=' + r[1] + '&start=' + r[0] + '&end=' + r[1] + '&year=' + y + '&month=' + m + '&ym=' + r[0].slice(0, 7);
+  //  ⚠ 한 번에 받는 개수를 크게 — 포털이 기본으로 20~50개만 주면 나머지가 빠진다
+  var q = '?from=' + r[0] + '&to=' + r[1] + '&start=' + r[0] + '&end=' + r[1] + '&year=' + y + '&month=' + m + '&ym=' + r[0].slice(0, 7) + PAGEQ;
+  S.pcStat = [];
   return Promise.all(list.map(function (a, k) {
     return api(a.path + q + (a.extra || '')).then(function (j) {
-      diag('portalcal' + k, { path: a.path, rows: findArr(j, 0) ? findArr(j, 0).slice(0, 2) : j });
-      return normPortalCal(j).map(function (e) { e.id = 'pc' + k + '-' + e.id; return e; });
-    }).catch(function () { return []; });
+      var st = [];
+      var L = normPortalCal(j, st).map(function (e) { e.id = 'pc' + k + '-' + e.id; return e; });
+      S.pcStat.push({ path: a.path + (a.extra ? ' (+전체 보기)' : ''), lists: st });
+      diag('portalcal' + k, { path: a.path, lists: st, first: allArrs(j, '', 0).map(function (A) { return [A.key, A.arr[0]]; }).slice(0, 4) });
+      return L;
+    }).catch(function (er) { S.pcStat.push({ path: a.path, err: er.message }); return []; });
   })).then(function (all) {
     var seen = {}, out = [];
     all.forEach(function (L) { L.forEach(function (e) { var key = e.start + '|' + (e.time || '') + '|' + normTitle(e.title); if (!seen[key]) { seen[key] = 1; out.push(e); } }); });
@@ -1011,7 +1071,8 @@ function poll() {
     .then(function () {
       S.first = false; polling = false; banner(); draw(); checkRemind();
       //  📅 포털 달력을 아직 못 찾았으면(로그인한 뒤 · 하루 한 번) 찾아본다
-      if (S.login && P().pc && !S.pcApi && !S.pcTried && (!S.pcAt || Date.now() - S.pcAt > 86400000)) { S.pcTried = 1; findPortalCal(true); }
+      //  ⭐ 찾아 둔 것이 있어도 하루에 한 번 · 새 판이면 바로 다시 찾는다(포털 일정 주소가 늘었거나 바뀌었을 수 있다)
+      if (S.login && P().pc && !S.pcTried && (!S.pcAt || Date.now() - S.pcAt > 86400000)) { S.pcTried = 1; findPortalCal(true); }
       checkUpdate();
       return syncNow();
     });
@@ -1047,7 +1108,7 @@ function chipHTML(it) {
   if (it.t === 'an') return '<span class="chip an" data-anv="' + esc(it.a.id) + '"' + (it.a.color ? ' style="color:' + it.a.color + '"' : '') + '>🎂 ' + esc(it.a.title) + (it.a.lunar ? ' (음)' : '') + '</span>';
   if (it.t === 'pc') {
     var c = it.e;
-    return '<span class="chip pc' + (isHit(c.title) ? ' hit' : '') + '" data-pc="' + esc(c.id) + '"' + (c.color ? ' style="color:' + c.color + '"' : '') + ' title="포털 달력 · ' + esc(c.title) + '">' + (c.time ? esc(c.time) + ' ' : '') + '📅 ' + esc(c.title) + '</span>';
+    return '<span class="chip pc' + (c.common ? ' co' : '') + (isHit(c.title) ? ' hit' : '') + '" data-pc="' + esc(c.id) + '"' + (c.color ? ' style="color:' + c.color + '"' : '') + ' title="포털 ' + (c.common ? '회사 공통 일정' : '일정') + ' · ' + esc(c.title) + (c.who ? ' · ' + esc(c.who) : '') + '">' + (c.time ? esc(c.time) + ' ' : '') + (c.common ? '🏢 ' : '📅 ') + esc(c.title) + '</span>';
   }
   if (it.t === 'gg') {
     var g = it.e;
@@ -1593,7 +1654,13 @@ function openSettings(tab) {
 }
 function drawPc() {
   $('#pcState').innerHTML = PORTAL ? '포털 화면에서는 쓰지 않습니다' : (S.pcApi ? '✓ 찾았습니다: <b>' + esc((S.pcApis && S.pcApis.length ? S.pcApis.map(function (a) { return a.path + (a.extra ? ' (+전체 보기)' : ''); }) : [S.pcApi]).join(' · ')) + '</b> — 이번 화면에 ' + S.pcEvents.length + '건' : (S.pcAt ? '⚠ 포털 달력을 찾지 못했습니다. 아래 「물어본 것」 을 담당자에게 보내 주세요.' : '아직 찾아보지 않았습니다(로그인하면 저절로 찾습니다)'));
-  $('#pcLog').textContent = (S.pcLog || []).map(function (r) { return (r.status || '-') + '  ' + (r.path || '') + (r.rows > 0 ? '  → ' + r.rows + '줄' : '') + (r.note ? '  ' + r.note : ''); }).join('\n');
+  var stl = [];
+  if (S.evStat) stl.push('회사 일정(/api/cal/events): 받은 ' + S.evStat.got + ' · 칸 이름 고쳐 읽음 ' + S.evStat.fixed + ' · 날짜 못 읽음 ' + S.evStat.bad);
+  (S.pcStat || []).forEach(function (p) {
+    if (p.err) { stl.push(p.path + ': 오류 ' + p.err); return; }
+    p.lists.forEach(function (l) { stl.push(p.path + ' [' + l.key + ']: 받은 ' + l.got + ' · 올림 ' + l.ok + (l.bad ? ' · 날짜 못 읽음 ' + l.bad + ' (칸: ' + l.badKeys + ')' : '')); });
+  });
+  $('#pcLog').textContent = (stl.length ? '── 이번 달 받은 것 ──\n' + stl.join('\n') + '\n\n── 찾을 때 물어본 것 ──\n' : '') + (S.pcLog || []).map(function (r) { return (r.status || '-') + '  ' + (r.path || '') + (r.rows > 0 ? '  → ' + r.rows + '줄' : '') + (r.note ? '  ' + r.note : ''); }).join('\n');
 }
 function drawHide() {
   var h = P().hideTodo || [];
