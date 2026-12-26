@@ -695,7 +695,7 @@ def _body(d):
     """금형 몸체 글: 강판 다이 세트 / 주물 (까닭)."""
     if getattr(d, "structure", "강판") == "주물":
         return f"주물 FC300·FCD {d.cast_kg:,.0f} kg"
-    return "강판 다이 세트"
+    return getattr(d, "body_class", "") or "강판 다이 세트"
 
 
 def save_die_xlsx(q: Quote, path: str):

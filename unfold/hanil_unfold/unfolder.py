@@ -467,6 +467,11 @@ class SheetMetalUnfolder:
                 if idx not in lst:
                     lst.append(idx)
 
+        total_area = sum(f.area for f in self.info)
+        if self.info and total_area < 1.0:
+            raise UnfoldError(f"부품 형상이 사실상 비어 있습니다 (면 넓이 합 {total_area:.3f} mm²) — 원본 CAD 에 남은 깨진 조각이라 "
+                              "전개 대상이 아닙니다.")
+
         self._straight: dict[int, bool] = {}
         self._fe = {f.index: [] for f in self.info}
         for ei, fs in self.edge_faces.items():

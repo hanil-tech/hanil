@@ -73,8 +73,10 @@ DEFAULT_DIE = {
     # 대형 금형은 다이 몸체를 주물(회주철 FC300=GC300, 드로우 펀치·누르개는 구상흑연주철 FCD)로 만든다.
     # 견적은 "금형 무게 × kg 단가 + 금형 가공" (다이 베이스 + 공구실 비용, aPriori·현장 관례). 단가는 업체 견적으로 고칠 것.
     "structure": 0,                     # 0 자동 (크기·무게로), 1 강판 다이 세트, 2 주물
-    "cast_size_mm": 1000,               # 금형 긴 변이 이 값을 넘으면 주물
-    "cast_kg_limit": 2000,              # 강판 다이 세트 1 벌 무게가 이 값을 넘으면 주물
+    "cast_size_mm": 1500,               # 단발·트랜스퍼 금형 몸체 긴 변이 이 값을 넘으면 주물 (OEM 금형 표준 1,500 mm 경계)
+    "cast_kg_limit": 2000,              # 강판 다이 세트 1 벌 무게가 이 값을 넘으면 주물 (주물 홀더 1.5 ~ 3 t 부터)
+    "std_dieset_mm": 600,               # 이 크기 (긴 변 × 400) 까지는 시판 표준 다이 세트 (카탈로그 최대 24 × 16 in)
+    "cast_thin_mm": 1.5,                # 트랜스퍼 성형 금형: 판 두께가 이보다 얇고 몸체가 1,000 mm 를 넘으면 주물로 해도 됨
     "cast_kg": 3_000,                   # FC300 (GC300) 주물 원/kg
     "cast_fcd_kg": 4_000,               # FCD 주물 원/kg (고순도 선철 — FC 보다 비쌈)
     "pattern_kg": 600,                  # 발포(스티로폼) 모형 원/kg (주물 무게당, 주물값의 약 20 %)
@@ -361,6 +363,8 @@ class DieQuote:
     structure: str = "강판"   # "강판" (다이 세트·플레이트) / "주물" (FC300·FCD 몸체)
     cast_kg: float = 0.0
     reason: str = ""          # 주물로 한 까닭
+    body_class: str = "강판 제작"   # 표준 다이 세트 / 강판 제작 / 주물
+    basis: str = ""           # 판정 근거 (크기 기준 · 출처)
 
     @property
     def cost(self):
@@ -401,18 +405,11 @@ def die_quote(item, method, ops, costing, settings: bc.BendSettings, plan=None, 
     insert_kg = d["insert_kg_per_station"] * n * max(t / 2, 0.6)
     mode = int(d.get("structure", 0))
     per_set = steel_kg / max(sets, 1)
-    reason = ""
-    if mode == 2:
-        reason = "직접 고름"
     # 금형 몸체 하나의 크기: 순차·복합은 금형 전체, 트랜스퍼·탠덤은 공정 하나
     one = max(L, W) if ("순차" in method or "복합" in method) else max(w, h) + 2 * mg
-    if mode == 2:
-        pass
-    elif mode == 0 and one > d.get("cast_size_mm", 1000):
-        reason = f"금형 몸체 긴 변 {one:,.0f} mm > {d.get('cast_size_mm', 1000):,.0f} mm"
-    elif mode == 0 and per_set > d.get("cast_kg_limit", 2000):
-        reason = f"강판 다이 세트 {per_set:,.0f} kg > {d.get('cast_kg_limit', 2000):,.0f} kg"
-    cast = bool(reason)
+    body_class, reason, basis = die_structure(d, method, one, min(L, W) if ("순차" in method or "복합" in method)
+                                              else min(w, h) + 2 * mg, per_set, t, forming)
+    cast = body_class == "주물"
     if cast:
         n_form = sum(1 for o in ops if o.startswith(("DR", "FL", "RST")))
         lines, L, W, T, cast_kg, insert_kg = _cast_lines(d, r, n, sets, k_form, n_form, w, h, t)
@@ -457,7 +454,7 @@ def die_quote(item, method, ops, costing, settings: bc.BendSettings, plan=None, 
     except ValueError:
         pass
     return DieQuote(item.no, item.name, method, n, (L, W, T), lines, sets, list(ops), plan, outline, holes,
-                    press_tonf, steel_kg, insert_kg, "주물" if cast else "강판", cast_kg, reason)
+                    press_tonf, steel_kg, insert_kg, "주물" if cast else "강판", cast_kg, reason, body_class, basis)
 
 
 def _hour_model_lines(d, item, r, ops, method, n, sets, L, W, T, steel_kg, insert_kg, settings, annual):
@@ -504,6 +501,59 @@ def _hour_model_lines(d, item, r, ops, method, n, sets, L, W, T, steel_kg, inser
     lines.append(("표준 부품", f"{sets} 벌 × {d['std_parts_base']:,} + {n} × {d['std_parts_per_station']:,}",
                   sets * d["std_parts_base"] + n * d["std_parts_per_station"]))
     return lines
+
+
+STRUCTURE_SOURCES = (
+    "[1] Paquin, Die Design Fundamentals (Industrial Press) 17장: 표준 다이 세트 3×3 ~ 45×60 in, 주철 (semi-steel) 카탈로그 세트는 "
+    "25×14 in 까지, 큰 강판 세트는 크기 제한 없음",
+    "[2] Danly/Anchor Danly 카탈로그 (ANSI B5.25): 강판 표준 세트 24×16 in (610×406 mm) 까지, 그 위는 주문 강판 (최대 3,000×9,000 mm)",
+    "[3] MatcorMatsu Die Standards (2026) · Adient Global Tooling Standards (2012) · RVI Tooling Standards: 순차 금형은 강판 (주물 금지), "
+    "트랜스퍼 금형은 판 1.5 mm 이상 강판 · 1.5 mm 미만은 주물 허용; 3,000 mm · 15 t 넘으면 분할",
+    "[4] Camaco Die Design & Build Standards Rev D (2023): 다이 슈 두께 금형 길이 1,500 mm 미만 75 mm · 이상 100 mm, 주물 슈는 G-2500 (GC250)",
+    "[5] SME Die Design Handbook · Suchy Handbook of Die Design 2판 3장: 주철 슈는 강판의 1.15 배 두께, 큰 구멍이 있으면 강판; "
+    "대형 비정형 금형은 보통 주철 + 화염 경화",
+    "[6] MISUMI 프레스 금형 강좌 · 日刊工業 プレス技術 2025.4: 주철 FC250/300 은 다이 세트와 중·대형 성형·드로잉 금형, 강판 SS/SC 는 플레이트·다이 세트",
+    "[7] 일본 주물 금형 홀더 실적 (友鉄工業 · 虹技): 최소 1,200×750 mm · 1.5 t, 보통 2 ~ 6 t, 최대 4,500 mm · 12 t",
+    "[8] 中小企業総合事業団 プログレッシブプレス金型設計マニュアル (2001): 순차 금형 홀더는 SS41 (SS400) 압연강",
+)
+
+
+def die_structure(d, method, long_mm, short_mm, per_set_kg, t, forming):
+    """금형 몸체 판정 → (등급, 주물 까닭, 근거 한 줄). 등급: "표준 다이 세트" · "강판 제작" · "주물".
+    기준 (출처는 STRUCTURE_SOURCES):
+      · 순차 (프로그레시브) 금형: 크기와 상관없이 강판 [3][8]
+      · 몸체 긴 변 ≤ std_dieset_mm (600) 이고 짧은 변 ≤ 400: 시판 표준 다이 세트 [1][2]
+      · 단발·트랜스퍼·복합: 긴 변 > cast_size_mm (1,500) 또는 1 벌 무게 > cast_kg_limit (2 t) 이면 주물 [3][4][7]
+      · 트랜스퍼·탠덤 성형 금형이 판 t < cast_thin_mm (1.5) 이고 긴 변 > 1,000 이면 주물 (허용 · 리브 일체 주물이 쌈) [3][6]
+    structure 단가가 1 (강판) · 2 (주물) 이면 그대로."""
+    mode = int(d.get("structure", 0))
+    std_mm = float(d.get("std_dieset_mm", 600))
+    size_mm = float(d.get("cast_size_mm", 1500))
+    kg_lim = float(d.get("cast_kg_limit", 2000))
+    thin = float(d.get("cast_thin_mm", 1.5))
+    prog = "순차" in (method or "")
+    if mode == 2:
+        return "주물", "직접 고름", "금형 몸체를 주물로 직접 고름"
+    if mode == 1:
+        cls = "표준 다이 세트" if (long_mm <= std_mm and short_mm <= std_mm * 2 / 3) else "강판 제작"
+        return cls, "", f"금형 몸체를 강판으로 직접 고름 ({cls})"
+    if prog:
+        cls = "표준 다이 세트" if (long_mm <= std_mm and short_mm <= std_mm * 2 / 3) else "강판 제작"
+        return cls, "", (f"순차 금형은 크기와 상관없이 강판 (OEM 금형 표준 · 일본 순차 금형 설계 매뉴얼 [3][8]) — 몸체 {long_mm:,.0f}×{short_mm:,.0f} mm"
+                         + (f" ≤ {std_mm:,.0f}×{std_mm * 2 / 3:,.0f} 표준 세트 [1][2]" if cls == "표준 다이 세트" else ", 강판 제작"))
+    if long_mm > size_mm:
+        why = f"금형 몸체 긴 변 {long_mm:,.0f} mm > {size_mm:,.0f} mm"
+        return "주물", why, why + " — 외판·구조재 단발/트랜스퍼 금형은 1,500 mm 부근부터 주물 몸체 (OEM 금형 표준 [3][4], 주물 홀더 실적 1.2 m · 1.5 t 부터 [7])"
+    if per_set_kg > kg_lim:
+        why = f"강판 다이 세트 1 벌 {per_set_kg:,.0f} kg > {kg_lim:,.0f} kg"
+        return "주물", why, why + " — 그 무게의 강판보다 리브 일체 주물이 싸고 가벼움 [6][7]"
+    if forming and t < thin and long_mm > 1000 and not ("복합" in (method or "")):
+        why = f"판 두께 {t:g} mm < {thin:g} mm 성형 금형, 몸체 {long_mm:,.0f} mm > 1,000 mm"
+        return "주물", why, why + " — 얇은 판 트랜스퍼·탠덤 성형 금형은 주물 허용 (MatcorMatsu [3], MISUMI 중·대형 성형 금형 주철 [6])"
+    if long_mm <= std_mm and short_mm <= std_mm * 2 / 3:
+        return "표준 다이 세트", "", f"몸체 {long_mm:,.0f}×{short_mm:,.0f} mm ≤ {std_mm:,.0f}×{std_mm * 2 / 3:,.0f} mm: 시판 표준 강판 다이 세트 (카탈로그 최대 24×16 in [1][2])"
+    return "강판 제작", "", (f"몸체 {long_mm:,.0f}×{short_mm:,.0f} mm · {per_set_kg:,.0f} kg: 표준 세트보다 크고 주물 경계 ({size_mm:,.0f} mm · {kg_lim:,.0f} kg) "
+                         "아래 — 강판 (SS400·S45C) 제작 다이 세트 [2][4][5]")
 
 
 def cast_size(d, w, h):
@@ -574,7 +624,8 @@ DIE_NAMES = {
     "hour_model": "강판 금형 산출 (1 문헌 시간 모델 · 0 공정당 고정액)", "making_rate": "금형 제작 임률 (원/시간)",
     "design_rate": "설계 임률 (원/시간)", "progressive_factor": "순차 금형 배수 (단발 합 ×, 1.5~3)",
     "structure": "금형 몸체", "cast_size_mm": "주물로: 금형 긴 변 넘으면 (mm)",
-    "cast_kg_limit": "주물로: 강판 세트 무게 넘으면 (kg)", "cast_kg": "주물 FC300 (원/kg)",
+    "cast_kg_limit": "주물로: 강판 세트 무게 넘으면 (kg)", "std_dieset_mm": "표준 다이 세트: 긴 변 이하 (mm, 짧은 변 ⅔)",
+    "cast_thin_mm": "트랜스퍼 성형 주물 허용: 판 두께 미만 (mm)", "cast_kg": "주물 FC300 (원/kg)",
     "cast_fcd_kg": "주물 FCD (원/kg)", "pattern_kg": "발포 모형 (원/kg)", "cast_fill": "주물 채움 비 (리브 구조)",
     "cast_margin": "주물 금형 둘레 여유 (mm)", "nc_hours_m2": "형면 NC 시간 (h/m²·면)",
     "nc_rate": "NC 임률 (원/시간)", "edge_kg_m": "칼날 인서트 (kg/m)",

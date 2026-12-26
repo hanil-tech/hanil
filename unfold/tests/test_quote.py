@@ -249,14 +249,21 @@ def test_large_die_switches_to_casting():
     from hanil_unfold.die_cost_dialog import part_item
     st = bc.BendSettings(material="SPCC")
     out = {}
-    for key, shape in (("small", tray()), ("big", drawn_cup(300, 150, 20, 1.6))):
+    for key, shape in (("small", tray()), ("big", drawn_cup(300, 150, 20, 1.2))):
         r = unfold(loader.list_solids(shape)[0], settings=st)
         it = part_item(r, key, 7.85)
         rt = pp.route(r, st, 100_000)
         out[key] = cs.die_quote(it, rt.die_type, [s.op for s in rt.steps], cs.default_costing(), st)
     small, big = out["small"], out["big"]
     assert small.structure == "강판" and small.cast_kg == 0
-    assert big.structure == "주물" and big.cast_kg > 1000 and "1,000" in big.reason
+    assert big.structure == "주물" and big.cast_kg > 1000 and "1,000" in big.reason and "1.5" in big.reason
+    assert "[3]" in big.basis
+    # 같은 크기라도 1.5 mm 이상이면 강판 제작 (OEM 금형 표준: 트랜스퍼·탠덤 1.5 mm 이상 강판)
+    r16 = unfold(loader.list_solids(drawn_cup(300, 150, 20, 1.6))[0], settings=st)
+    q16 = cs.die_quote(part_item(r16, "b16", 7.85), rt.die_type, [s.op for s in rt.steps], cs.default_costing(), st)
+    assert q16.structure == "강판" and q16.body_class == "강판 제작"
+    # 작은 부품은 표준 다이 세트
+    assert small.structure == "강판" and small.body_class == "강판 제작"      # 862 mm 순차 금형: 표준 세트보다 큼
     names = [x[0] for x in big.lines]
     assert any("FC300" in n for n in names) and any("FCD" in n for n in names)
     assert any("모형" in n for n in names) and any("NC" in n for n in names)
@@ -266,7 +273,7 @@ def test_large_die_switches_to_casting():
     # 직접 고르기: 강판 고정이면 큰 금형도 강판, 주물 고정이면 작은 금형도 주물
     c = cs.default_costing()
     c["die"]["structure"] = 1
-    r = unfold(loader.list_solids(drawn_cup(300, 150, 20, 1.6))[0], settings=st)
+    r = unfold(loader.list_solids(drawn_cup(300, 150, 20, 1.2))[0], settings=st)
     rt = pp.route(r, st, 100_000)
     assert cs.die_quote(part_item(r, "b", 7.85), rt.die_type, [s.op for s in rt.steps], c, st).structure == "강판"
 
@@ -278,7 +285,7 @@ def test_die_cost_dialog_and_maker_stamp(tmp_path):
     from hanil_unfold import quote as q
     from hanil_unfold.die_cost_dialog import DieCostDialog
     st = bc.BendSettings(material="SPCC")
-    r = unfold(loader.list_solids(drawn_cup(300, 150, 20, 1.6))[0], settings=st)
+    r = unfold(loader.list_solids(drawn_cup(300, 150, 20, 1.2))[0], settings=st)
     dlg = DieCostDialog(r, st, "big_cup.step")
     assert dlg.q.dies and dlg.q.dies[0].structure == "주물"
     assert "주물" in dlg.text.toPlainText()

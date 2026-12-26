@@ -279,3 +279,30 @@ def test_nearly_straight_curve_stays_polyline():
     pts = [(10 + 4 * math.cos(a), 4 + 4 * math.sin(a)) for a in np.linspace(math.radians(270), math.radians(355), 25)]
     out = _fit_primitives([Polyline(pts)])
     assert isinstance(out[0], Arc) and abs(out[0].radius - 4.0) < 1e-6
+
+
+def test_recognize_trimmed_periodic_bspline_does_not_crash():
+    """잘라 낸 주기 B 스플라인 곡면 (관을 B 스플라인으로 저장한 STEP) 을 해석 곡면으로 바꾸려다 OCC 가 죽던 것:
+    바탕 곡면으로 바꿔 넘긴다 (캐빈 NOB PIPE)."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.Geom import Geom_CylindricalSurface, Geom_RectangularTrimmedSurface
+    from OCP.GeomConvert import GeomConvert
+    from OCP.gp import gp_Ax3, gp_Dir, gp_Pnt
+    from hanil_unfold import canonical
+    cyl = Geom_CylindricalSurface(gp_Ax3(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 10.0)
+    bs = GeomConvert.SurfaceToBSplineSurface_s(Geom_RectangularTrimmedSurface(cyl, 0, 2 * math.pi, 0, 30))
+    bs.SetUPeriodic()
+    trimmed = Geom_RectangularTrimmedSurface(bs, 0.0, 1.0, 0.01, 1.0) if bs.Bounds()[1] <= 1.0 else \
+        Geom_RectangularTrimmedSurface(bs, bs.Bounds()[0], bs.Bounds()[1], bs.Bounds()[2] + 0.2, bs.Bounds()[3])
+    face = BRepBuilderAPI_MakeFace(trimmed, 1e-6).Face()
+    surf = canonical.recognize(face, 1e-3)            # 죽지 않고 원통이거나 None
+    assert surf is None or "Cylindrical" in surf.DynamicType().Name()
+
+
+def test_near_empty_body_gives_clear_error():
+    """원본 CAD 에 남은 깨진 조각 (2.3 × 0.01 × 0.0004 mm) 은 '면 방향' 오류 대신 비어 있다는 말로."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    sliver = BRepPrimAPI_MakeBox(2.3, 0.01, 0.0004).Shape()
+    from hanil_unfold.unfolder import UnfoldError
+    with pytest.raises(UnfoldError, match="비어 있습니다"):
+        unfold(sliver)

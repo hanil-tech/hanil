@@ -20,7 +20,7 @@ from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
 from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepClass import BRepClass_FaceClassifier
 from OCP.BRepTools import BRepTools
-from OCP.Geom import Geom_ConicalSurface, Geom_CylindricalSurface, Geom_Plane
+from OCP.Geom import Geom_RectangularTrimmedSurface, Geom_ConicalSurface, Geom_CylindricalSurface, Geom_Plane
 from OCP.GeomAbs import GeomAbs_BezierSurface, GeomAbs_BSplineSurface, GeomAbs_OffsetSurface
 from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
 from OCP.GeomConvert import GeomConvert_SurfToAnaSurf
@@ -56,16 +56,24 @@ def recognize(face, tol):
             return Geom_Plane(pl.Plan())
     except Exception:
         pass
-    cr = ShapeAnalysis_CanonicalRecognition(face)
-    cyl = gp_Cylinder()
-    if cr.IsCylinder(tol, cyl):
-        return Geom_CylindricalSurface(cyl)
-    cone = gp_Cone()
-    if cr.IsCone(tol, cone):
-        return Geom_ConicalSurface(cone)
+    try:
+        cr = ShapeAnalysis_CanonicalRecognition(face)
+        cyl = gp_Cylinder()
+        if cr.IsCylinder(tol, cyl):
+            return Geom_CylindricalSurface(cyl)
+        cone = gp_Cone()
+        if cr.IsCone(tol, cone):
+            return Geom_ConicalSurface(cone)
+    except Exception:   # noqa: BLE001 — 곡면이 비어 있거나 (Standard_NullObject) 인식기가 못 다루는 면: 그대로 둔다
+        pass
     try:
         u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
-        conv = GeomConvert_SurfToAnaSurf(surf)
+        # 잘라 낸 곡면 (Geom_RectangularTrimmedSurface) 을 그대로 넘기면 OCC 가 죽는 경우가 있다 (주기 B 스플라인 관 — 캐빈 NOB PIPE):
+        # 바탕 곡면으로 바꿔 넘긴다
+        base = surf
+        while isinstance(base, Geom_RectangularTrimmedSurface):
+            base = base.BasisSurface()
+        conv = GeomConvert_SurfToAnaSurf(base)
         ana = conv.ConvertToAnalytical(tol, u0, u1, v0, v1)
         if ana is not None:
             return ana

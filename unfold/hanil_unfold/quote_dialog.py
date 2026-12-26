@@ -675,7 +675,7 @@ class QuoteDialog(QDialog):
                 continue
             sp = QDoubleSpinBox()
             sp.setRange(0, 1e10)
-            sp.setDecimals(2 if k in ("drawing_factor", "cast_fill") or k.endswith("pct") else 0)
+            sp.setDecimals(2 if k in ("drawing_factor", "cast_fill", "cast_thin_mm", "progressive_factor") or k.endswith("pct") else 0)
             sp.setGroupSeparatorShown(True)
             sp.setValue(float(self.rates["costing"]["die"][k]))
             sp.valueChanged.connect(self._die_edited)

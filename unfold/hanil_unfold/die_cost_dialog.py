@@ -70,7 +70,7 @@ class DieCostDialog(QDialog):
                 continue
             sp = QDoubleSpinBox()
             sp.setRange(0, 1e10)
-            sp.setDecimals(2 if k in ("drawing_factor", "cast_fill") or k.endswith("pct") else 0)
+            sp.setDecimals(2 if k in ("drawing_factor", "cast_fill", "cast_thin_mm", "progressive_factor") or k.endswith("pct") else 0)
             sp.setGroupSeparatorShown(True)
             sp.setValue(float(self.rates["costing"]["die"].get(k, cs.DEFAULT_DIE.get(k, 0))))
             sp.valueChanged.connect(self._edited)
@@ -149,12 +149,14 @@ class DieCostDialog(QDialog):
         self.total.setText(f"금형비 {supply:,.0f} 원 (VAT 별도) · 합계 {total:,.0f} 원")
         rows = "".join(f"<tr><td>{a}</td><td style='color:#555'>{b}</td><td align=right>{c:,.0f}</td></tr>"
                        for a, b, c in d.lines)
-        body = ("주물 금형 — " + d.reason) if d.structure == "주물" else "강판 다이 세트 (SM45C·SS + SKD11 인서트)"
+        body = ("주물 금형 — " + d.reason) if d.structure == "주물" else f"{d.body_class} (SM45C·SS + SKD11 인서트)"
+        basis = getattr(d, "basis", "")
         L, W, T = d.size
         self.text.setHtml(
             f"<b style='font-size:14px'>{d.die_type}</b> · {d.stations} 공정"
             + (f" × {d.sets} 벌" if d.sets > 1 else "") + f" · 필요 프레스 {d.press_tonf:,.0f} tf<br>"
-            f"<b>금형 몸체: {body}</b><br>크기 {L:,.0f} × {W:,.0f} × {T:,.0f} mm"
+            f"<b>금형 몸체: {body}</b>" + (f"<br><span style='color:#555'>판정: {basis}</span>" if basis else "")
+            + f"<br>크기 {L:,.0f} × {W:,.0f} × {T:,.0f} mm"
             + (f" · 주물 {d.cast_kg:,.0f} kg" if d.structure == "주물" else f" · 강재 {d.steel_kg:,.0f} kg")
             + f" · 인서트 {d.insert_kg:,.0f} kg<br>공정: {' → '.join(d.ops)}<br><br>"
             "<table border=1 cellspacing=0 cellpadding=4 width=100%><tr><th>항목</th><th>산식</th><th>금액 (원)</th></tr>"
@@ -162,7 +164,8 @@ class DieCostDialog(QDialog):
             f"<tr><td colspan=2>부가세</td><td align=right>{vat:,.0f}</td></tr></table>"
             "<p style='color:#888'>대형 금형(주물)은 금형 무게 × kg 단가 + 형면 가공 시간 × 임률로 어림합니다 "
             "(다이 베이스 + 공구실 비용). 주물 단가는 회주철 FC300(=KS GC300), 구상흑연주철 FCD 는 고순도 선철을 써서 "
-            "더 비쌉니다. 견적용 어림 — 금형 설계 후 확정하세요.</p>")
+            "더 비쌉니다. 견적용 어림 — 금형 설계 후 확정하세요.</p>"
+            "<p style='color:#888; font-size:11px'>금형 몸체 판정 근거:<br>" + "<br>".join(cs.STRUCTURE_SOURCES) + "</p>")
         try:
             from . import diesketch
             img = diesketch.render(d, 1200, 760)
