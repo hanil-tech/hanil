@@ -897,17 +897,25 @@ export function copySel(cut = false) {
   if (!o) return false;
   //  그림은 그림 자료도 같이 들고 있는다(페이지를 바꿔 문서를 다시 읽어도 붙일 수 있게)
   clip = { objs: [JSON.parse(JSON.stringify(o))], d, imgs: new Map(o.t === 'image' && d.ed.imgs.has(o.img) ? [[o.img, d.ed.imgs.get(o.img)]] : []) };
+  //  윈도우 클립보드에도 표시를 남긴다 — 나중에 다른 프로그램에서 글을 복사했으면 그 글이 붙도록(무엇을 마지막에 복사했나)
+  try { navigator.clipboard && navigator.clipboard.writeText(CLIP_MARK).catch(() => {}); } catch {}
   if (cut) delSel(); else A.toast('복사했습니다 — Ctrl+V 로 붙여 넣기');
   return true;
 }
+const CLIP_MARK = '[한일 PDF 리더 · 복사한 도형]';
 export function hasClip() { return !!clip; }
-export async function pasteClip() {
+export async function pasteClip(at = null) {
   const d = A.cur(); if (!d || !clip) return false;
   if (!(await ensureLoaded(d))) return true;
-  //  같은 문서·같은 쪽이 아직 있으면 그 자리 옆에, 아니면 지금 보는 쪽에(페이지를 지웠을 수 있다)
-  const same = clip.d === d && clip.objs[0].p < d.n;
-  const page = same ? clip.objs[0].p : d.cur - 1;
-  const objs = clip.objs.map((o) => { const c = JSON.parse(JSON.stringify(o)); if (same) moveTo(c, JSON.parse(JSON.stringify(o)), 12, 12); return c; });
+  //  같은 문서·같은 쪽이 아직 있으면 그 자리 옆에, 아니면 지금 보는 쪽에(페이지를 지웠을 수 있다) · at 이 있으면 그 자리에
+  const same = !at && clip.d === d && clip.objs[0].p < d.n;
+  const page = at ? at.i : same ? clip.objs[0].p : d.cur - 1;
+  const [bx, by] = bbox(clip.objs[0]);
+  const objs = clip.objs.map((o) => {
+    const c = JSON.parse(JSON.stringify(o)), src = JSON.parse(JSON.stringify(o));
+    if (at) moveTo(c, src, at.x - bx, at.y - by); else if (same) moveTo(c, src, 12, 12);
+    return c;
+  });
   for (const o of objs) if (o.t === 'image' && !d.ed.imgs.has(o.img)) { const im = clip.imgs && clip.imgs.get(o.img); if (im) d.ed.imgs.set(o.img, im); else return A.toast('그림을 다시 복사해 주세요'), true; }
   clip.objs = objs;
   addObjs(d, objs, page, snap(d));
@@ -982,8 +990,67 @@ export async function onPaste(e) {
     return;
   }
   if (A.pagePaste && A.pagePaste(e)) return;          //  페이지 그림 칸에서는 페이지 붙여 넣기
-  if (clip && d) { e.preventDefault(); await pasteClip(); return; }
+  const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+  //  마지막에 복사한 것이 이 리더의 도형이면(표시 글) 도형을, 다른 데서 복사한 글이면 그 글을
+  if (clip && d && (!text || text === CLIP_MARK)) { e.preventDefault(); await pasteClip(); return; }
+  if (text && text.trim() && text !== CLIP_MARK && d) { e.preventDefault(); await addText(d, text); return; }
   if (lastSnap && d) { e.preventDefault(); await addImage(d, lastSnap); }
+}
+//  📋 글 붙여 넣기 — 워드·웹·이 PDF 에서 복사한 글을 글상자로(표준 FreeText 주석 → 다른 프로그램에서도 고침)
+export async function addText(d, text, at = null) {
+  if (!(await ensureLoaded(d))) return;
+  text = String(text).replace(/\r\n?/g, '\n').replace(/\t/g, '    ').replace(/\s+$/, '');
+  if (!text) return;
+  if (text.length > 20000) text = text.slice(0, 20000);
+  const E = d.ed, i = at ? at.i : d.cur - 1;
+  const [cx, cy] = at ? [at.x, at.y] : A.visibleCenter(d, i);
+  const before = snap(d);
+  const o = { id: 'o' + (E.seq++), p: i, t: 'text', text, auto: true, fc: '', sc: style.sc === '#e5262e' ? '#1a1a1a' : style.sc, lw: 0, op: 1, fs: style.fs, x: cx, y: cy };
+  layoutText(o);
+  if (!at) { o.x = Math.max(0, cx - o.w / 2); o.y = Math.max(0, cy - o.h / 2); }
+  E.objs.push(o);
+  pushUndo(d, before);
+  A.setTool('edit');
+  select(d, o);
+  A.toast('글을 붙여 넣었습니다 — 두 번 눌러 고치고, 끌어서 옮기기');
+}
+//  📍 그 자리에 붙여 넣기(오른쪽 클릭 메뉴) — 윈도우 클립보드의 그림·글이 먼저, 없으면 이 리더에서 복사한 도형·캡처
+export async function pasteAt(d, at) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.read) {
+      for (const it of await navigator.clipboard.read()) {
+        const ty = it.types.find((x) => x.startsWith('image/'));
+        if (ty) return addImage(d, await it.getType(ty), at);
+        if (it.types.includes('text/plain')) {
+          const t = await (await it.getType('text/plain')).text();
+          if (t && t.trim() && t !== CLIP_MARK) return addText(d, t, at);
+        }
+      }
+    }
+  } catch { /* 클립보드를 못 읽으면(권한) 이 리더 안의 것으로 */ }
+  if (clip || lastSnap) return pasteInternalAt(d, at);
+  A.toast('붙여 넣을 것이 없습니다 — 그림·글·도형을 먼저 복사하세요');
+}
+//  그 자리에 글상자·메모를 만들고 바로 쓰기
+export async function createAt(d, t, at) {
+  if (!(await ensureLoaded(d))) return;
+  const before = snap(d);
+  const o = newObj(d, t, at.i, [at.x, at.y]);
+  if (t === 'note') Object.assign(o, { x: at.x - 10, y: at.y - 10, w: 20, h: 20 });
+  else Object.assign(o, { x: at.x, y: at.y, auto: true, fc: '', sc: style.sc === '#e5262e' ? '#1a1a1a' : style.sc });   //  글상자 글은 검게(빨간 펜 색 그대로 두지 않음)
+  if (o.t === 'text') layoutText(o);
+  d.ed.objs.push(o);
+  A.setTool('edit');
+  drawOverlay(d, at.i);
+  select(d, o);
+  if (o.t === 'text') editText(d, o, before); else editNote(d, o, before);
+}
+//  지금 붙일 수 있는 것이 있나(오른쪽 클릭 메뉴용 — 이 리더 안에서 복사한 도형·캡처)
+export function canPasteInternal() { return !!(clip || lastSnap); }
+export async function pasteInternalAt(d, at) {
+  if (clip) return pasteClip(at);
+  if (lastSnap) return addImage(d, lastSnap, at);
+  return false;
 }
 
 // ───────────────────────── 이미지 넣기 ─────────────────────────

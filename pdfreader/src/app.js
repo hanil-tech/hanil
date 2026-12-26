@@ -7,6 +7,7 @@ import * as EDIT from './edit.js';
 import * as OFFICE from './office.js';
 import * as SIGN from './sign.js';
 import { collectGarbage } from './gc.js';
+import * as OE from './objedit.js';
 import { PDFDocument, degrees, StandardFonts, rgb as pdfRgb, PDFName, PDFDict, PDFArray, PDFRef, PDFNumber, PDFRawStream, PDFString, PDFHexString } from 'pdf-lib';
 
 const { getDocument, TextLayer, PDFWorker, PDFDateString, AnnotationLayer, AnnotationMode } = pdfjsLib;
@@ -337,6 +338,7 @@ let schedT = 0;
 function schedule() { if (!schedT) schedT = requestAnimationFrame(() => { schedT = 0; tick(); }); }
 let queue = [], pumping = -1, pumpGen = 0;     //  ⚠ 문서를 다시 열면 pumpGen 을 올려, 옛 문서에서 멈춘 그리기를 기다리지 않는다
 function tick() {
+  OE.check();
   const d = cur; if (!d) return updateUi();
   const top = viewer.scrollTop, bot = top + viewer.clientHeight;
   let a = pageAt(d, top), b = pageAt(d, bot);
@@ -1266,6 +1268,7 @@ Object.assign(I, {
   up: '<path d="M12 4l7 8h-4v8H9v-8H5z" fill="#3b9a3b"/>',
   down: '<path d="M12 20l7-8h-4V4H9v8H5z" fill="#3b9a3b"/>',
   blank: '<path d="M5 2h10l4 4v16H5z" fill="#fff" stroke="#555"/><path d="M15 2v4h4" fill="none" stroke="#555"/>',
+  objedit: '<rect x="3" y="5" width="13" height="10" fill="#eaf3ff" stroke="#2b6cb0"/><path d="M4 14l4-4 3 3 2-2 3 3" fill="#3b9a3b"/><rect x="1.5" y="3.5" width="3" height="3" fill="#fff" stroke="#c8102e"/><rect x="14.5" y="13.5" width="3" height="3" fill="#fff" stroke="#c8102e"/><path d="M15 17l6 6M21 18v5h-5" stroke="#c8102e" stroke-width="1.8" fill="none"/>',
   img2pdf: '<rect x="2" y="3" width="12" height="10" fill="#eaf3ff" stroke="#2b6cb0"/><path d="M3 12l4-4 3 3 2-2 2 3" fill="#3b9a3b"/><path d="M11 10h9l2 2v10H11z" fill="#fff" stroke="#c8102e"/><text x="16.5" y="19" text-anchor="middle" font-size="5" font-weight="700" fill="#c8102e">PDF</text>',
   expImg: '<path d="M3 2h10l3 3v11H3z" fill="#fff" stroke="#c8102e"/><text x="9" y="11" text-anchor="middle" font-size="5" font-weight="700" fill="#c8102e">PDF</text><rect x="10" y="11" width="12" height="11" fill="#eaf3ff" stroke="#2b6cb0"/><path d="M11 21l4-4 3 3 2-2 2 3" fill="#3b9a3b"/>',
   upd: '<path d="M20 12a8 8 0 1 1-2.3-5.6" fill="none" stroke="#2b6cb0" stroke-width="2.2" stroke-linecap="round"/><path d="M20 3v5h-5" fill="none" stroke="#2b6cb0" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 8v5l3 2" fill="none" stroke="#3b9a3b" stroke-width="2" stroke-linecap="round"/>',
@@ -1282,7 +1285,7 @@ const RIB = {
       ['sm', 'tSnap', '스냅샷', 'snap', '네모를 끌면 그 부분 · 한 번 누르면 보이는 화면 전체를 그림으로 복사'], ['menu', 'mClip', '클립보드', 'clip', '', [['잘라내기 (Ctrl+X)', 'oCut'], ['복사 (Ctrl+C)', 'oCopy'], ['붙여넣기 (Ctrl+V)', 'oPaste']]],
       ['menu', 'mFind', '찾기', 'find2', '', [['이 문서에서 찾기 (Ctrl+F)', 'find'], ['여러 문서·폴더 검색 (Ctrl+Shift+F)', 'searchPane']]]]],
     ['보기', 'zoom'],
-    ['개체', [['big', 'tTEdit', '글자 고치기', 'tedit', '원래 글자를 눌러 고치기(저장하면 바뀜)'], ['big', 'tImg', '이미지', 'tImg', '파일에서 · Ctrl+V 붙여넣기'], ['big', 'tText', '글상자', 'tText', ''], ['big', 'tSel', '선택', 'sel', '']]],
+    ['개체', [['big', 'tTEdit', '글자 고치기', 'tedit', '원래 글자를 눌러 고치기(저장하면 바뀜)'], ['big', 'oEdit', '개체 편집', 'objedit', 'PDF 안의 그림을 골라 옮기기·크기 바꾸기·지우기·복사'], ['big', 'tImg', '이미지', 'tImg', '파일에서 · Ctrl+V 붙여넣기'], ['big', 'tText', '글상자', 'tText', ''], ['big', 'tSel', '선택', 'sel', '']]],
     ['주석', [['sm', 'tType', '타자기', 'type', '테두리 없는 글'], ['sm', 'mhl', '강조 표시', 'hlT', '글자를 끌어 고르면 노란 칠'], ['sm', 'mul', '밑줄', 'ulT', '글자를 끌어 고르면 밑줄'],
       ['sm', 'tNote', '스티커 메모', 'note', ''], ['sm', 'tArrow', '화살표', 'tArrow', ''], ['sm', 'tRect', '사각형', 'tRect', '']]],
     ['', [['stamp']]],
@@ -1461,7 +1464,7 @@ function syncFmtTab() {
   $('#fmtTool').textContent = TOOL_NAMES[tool] || '도구';
   if (!on && ribTab === 'fmt') selectTab('edit');
 }
-const TOOL_NAMES = { tedit: '글자 고치기', fText: '텍스트 필드', fCheck: '확인란', fRadio: '라디오', fCombo: '드롭다운', fList: '목록', fBtn: '단추', fSig: '서명 필드', polygon: '다각형', polyline: '꺾은선', cloud: '구름', callout: '설명선', mdist: '거리', mperim: '둘레', marea: '면적', link: '링크', redact: '교정 표시', edit: '주석 선택', rect: '사각형', ellipse: '원', line: '선', arrow: '화살표', pen: '연필', hilite: '형광펜', white: '가리기', text: '텍스트 상자', type: '타자기', under: '밑줄', sym: '기호', stamp: '스탬프', note: '스티커 메모', snap: '스냅샷', crop: '자르기', erase: '지우개', mhl: '강조 표시', mul: '밑줄', mso: '취소선' };
+const TOOL_NAMES = { objedit: '개체 편집', tedit: '글자 고치기', fText: '텍스트 필드', fCheck: '확인란', fRadio: '라디오', fCombo: '드롭다운', fList: '목록', fBtn: '단추', fSig: '서명 필드', polygon: '다각형', polyline: '꺾은선', cloud: '구름', callout: '설명선', mdist: '거리', mperim: '둘레', marea: '면적', link: '링크', redact: '교정 표시', edit: '주석 선택', rect: '사각형', ellipse: '원', line: '선', arrow: '화살표', pen: '연필', hilite: '형광펜', white: '가리기', text: '텍스트 상자', type: '타자기', under: '밑줄', sym: '기호', stamp: '스탬프', note: '스티커 메모', snap: '스냅샷', crop: '자르기', erase: '지우개', mhl: '강조 표시', mul: '밑줄', mso: '취소선' };
 
 
 async function setTool(t) {
@@ -1480,6 +1483,9 @@ async function setTool(t) {
   viewer.classList.toggle('erasing', t === 'erase');
   viewer.classList.toggle('marking', mark);
   viewer.classList.toggle('tediting', t === 'tedit');
+  viewer.classList.toggle('objediting', t === 'objedit');
+  if (t === 'objedit') toast('🖼 고칠 그림을 누르세요 — 끌어서 옮기기 · 모서리로 크기 · Delete 지우기 · Ctrl+C 복사 · Ctrl+Z 되돌리기', 5000);
+  else OE.deselect();
   if (mark) toast('글자를 끌어 고르면 ' + TOOL_NAMES[t] + '이(가) 됩니다');
   if (t === 'snap') toast('📷 네모를 끌면 그 부분 · 한 번 누르면 보이는 화면 전체를 그림으로 복사', 4000);
   if (t === 'crop') toast('남길 부분을 네모로 끄세요');
@@ -1523,12 +1529,12 @@ const CMD = {
   oRot: () => EDIT.rotateSel(1), oRotL: () => EDIT.rotateSel(-1),
   oCopy: () => { if (!EDIT.copySel(false)) { const t = String(getSelection() || ''); if (t) { navigator.clipboard && navigator.clipboard.writeText(t); toast('글자를 복사했습니다'); } else toast('복사할 도형(주석 선택)이나 글자를 먼저 고르세요'); } },
   oCut: () => { if (!EDIT.copySel(true)) toast('잘라낼 도형을 먼저 고르세요(주석 선택)'); },
-  oPaste: async () => { if (!(await EDIT.pasteClip())) toast('붙여 넣을 도형이 없습니다 — 그림은 Ctrl+V'); },
+  oPaste: async () => { if (!cur) return toast('먼저 PDF 를 여세요'); const i = cur.cur - 1, [x, y] = visibleCenter(cur, i); await EDIT.pasteAt(cur, { i, x, y }); },
   pRotR: () => rotPages(90), pRotL: () => rotPages(-90), pRot180: () => rotPages(180), pDel: delPages, pExt: extractPages, pDup: dupPages,
   pCopy: () => copyPages(false), pCut: () => copyPages(true), pPaste: pastePages, pUp: () => movePages(-1), pDown: () => movePages(1),
   pInsFile: insertFromFile, pInsBlank: insertBlank, pInsImg: insertImages, pNum: pageNumbers, pWm: watermark, pUndo: pageUndo,
   newDoc: newBlank, img2pdf, expImg: exportImages, settings: () => settings(),
-  tTEdit: () => setTool('tedit'), fText: () => setTool('fText'), fCheck: () => setTool('fCheck'), fRadio: () => setTool('fRadio'), fCombo: () => setTool('fCombo'), fList: () => setTool('fList'), fBtn: () => setTool('fBtn'), fSig: () => setTool('fSig'),
+  oEdit: () => setTool('objedit'), tTEdit: () => setTool('tedit'), fText: () => setTool('fText'), fCheck: () => setTool('fCheck'), fRadio: () => setTool('fRadio'), fCombo: () => setTool('fCombo'), fList: () => setTool('fList'), fBtn: () => setTool('fBtn'), fSig: () => setTool('fSig'),
   tPoly: () => setTool('polygon'), tPolyline: () => setTool('polyline'), tCloud: () => setTool('cloud'), tCallout: () => setTool('callout'),
   tMDist: () => setTool('mdist'), tMPerim: () => setTool('mperim'), tMArea: () => setTool('marea'), mScale: () => cur && EDIT.setScale(cur), tLink: () => setTool('link'),
   tRedact: () => setTool('redact'), rdFind: redactFind, rdApply: redactApply, propsEdit: editProps, flatten: flattenAnnots,
@@ -1593,7 +1599,7 @@ function about(keysOnly) {
 
 const TOOL_OF = { tSel: 'edit', tRect: 'rect', tEll: 'ellipse', tLine: 'line', tArrow: 'arrow', tPen: 'pen', tHi: 'hilite', tText: 'text', tSym: 'sym', tWhite: 'white',
   tType: 'type', tNote: 'note', tStamp: 'stamp', tSnap: 'snap', tCrop: 'crop', tErase: 'erase', mhl: 'mhl', mul: 'mul', mso: 'mso',
-  tTEdit: 'tedit', fText: 'fText', fCheck: 'fCheck', fRadio: 'fRadio', fCombo: 'fCombo', fList: 'fList', fBtn: 'fBtn', fSig: 'fSig',
+  oEdit: 'objedit', tTEdit: 'tedit', fText: 'fText', fCheck: 'fCheck', fRadio: 'fRadio', fCombo: 'fCombo', fList: 'fList', fBtn: 'fBtn', fSig: 'fSig',
   tPoly: 'polygon', tPolyline: 'polyline', tCloud: 'cloud', tCallout: 'callout', tMDist: 'mdist', tMPerim: 'mperim', tMArea: 'marea', tLink: 'link', tRedact: 'redact' };
 const NEED_DOC = ['save', 'saveAs', 'print', 'close', 'closeAll', 'props', 'actual', 'width', 'page', 'zoomIn', 'zoomOut', 'first', 'prev', 'next', 'last', 'rotL', 'rotR',
   'undo', 'redo', 'del', 'dup', 'oRot', 'oRotL', 'oCopy', 'oCut', 'oPaste', 'tImg', 'pRotR', 'pRotL', 'pRot180', 'pDel', 'pExt', 'pDup', 'pCopy', 'pCut', 'pPaste', 'pUp', 'pDown',
@@ -1695,6 +1701,7 @@ window.addEventListener('mouseup', () => { if (drag) { drag = null; viewer.class
 
 document.addEventListener('keydown', (e) => {
   if ($('#modal').classList.contains('on')) return;
+  if (OE.onKey(e)) return;
   if (!/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && EDIT.onKey(e)) return;
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); return CMD.saveAs(); }
   const k = e.key, c = e.ctrlKey || e.metaKey;
@@ -2193,7 +2200,7 @@ $('#thumbs').addEventListener('contextmenu', (e) => {
 function ctxMenu(x, y, items) {
   $$('.ctxm').forEach((m) => m.remove());
   const m = h('div', { class: 'ctxm' });
-  for (const it of items) m.append(it ? h('button', { text: it[0], 'data-cmd': it[1] }) : h('hr'));
+  for (const it of items) m.append(!it ? h('hr') : typeof it[1] === 'function' ? h('button', { text: it[0], onclick: it[1] }) : h('button', { text: it[0], 'data-cmd': it[1] }));
   document.body.append(m);
   const r = m.getBoundingClientRect();
   m.style.left = Math.min(x, innerWidth - r.width - 4) + 'px';
@@ -2202,14 +2209,28 @@ function ctxMenu(x, y, items) {
 }
 //  도형 위 오른쪽 단추
 viewer.addEventListener('contextmenu', (e) => {
-  if (!cur || !EDIT.EDIT_TOOLS.includes(tool)) return;
-  const g = e.target.closest && e.target.closest('[data-id]');
-  if (!g) return;
+  if (!cur) return;
+  const g = EDIT.EDIT_TOOLS.includes(tool) && e.target.closest && e.target.closest('[data-id]');
+  if (!g) return pageMenu(e);
   e.preventDefault();
   const o = cur.ed.objs.find((x) => x.id === g.dataset.id);
   if (o) EDIT.select(cur, o);
   ctxMenu(e.clientX, e.clientY, [['오른쪽으로 회전', 'oRot'], ['왼쪽으로 회전', 'oRotL'], null, ['복사', 'oCopy'], ['잘라내기', 'oCut'], ['붙여넣기', 'oPaste'], ['복제', 'dup'], null, ['삭제', 'del']]);
 });
+//  📋 페이지 빈 곳 오른쪽 단추 — 그 자리에 붙여넣기·글상자·메모 · 고른 글자 복사 · 개체 편집
+function pageMenu(e) {
+  const pgEl = e.target.closest && e.target.closest('.pg');
+  if (!pgEl) return;
+  e.preventDefault();
+  const d = cur, i = +pgEl.dataset.i, r = pgEl.getBoundingClientRect(), s = scaleOf(d);
+  const at = d.rot ? (() => { const [x, y] = visibleCenter(d, i); return { i, x, y }; })() : { i, x: (e.clientX - r.left) / s, y: (e.clientY - r.top) / s };
+  const txt = String(getSelection() || '').trim();
+  const items = [['여기에 붙여넣기 (Ctrl+V)', () => EDIT.pasteAt(d, at)]];
+  if (txt) items.push(['고른 글자 복사 (Ctrl+C)', () => { navigator.clipboard && navigator.clipboard.writeText(txt); toast('글자를 복사했습니다'); }], ['고른 글자 강조 표시', () => EDIT.markFromSelection(d, 'mhl')]);
+  items.push(null, ['여기에 글상자', () => EDIT.createAt(d, 'text', at)], ['여기에 스티커 메모', () => EDIT.createAt(d, 'note', at)], ['그림 넣기…', 'tImg'],
+    null, ['개체 편집 — 원래 그림 옮기기·지우기', 'oEdit'], ['글자 고치기', 'tTEdit']);
+  ctxMenu(e.clientX, e.clientY, items);
+}
 //  스냅샷 도구로 페이지 밖(회색 바탕)을 눌러도 → 보이는 화면 전체
 viewer.addEventListener('click', (e) => { if (cur && tool === 'snap' && !e.target.closest('.ov')) snapshotView(cur); });
 //  ✏️ 글자 고치기: 글자 층의 글자를 누르면 그 자리에 고칠 칸
@@ -3051,6 +3072,7 @@ async function readAloud() {
   ttsOn = false; updateUi();
 }
 
+OE.initObjEdit({ viewer, tool: () => tool, cur: () => cur, scaleOf, pageOp, pageUndo, toast, renderWithEdits, setClipImage: (b) => EDIT.setClipImage(b) });
 EDIT.initEdit({
   cur: () => cur, tool: () => tool, setTool, scaleOf, toast, ask, focus: () => viewer.focus({ preventScroll: true }),
   vp1: async (d, i) => (await d.pdf.getPage(i + 1)).getViewport({ scale: 1 }),
@@ -3080,9 +3102,11 @@ if (SET.layout === 'two') twoPage = true;
   if (!window.HANIL_ICON) $('#splashIcon').remove();
   if (SET.splash === false) sp.remove();
   else {
-    const close = () => { sp.classList.add('off'); setTimeout(() => sp.remove(), 600); };
-    setTimeout(close, 1700);
-    document.addEventListener('mousedown', close, { once: true });
+    //  ⚠ 페이지를 읽는 동안 이미 보이고 있으므로 다 뜬 뒤에는 짧게만(0.6초) · 누르거나 키를 치면 바로
+    let done = false;
+    const close = () => { if (done) return; done = true; sp.classList.add('off'); setTimeout(() => sp.remove(), 250); };
+    setTimeout(close, 600);
+    for (const ev of ['mousedown', 'keydown', 'dragenter']) document.addEventListener(ev, close, { once: true, capture: true });
   }
 }
 renderRibbon();

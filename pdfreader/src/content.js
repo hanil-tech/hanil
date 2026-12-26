@@ -230,3 +230,95 @@ export function eraseTextIn(doc, page, rects) {
   page.node.set(N('Contents'), ctx.obj([ref]));
   return { n: repl.length, hit };
 }
+
+// ───────────── 🖼 원래 그림 편집(옮기기·크기·지우기) — 아크로뱃 「PDF 편집」처럼 ─────────────
+//   페이지 내용의 맨 위 단계에서 그리는 그림(이미지 XObject 의 Do · 인라인 그림 BI…EI)을 찾는다.
+//   ⚠ 폼(XObject) 안에 든 그림은 건드리지 않는다(목록에 안 나옴).
+function pageSource(doc, page) {
+  const ctx = doc.context;
+  const lk = (v) => (v instanceof PDFRef ? ctx.lookup(v) : v);
+  page.node.normalize();
+  const contents = page.node.Contents();
+  if (!contents) return null;
+  const parts = [];
+  for (const r of contents.asArray()) {
+    const st = lk(r);
+    if (!(st instanceof PDFRawStream)) continue;
+    parts.push(st.dict.get(N('Filter')) ? decodePDFRawStream(st).decode() : st.getContents());
+  }
+  const len = parts.reduce((a, p) => a + p.length + 1, 0);
+  const src = new Uint8Array(len);
+  let o = 0;
+  for (const p of parts) { src.set(p, o); o += p.length; src[o++] = 10; }
+  return { src, toks: tokenize(src), lk };
+}
+
+//  → [{ k: 번호, name, m: 그림 한 칸(0..1)을 페이지 좌표로 옮기는 행렬, s, e: 바꿀 바이트 자리 }]
+export function listImages(doc, page) {
+  const ps = pageSource(doc, page);
+  if (!ps) return [];
+  const { toks, lk } = ps;
+  const res = page.node.Resources();
+  const xo = res && lk(res.get(N('XObject')));
+  const isImage = (name) => {
+    const st = xo instanceof PDFDict ? lk(xo.get(N(name))) : null;
+    return !!(st && st.dict && String(st.dict.get(N('Subtype'))) === '/Image');
+  };
+  const out = [];
+  let ctm = [1, 0, 0, 1, 0, 0];
+  const stack = [];
+  let args = [], argStart = -1;
+  for (let k = 0; k < toks.length; k++) {
+    const t = toks[k];
+    if (t.k === 'img') { out.push({ k: out.length, name: null, m: ctm.slice(), s: t.s, e: t.e }); args = []; argStart = -1; continue; }
+    if (t.k !== 'op') {
+      if (argStart < 0) argStart = t.s;
+      if (t.k === '[') { let d = 1; while (++k < toks.length && d) { if (toks[k].k === '[') d++; else if (toks[k].k === ']') d--; } k--; args.push(null); }
+      else if (t.k === '<<') { let d = 1; while (++k < toks.length && d) { if (toks[k].k === '<<') d++; else if (toks[k].k === '>>') d--; } k--; args.push(null); }
+      else args.push(t.k === 'num' || t.k === 'name' ? t.v : null);
+      continue;
+    }
+    const A = args, s = argStart < 0 ? t.s : argStart;
+    args = []; argStart = -1;
+    if (t.v === 'q') stack.push(ctm);
+    else if (t.v === 'Q') ctm = stack.pop() || [1, 0, 0, 1, 0, 0];
+    else if (t.v === 'cm' && A.length >= 6 && A.slice(-6).every((x) => typeof x === 'number')) ctm = mul(A.slice(-6), ctm);
+    else if (t.v === 'Do' && typeof A[0] === 'string' && isImage(A[0])) out.push({ k: out.length, name: A[0], m: ctm.slice(), s, e: t.e });
+  }
+  return out;
+}
+
+const inv = (m) => { const d = m[0] * m[3] - m[1] * m[2]; return [m[3] / d, -m[1] / d, -m[2] / d, m[0] / d, (m[2] * m[5] - m[3] * m[4]) / d, (m[1] * m[4] - m[0] * m[5]) / d]; };
+const fmt = (m) => m.map((v) => Math.round(v * 1e5) / 1e5).join(' ');
+
+//  edits: Map(번호 → { del: true } | { x: 페이지 좌표에서 더 옮길 행렬 }) → 바꾼 그림 수
+//   그림을 그리던 행렬이 M 일 때 M·X 로 그리려면 그 앞에 「q (M·X·M⁻¹) cm … Q」
+export function editImages(doc, page, edits) {
+  const ps = pageSource(doc, page);
+  if (!ps) return 0;
+  const imgs = listImages(doc, page);
+  const repl = [];
+  for (const im of imgs) {
+    const ed = edits.get(im.k);
+    if (!ed) continue;
+    if (ed.del) { repl.push([im.s, im.e, '']); continue; }
+    const y = mul(mul(im.m, ed.x), inv(im.m));
+    let orig = '';
+    for (let j = im.s; j < im.e; j++) orig += String.fromCharCode(ps.src[j]);
+    repl.push([im.s, im.e, 'q ' + fmt(y) + ' cm ' + orig + ' Q']);
+  }
+  if (!repl.length) return 0;
+  repl.sort((a, b) => a[0] - b[0]);
+  const { src } = ps;
+  const lat = (a, b) => { let s = ''; for (let k = a; k < b; k += 0x8000) s += String.fromCharCode.apply(null, src.subarray(k, Math.min(b, k + 0x8000))); return s; };
+  const pieces = [];
+  let last = 0;
+  for (const [s, e, r] of repl) { pieces.push(lat(last, s), ' ' + r + ' '); last = e; }
+  pieces.push(lat(last, src.length));
+  const text = pieces.join('');
+  const bytes = new Uint8Array(text.length);
+  for (let k = 0; k < text.length; k++) bytes[k] = text.charCodeAt(k) & 255;
+  const ctx = doc.context;
+  page.node.set(N('Contents'), ctx.obj([ctx.register(ctx.flateStream(bytes))]));
+  return repl.length;
+}

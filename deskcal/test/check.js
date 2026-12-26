@@ -451,6 +451,164 @@ const ymd = (t) => t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, 
   ok(/\[common\]: 받은 2 · 올림 2/.test(pcLogTxt) && /\[mine\]: 받은 1 · 올림 1/.test(pcLogTxt), '설정에 「받은 · 올림」 진단이 보인다');
   await pg.click('#setDlg .x');
 
+  //  ════ 🗓 주간·하루·목록 보기 · 🏷 분류 · 📝 노션식 페이지 · ☑ 할 일 표 ════
+  if (await pg.$('#alertDlg.on')) await pg.click('#aLater');
+  await pg.click('[data-vw="week"]');
+  await pg.waitForSelector('#tview .tvc');
+  ok((await pg.$$('#tview .tvc')).length === 7 && !(await pg.isVisible('#grid')), '주간 보기: 7일 시간표');
+  const tev = await pg.$eval(`.tvc[data-d="${td}"]`, (c) => { const b = [...c.querySelectorAll('.tev')].find((x) => /월간 안전 회의/.test(x.textContent)); return b ? b.style.top : ''; });
+  ok(tev === (14 * 40) + 'px', '시각이 있는 일정은 그 시간 칸에(14:00 → ' + tev + ')');
+  await pg.click(`[data-slot="${td}|9"]`);
+  await pg.waitForSelector('#evDlg.on');
+  ok((await pg.inputValue('#fTime')) === '09:00' && (await pg.inputValue('#fEndTime')) === '10:00' && (await pg.inputValue('#fStart')) === td, '빈 시간 칸을 누르면 그 날·그 시각으로 일정 등록');
+  await pg.click('#evDlg [data-close]');
+  await pg.click('[data-vw="day"]');
+  ok((await pg.$$('#tview .tvc')).length === 1 && /일 \(/.test(await pg.textContent('#ym')), '하루 보기: ' + (await pg.textContent('#ym')));
+  await pg.click('[data-vw="list"]');
+  await pg.waitForSelector('#tview .lv');
+  const lv = await pg.textContent('#tview .lv');
+  ok(lv.includes('월간 안전 회의') && lv.includes('오늘'), '일정 목록 보기(오늘부터 날짜별)');
+  //  🏷 분류 — 회사 일정 숨기기
+  await pg.click('#catBtn');
+  await pg.click('#fbar [data-cat="co"]');
+  ok(!(await pg.textContent('#tview .lv')).includes('월간 안전 회의') && /1 숨김/.test(await pg.textContent('#catBtn')), '분류에서 회사 일정을 끄면 안 보인다');
+  await pg.click('#fbar [data-cat="*"]');
+  ok((await pg.textContent('#tview .lv')).includes('월간 안전 회의'), '「모두 보기」 로 되돌림');
+  await pg.click('#catBtn');
+  await pg.click('[data-vw="month"]');
+  ok(await pg.isVisible('#grid'), '월 보기로 돌아온다');
+
+  //  📝 노션식 페이지 — 단축 입력 · / 메뉴 · 체크리스트
+  await pg.click('#padNew');
+  await pg.waitForSelector('#padDlg.on');
+  await pg.keyboard.type('# 회의 정리');
+  await pg.keyboard.press('Enter');
+  await pg.keyboard.press('Enter');
+  await pg.keyboard.type('[] 자료 준비');
+  await pg.keyboard.press('Enter');
+  await pg.keyboard.type('견적 확인');
+  await pg.keyboard.press('Enter');
+  await pg.keyboard.press('Enter');
+  await pg.keyboard.type('/');
+  ok(await pg.isVisible('#slash'), '「/」 를 치면 블록 메뉴');
+  await pg.keyboard.type('중간');
+  await pg.keyboard.press('Enter');
+  await pg.keyboard.type('다음 할 일');
+  await pg.click('.ped .ck input');
+  await sleep(400);
+  const pgm = await pg.evaluate(() => { const D = window.__cal.DATA(); return D.memos.find((m) => /회의 정리/.test(m.t)); });
+  ok(pgm && /<h1>회의 정리<\/h1>/.test(pgm.h) && (pgm.h.match(/class="ck/g) || []).length === 2 && /<h2>다음 할 일<\/h2>/.test(pgm.h), '「# 」→제목 · 「[] 」→체크(Enter 로 다음 줄) · /중간 → 중간 제목');
+  ok(/checked/.test(pgm.h) && pgm.t.split('\n')[0] === '회의 정리', '체크를 누르면 저장 · 첫 줄이 이름');
+  //  목록을 끝낸 다음 줄의 「[] 」 도 체크로(크롬이 목록을 한 겹 더 감싸는 경우)
+  await pg.click('#padText h2'); await pg.keyboard.press('End'); await pg.keyboard.press('Enter');
+  await pg.keyboard.type('- 첫째'); await pg.keyboard.press('Enter'); await pg.keyboard.press('Enter');
+  await pg.keyboard.type('[] 목록 다음 체크');
+  await sleep(300);
+  const pgh2 = await pg.evaluate(() => window.__cal.DATA().memos.find((m) => /회의 정리/.test(m.t)).h);
+  ok(/<li>첫째<\/li>/.test(pgh2) && /class="ck"><input type="checkbox"><span>[^<]*목록 다음 체크/.test(pgh2), '목록 다음 줄의 「[] 」 도 체크로');
+  await pg.fill('#padDate', td); await pg.dispatchEvent('#padDate', 'change');
+  await pg.click('#padDlg .x');
+  ok(await pg.$(`.cell[data-d="${td}"] .chip.pg`) !== null || (await pg.$$eval(`.cell[data-d="${td}"] .chip.pg`, (a) => a.length)) > 0, '날짜에 연결한 페이지가 달력 칸에 📝 로');
+  //  일정 → 회의록 페이지
+  const noAlert = async () => { await sleep(200); if (await pg.$('#alertDlg.on')) await pg.click('#aLater'); };
+  await noAlert();
+  await pg.click('[data-vw="list"]');
+  await pg.click('.lv .chip[data-ev]:has-text("월간 안전 회의")');
+  await pg.waitForSelector('#evDlg.on');
+  await pg.click('#evPages [data-newpage]');
+  await pg.waitForSelector('#padDlg.on');
+  const mt = await pg.textContent('#padText h1');
+  const evm = await pg.evaluate(() => window.__cal.DATA().memos.find((m) => m.ev));
+  ok(/회의록 — 월간 안전 회의/.test(mt) && evm && evm.date === td, '일정에서 「회의록 페이지」 → 일정·날짜에 붙은 페이지'.replace('window_td()', ''));
+  await pg.click('#padDlg .x');
+  await noAlert();
+  await pg.click('.lv .chip[data-ev]:has-text("월간 안전 회의")');
+  await pg.waitForSelector('#evDlg.on');
+  ok((await pg.textContent('#evPages')).includes('회의록 — 월간 안전 회의'), '다시 열면 그 일정의 페이지가 보인다');
+  await pg.click('#evDlg [data-close]');
+  ok((await pg.textContent('#tview .lv')).includes('회의록 — 월간 안전 회의'), '목록 보기에도 그 날의 페이지가 📝 로');
+  await pg.click('[data-vw="month"]');
+
+  //  ☑ 할 일 표
+  await noAlert();
+  await pg.click('#tdTable');
+  await pg.waitForSelector('#tdDlg.on');
+  await pg.click('#tdAdd');
+  await pg.keyboard.type('견적 검토');
+  const tid = await pg.$eval('#tdTbl [data-tid]', (r) => r.getAttribute('data-tid'));
+  await pg.selectOption(`#tdTbl [data-tid="${tid}"] [data-f="status"]`, '하는 중');
+  await pg.fill(`#tdTbl [data-tid="${tid}"] [data-f="tags"]`, 'A사, 견적'); await pg.dispatchEvent(`#tdTbl [data-tid="${tid}"] [data-f="tags"]`, 'change');
+  await pg.fill(`#tdTbl [data-tid="${tid}"] [data-f="due"]`, td); await pg.dispatchEvent(`#tdTbl [data-tid="${tid}"] [data-f="due"]`, 'change');
+  const tdx = await pg.evaluate((id) => window.__cal.DATA().todos.find((x) => x.id === id), tid);
+  ok(tdx && tdx.t === '견적 검토' && tdx.status === '하는 중' && tdx.tags.join('|') === 'A사|견적' && tdx.due === td, '할 일 표: 이름·상태·태그·마감일을 칸에서 바로');
+  await sleep(100);
+  await pg.selectOption('#tdFt', 'A사');
+  await sleep(100);
+  ok((await pg.$$('#tdTbl [data-tid]')).length === 1, '태그로 거르기');
+  await pg.selectOption('#tdFt', '');
+  await sleep(100);
+  await pg.click('#tdTbl [data-sort="t"]');
+  ok(/할 일 ▲/.test(await pg.textContent('#tdTbl tr')), '머리글을 눌러 정렬');
+  await pg.click(`#tdTbl [data-tid="${tid}"] [data-f="done"]`);
+  await sleep(100);
+  ok((await pg.evaluate((id) => window.__cal.DATA().todos.find((x) => x.id === id).status, tid)) === '끝', '체크하면 상태가 「끝」');
+  for (const n of ['금형 수리 요청', '연말 재고 조사']) { await pg.click('#tdAdd'); await pg.keyboard.type(n); }
+  await sleep(200);
+  const tnames = await pg.evaluate(() => window.__cal.DATA().todos.map((x) => x.t));
+  ok(tnames.includes('금형 수리 요청') && tnames.includes('연말 재고 조사'), '「＋ 새 할 일」 을 연달아 눌러도 적던 글자가 잘리지 않는다: ' + tnames.join(', '));
+  await pg.click('#tdAdd');
+  await pg.click('#tdDlg .x');
+  ok(!(await pg.evaluate(() => window.__cal.DATA().todos.some((x) => !String(x.t || '').trim()))), '이름 없이 남은 줄은 닫을 때 버린다');
+
+  //  ════ 💬 직원 메시지 · 📱 문자 — 포털 화면을 달력 안 틀에 ════
+  await noAlert();
+  const mp = await (await fetch(G + '/__cal/msgpages?run=1')).json();
+  ok(mp.chat === '/chat' && mp.sms === '/tools/sms', '메신저·문자 화면을 스스로 찾음: ' + mp.chat + ' · ' + mp.sms);
+  ok(mp.writes.includes('/api/chat/') && mp.writes.includes('/api/sms/') && !mp.writes.some((w) => /users|admin|appr/.test(w)), '쓰기는 메시지·문자 API 만 연다: ' + mp.writes.join(' '));
+  await pg.evaluate(() => window.__cal.poll()); await sleep(1500); await noAlert();
+  ok((await pg.textContent('#lChat')).includes('박대리') && (await pg.textContent('#nChat')) === '2', '옆 칸 💬 메시지: 방 목록 · 안 읽은 수');
+  await pg.click('#lChat [data-chan="7"]');
+  await pg.waitForSelector('#msgDlg.on');
+  const mf = () => pg.frame({ url: /\/chat$/ });
+  for (let i = 0; i < 40 && !(mf() && (await mf().textContent('#cur').catch(() => '')) === '방 7'); i++) await sleep(150);
+  ok(mf() && (await mf().textContent('#cur')) === '방 7', '방을 누르면 달력 안 메신저가 그 방으로(X-Frame-Options 떼고)');
+  ok((await mf().textContent('#me')) === '김부장', '메신저 화면이 부르는 읽기(/api/me)는 통과');
+  await mf().fill('#msg', '달력에서 보낸 메시지'); await mf().click('#send'); await sleep(500);
+  let sent = await (await fetch(P + '/__test/sent')).json();
+  ok(sent.chat.some((m) => m.text === '달력에서 보낸 메시지' && String(m.cid) === '7' && m.from === '김부장'), '메신저로 보내기(포털 세션으로)');
+  const danger = await mf().evaluate(() => fetch('/api/admin/danger', { method: 'POST' }).then((r) => r.status));
+  ok(danger === 403, '메신저 화면이라도 메시지·문자 밖 쓰기는 막는다(' + danger + ')');
+  await mf().click('#adm');
+  await sleep(600);
+  ok(/달력 안에서 열 수 없습니다/.test(await pg.frameLocator('#mFrame').locator('body').textContent()), '틀 안에서 다른 포털 화면으로 가면 「포털에서 열기」 안내');
+  await pg.click('#msgDlg .x');
+  //  일정 → 📱 문자로 알리기 — 글이 문자 화면 입력칸에 들어간다
+  await pg.click('[data-vw="list"]');
+  await pg.click('.lv .chip[data-ev]:has-text("월간 안전 회의")');
+  await pg.waitForSelector('#evDlg.on');
+  await pg.click('#evPages [data-share="sms"]');
+  await pg.waitForSelector('#msgDlg.on');
+  const sf = () => pg.frame({ url: /\/tools\/sms$/ });
+  for (let i = 0; i < 40 && !(sf() && /월간 안전 회의/.test(await sf().inputValue('#smsText').catch(() => ''))); i++) await sleep(150);
+  const smsTxt = sf() ? await sf().inputValue('#smsText') : '';
+  ok(/^\[일정\] 월간 안전 회의/.test(smsTxt) && smsTxt.includes('14:00'), '일정 「📱 문자로」 → 문자 화면에 글이 들어감: ' + smsTxt.split('\n').join(' / '));
+  for (let i = 0; i < 20 && !(await sf().inputValue('#to')); i++) await sleep(100);
+  await sf().click('#smsSend'); await sleep(500);
+  sent = await (await fetch(P + '/__test/sent')).json();
+  ok(sent.sms.some((m) => m.to === '010-1111-2222' && /월간 안전 회의/.test(m.text)) && (await sf().textContent('#res')) === '보냄', '문자 보내기(포털 문자 API · 사람 목록 읽기도)');
+  await pg.click('#msgDlg .x');
+  await pg.click('[data-vw="month"]');
+  //  ⚠ 다른 웹사이트가 몰래 보내는 쓰기 · 다른 이름으로 부르기는 막는다
+  const http = require('http');
+  const raw = (opt, body) => new Promise((r) => { const q = http.request(Object.assign({ host: '127.0.0.1', port: GP }, opt), (s2) => { s2.resume(); r(s2.statusCode); }); q.on('error', () => r(0)); q.end(body || ''); });
+  ok(await raw({ method: 'POST', path: '/api/sms/send', headers: { Origin: 'http://evil.example', 'Content-Type': 'application/json' } }, '{"to":"1","text":"x"}') === 403, '다른 사이트(Origin)에서 온 쓰기는 403');
+  ok(await raw({ method: 'POST', path: '/api/cal/events', headers: { 'Sec-Fetch-Site': 'cross-site', 'Content-Type': 'application/json' } }, '{}') === 403, '다른 사이트(Sec-Fetch-Site)에서 온 일정 쓰기도 403');
+  ok(await raw({ method: 'GET', path: '/api/chat/channels', headers: { Host: 'evil.example:' + GP } }) === 403, '다른 이름(Host)으로 부르면 403');
+  sent = await (await fetch(P + '/__test/sent')).json();
+  ok(!sent.sms.some((m) => m.to === '1'), '막힌 문자는 포털에 가지 않았다');
+  const badAddr = await (await fetch(G + '/__cal/msgpages', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'sms=/api/admin/danger' })).status;
+  ok(badAddr === 400, '문자 화면 주소로 API 를 넣으면 거절');
+
   //  🌫 투명할 때 날짜·글자는 진하게
   await pg.evaluate(() => { window.__cal.S.desktop = true; window.__cal.draw(); });
   await pg.$eval('#alphaTop', (el) => { el.value = '60'; el.dispatchEvent(new Event('input')); });

@@ -39,7 +39,7 @@ Windows 64비트용입니다. **받을 파일은 하나씩, 그게 전부입니�
 
 | 받기 | 어디에 | 크기 |
 |---|---|---|
-| **[hanil-pdf-v1.6.6.exe](https://github.com/hanil-tech/hanil/raw/claude/magical-pascal-b2ksp0/release/hanil-pdf-v1.6.6.exe)** | PDF 를 볼 PC 아무 데나 | 29MB |
+| **[hanil-pdf-v1.7.0.exe](https://github.com/hanil-tech/hanil/raw/claude/magical-pascal-b2ksp0/release/hanil-pdf-v1.7.0.exe)** | PDF 를 볼 PC 아무 데나 | 29MB |
 | **[hanil-pdf-reader.html](https://github.com/hanil-tech/hanil/raw/claude/magical-pascal-b2ksp0/release/hanil-pdf-reader.html)** | exe 를 받을 수 없는 PC — 설치 없이 크롬·엣지로 열기(보기·찾기·주석·구성·변환 같음, 탐색기 미리 보기·자동 업데이트 없음) | 12MB |
 
 **프로그램 하나가 세 가지를 합니다** — 두 번 누르면 설치(관리자 권한 없이):
@@ -70,7 +70,7 @@ AutoCAD VBA 매크로(`Turbo_Fan_Design.dvb`)를 따로 실행하는 프로그�
 
 | 받기 | 어디에 | 크기 |
 |---|---|---|
-| **[hanil-cal-v1.5.2.exe](https://github.com/hanil-tech/hanil/raw/claude/magical-pascal-b2ksp0/release/hanil-cal-v1.5.2.exe)** | 직원 PC — 두 번 누르면 설치·실행 | 7MB |
+| **[hanil-cal-v1.7.0.exe](https://github.com/hanil-tech/hanil/raw/claude/magical-pascal-b2ksp0/release/hanil-cal-v1.7.0.exe)** | 직원 PC — 두 번 누르면 설치·실행 | 7MB |
 | **[hanil-cal-portal.zip](https://github.com/hanil-tech/hanil/raw/claude/magical-pascal-b2ksp0/release/hanil-cal-portal.zip)** | 회사 포털 서버(`server.js` 옆) — 회사 일정·자동 휴일·동기화·구글·폰 달력 | 40KB |
 
 DesktopCal 처럼 바탕화면이 달력이 됩니다. 결재할 문서·회사 일정·쪽지가 달력에 나오고, **내 결재 차례가 오면 화면 가운데에 크게** 알려 줍니다.
