@@ -453,14 +453,19 @@ public class MainActivity extends BaseActivity {
         //  아이콘 칸 — 옅은 파랑 둥근 네모(권한 없으면 회색) · 숫자 표는 칸 오른쪽 위
         FrameLayout sq = new FrameLayout(this);
         sq.setClipChildren(false);
+        //  ④안(2026-12-26 사용자 선택) — 옅은 파랑 동그라미 + 파랑 채운 아이콘
         View bgv = new View(this);
-        bgv.setBackground(Ui.box(can ? Ui.ACC_BG : Color.parseColor("#F1F2F4"), 12, 0, this));
-        int S = Ui.dp(this, 48);
+        android.graphics.drawable.GradientDrawable circ = new android.graphics.drawable.GradientDrawable();
+        circ.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        circ.setColor(can ? Color.parseColor("#EAF1FC") : Color.parseColor("#F1F2F4"));
+        bgv.setBackground(circ);
+        int S = Ui.dp(this, 50);
         sq.addView(bgv, new FrameLayout.LayoutParams(S, S, Gravity.CENTER));
-        int res = Ui.iconRes(key);
+        int res = Ui.iconFill(key);
+        if (res == 0) res = Ui.iconRes(key);
         if (res != 0) {
-            android.widget.ImageView ic = Ui.icon(this, res, can ? Ui.ACC : Color.parseColor("#A0A6B0"), 26);
-            sq.addView(ic, new FrameLayout.LayoutParams(Ui.dp(this, 26), Ui.dp(this, 26), Gravity.CENTER));
+            android.widget.ImageView ic = Ui.icon(this, res, can ? Ui.ACC : Color.parseColor("#A0A6B0"), 25);
+            sq.addView(ic, new FrameLayout.LayoutParams(Ui.dp(this, 25), Ui.dp(this, 25), Gravity.CENTER));
         } else {
             String lb0 = Ui.clean(Api.s(m, "label"));
             TextView mono = Ui.text(this, lb0.isEmpty() ? "·" : lb0.substring(0, 1), 17, can ? Ui.ACC : Color.parseColor("#A0A6B0"), true);
@@ -471,7 +476,11 @@ public class MainActivity extends BaseActivity {
         bd.setGravity(Gravity.CENTER);
         bd.setMinWidth(Ui.dp(this, 18));
         bd.setPadding(Ui.dp(this, 5), 0, Ui.dp(this, 5), Ui.dp(this, 1));
-        bd.setBackground(Ui.box(Color.parseColor("#D93025"), 99, 0, this));
+        android.graphics.drawable.GradientDrawable bdg = new android.graphics.drawable.GradientDrawable();
+        bdg.setColor(Color.parseColor("#D93025"));
+        bdg.setCornerRadius(Ui.dp(this, 10));
+        bdg.setStroke(Ui.dp(this, 2), Color.WHITE);
+        bd.setBackground(bdg);
         bd.setVisibility(View.GONE);
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
         sq.addView(bd, bp);

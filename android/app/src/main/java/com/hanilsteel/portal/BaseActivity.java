@@ -92,7 +92,8 @@ public abstract class BaseActivity extends AppCompatActivity {
             int col = on ? Ui.ACC : Color.parseColor("#7A818C");
             LinearLayout b = Ui.vbox(this);
             b.setGravity(Gravity.CENTER);
-            b.addView(Ui.icon(this, Ui.iconRes(t[0]), col, 24));
+            int ires = on && Ui.iconFill(t[0]) != 0 ? Ui.iconFill(t[0]) : Ui.iconRes(t[0]);     //  고른 탭은 채운 아이콘
+            b.addView(Ui.icon(this, ires, col, 24));
             TextView l = Ui.one(this, t[1], 11.5f, col, on);
             l.setGravity(Gravity.CENTER);
             l.setPadding(0, Ui.dp(this, 2), 0, 0);

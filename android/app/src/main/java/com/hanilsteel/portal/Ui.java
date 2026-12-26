@@ -142,6 +142,31 @@ final class Ui {
         }
     }
 
+    /** 채운 아이콘(둥근 Material Symbols) — 첫 화면 메뉴 칸 · 고른 아래 탭(2026-12-26 사용자가 고른 아이콘 ④안). 없으면 0 */
+    static int iconFill(String key) {
+        switch (key == null ? "" : key) {
+            case "mail": return com.hanilsteel.portal.R.drawable.msf_mail;
+            case "appr": return com.hanilsteel.portal.R.drawable.msf_approval;
+            case "stock": return com.hanilsteel.portal.R.drawable.msf_inventory_2;
+            case "in": return com.hanilsteel.portal.R.drawable.msf_move_to_inbox;
+            case "out": return com.hanilsteel.portal.R.drawable.msf_local_shipping;
+            case "items": return com.hanilsteel.portal.R.drawable.msf_search;
+            case "search": return com.hanilsteel.portal.R.drawable.msf_search;
+            case "drawing": return com.hanilsteel.portal.R.drawable.msf_architecture;
+            case "prodwork": return com.hanilsteel.portal.R.drawable.msf_edit_note;
+            case "prod": return com.hanilsteel.portal.R.drawable.msf_factory;
+            case "sales": return com.hanilsteel.portal.R.drawable.msf_trending_up;
+            case "purchase": return com.hanilsteel.portal.R.drawable.msf_shopping_cart;
+            case "chat": return com.hanilsteel.portal.R.drawable.msf_chat;
+            case "portal": return com.hanilsteel.portal.R.drawable.msf_language;
+            case "namecard": return com.hanilsteel.portal.R.drawable.msf_contact_page;
+            case "qr": return com.hanilsteel.portal.R.drawable.msf_qr_code_scanner;
+            case "home": return com.hanilsteel.portal.R.drawable.msf_home;
+            case "settings": return com.hanilsteel.portal.R.drawable.msf_settings;
+            default: return 0;
+        }
+    }
+
     static android.widget.ImageView icon(Context c, int res, int color, int sizeDp) {
         android.widget.ImageView v = new android.widget.ImageView(c);
         v.setImageResource(res);
