@@ -49,6 +49,7 @@ const (
 	winPath    = "/__cal/win"
 	logoutPath = "/__cal/logout"
 	discPath   = "/__cal/discover"
+	msgPath    = "/__cal/msgpages"
 )
 
 type gateway struct {
@@ -61,6 +62,7 @@ type gateway struct {
 
 func newGateway() *gateway {
 	loadDiscovered()
+	loadMsgPages()
 	return &gateway{tr: map[string]*http.Transport{}, box: newCookieBox()}
 }
 
@@ -153,12 +155,17 @@ func allowed(method, p string) bool {
 		return true
 	case reCalEvent.MatchString(p) && (method == http.MethodPut || method == http.MethodDelete):
 		return true
+	//  💬 📱 포털 메신저·문자 화면이 쓰는 메시지·문자 API(msg.go) — 보내기 규칙은 포털이 정한다
+	case embedWrite(p):
+		return true
 	case !get:
 		return false //  ⭐ 그 밖의 쓰기는 하나도 통과시키지 않는다
 	case apiOK[p], reApprDoc.MatchString(p), reApprPrint.MatchString(p), strings.HasPrefix(p, "/api/appr/file/"):
 		return true
 	//  📅 포털에 원래 있는 달력 — 스스로 찾아낸 그 주소(읽기만)
 	case isDiscoveredAPI(p):
+		return true
+	case isEmbedPage(p):
 		return true
 	case staticOK[p]:
 		return true
@@ -183,8 +190,26 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(strings.Replace(string(pageHTML), "{{VER}}", VERSION, -1)))
 		return
 	}
+	//  ⚠⚠ 다른 웹사이트·다른 이름(DNS 바꿔치기)으로 이 관문을 부르는 것을 막는다 —
+	//    예전에는 쓰기(일정 올리기 …)도 Origin 을 포털 주소로 바꿔 주기만 해서, PC 에 열린 아무 웹사이트나 몰래 보낼 수 있었다.
+	//    메시지·문자 보내기가 생기면서 막는다: 이 창(같은 주소)에서 온 쓰기만 통과.
+	if !localHost(r.Host) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && !sameOrigin(r) {
+		jsonErr(w, http.StatusForbidden, map[string]any{"ok": false, "error": "다른 곳에서 온 요청은 받지 않습니다"})
+		return
+	}
 	isAPI := strings.HasPrefix(p, "/api/")
-	if !allowed(r.Method, p) {
+	//  💬 📱 틀 안의 포털 메신저·문자 화면이 부르는 읽기(사람 목록 · 내 정보 …)
+	embedRead := isAPI && (r.Method == http.MethodGet || r.Method == http.MethodHead) && fromEmbed(r)
+	if !embedRead && !allowed(r.Method, p) {
+		//  틀(iframe) 안에서 다른 포털 화면으로 가려 함 — 달력 화면이 틀 안에 또 뜨지 않게 안내
+		if r.Header.Get("Sec-Fetch-Dest") == "iframe" && !isAPI && path.Ext(p) == "" {
+			embedBlocked(w, p)
+			return
+		}
 		if isAPI || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 			jsonErr(w, http.StatusForbidden, map[string]any{"ok": false, "error": "달력에서는 쓸 수 없는 기능입니다 — 「포털에서 열기」로 해 주세요."})
 			return
@@ -322,6 +347,29 @@ func (g *gateway) serveLocal(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(d)
+	case msgPath:
+		//  💬 📱 메신저·문자 화면 — ?run=1 다시 찾기 · POST sms=주소 (사람이 넣은 문자 화면 주소, 빈 값이면 지움)
+		if r.Method == http.MethodPost {
+			v := strings.TrimSpace(r.FormValue("sms"))
+			if u, err := url.Parse(v); err == nil && v != "" && u.Host == "" {
+				v = u.Path //  붙여 넣은 전체 주소(https://…/sms)도 받는다
+			}
+			if v != "" && (!reSafePage.MatchString(v) || strings.HasPrefix(v, "/api/") || v == "/" || v == startPath || strings.Contains(v, "..")) {
+				jsonErr(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "포털 화면 주소(예: /sms)를 넣어 주세요"})
+				return
+			}
+			m := curMsgPages()
+			m.Manual = v
+			saveMsgPages(m)
+			_ = json.NewEncoder(w).Encode(g.discoverMsg())
+			return
+		}
+		m := curMsgPages()
+		if r.URL.Query().Get("run") == "1" || (m.At == 0 && !g.box.empty()) {
+			m = g.discoverMsg()
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_ = json.NewEncoder(w).Encode(m)
 	case openPath:
 		//  🌐 평소 쓰는 브라우저로 포털의 그 화면을 연다(결재·답장은 거기서)
 		u := r.URL.Query().Get("u")
@@ -388,7 +436,7 @@ func (g *gateway) proxy(up *url.URL) *httputil.ReverseProxy {
 			}
 			pr.Out.Header.Del("X-Forwarded-For")
 			//  ⚠ 로그인 화면은 관문이 글을 고쳐야 한다 → 압축 없이 받는다
-			if pr.In.URL.Path == "/" {
+			if pr.In.URL.Path == "/" || isEmbedPage(pr.In.URL.Path) {
 				pr.Out.Header.Del("Accept-Encoding")
 			}
 		},
@@ -447,7 +495,7 @@ func (g *gateway) fixResponse(res *http.Response, up *url.URL) error {
 	//    없거나 실패하면 API 는 «로그인 필요» 로 고쳐 준다(화면이 로그인 단추를 띄운다)
 	loc := res.Header.Get("Location")
 	lu, _ := url.Parse(loc)
-	if (isAPI || reApprPrint.MatchString(req.URL.Path)) && (res.StatusCode == http.StatusUnauthorized || (loc != "" && lu != nil && isLoginLoc(lu))) {
+	if (isAPI || reApprPrint.MatchString(req.URL.Path) || isEmbedPage(req.URL.Path)) && (res.StatusCode == http.StatusUnauthorized || (loc != "" && lu != nil && isLoginLoc(lu))) {
 		if g.relogin(up) && g.refetch(res, up) {
 			loc, lu = "", nil
 		} else if isAPI {
@@ -462,6 +510,23 @@ func (g *gateway) fixResponse(res *http.Response, up *url.URL) error {
 	if reApprPrint.MatchString(req.URL.Path) {
 		res.Header.Del("X-Frame-Options")
 		res.Header.Del("Content-Security-Policy")
+	}
+	//  ④-2 💬 📱 메신저·문자 화면 — 틀에 넣고, 달력이 보낸 「이 방 열기 · 이 글 넣기」 를 받는 도우미를 붙인다
+	if isEmbedPage(req.URL.Path) && req.Method == http.MethodGet && res.StatusCode == http.StatusOK && strings.Contains(res.Header.Get("Content-Type"), "html") {
+		res.Header.Del("X-Frame-Options")
+		res.Header.Del("Content-Security-Policy")
+		body, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+		res.Body.Close()
+		if err != nil {
+			return err
+		}
+		html := string(body)
+		if i := strings.LastIndex(html, "</body>"); i >= 0 {
+			html = html[:i] + embedHelper + html[i:]
+		} else {
+			html += embedHelper
+		}
+		setBody(res, html)
 	}
 	//  ⑤ «/» — 로그인 화면이면 들어온 뒤 달력으로 오게 next 를 심고, 이미 로그인돼 포털 첫 화면이 오면 달력으로 돌린다
 	if req.URL.Path == "/" && req.Method == http.MethodGet && res.StatusCode == http.StatusOK {
