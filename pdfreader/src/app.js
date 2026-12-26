@@ -3080,9 +3080,11 @@ if (SET.layout === 'two') twoPage = true;
   if (!window.HANIL_ICON) $('#splashIcon').remove();
   if (SET.splash === false) sp.remove();
   else {
-    const close = () => { sp.classList.add('off'); setTimeout(() => sp.remove(), 600); };
-    setTimeout(close, 1700);
-    document.addEventListener('mousedown', close, { once: true });
+    //  ⚠ 페이지를 읽는 동안 이미 보이고 있으므로 다 뜬 뒤에는 짧게만(0.6초) · 누르거나 키를 치면 바로
+    let done = false;
+    const close = () => { if (done) return; done = true; sp.classList.add('off'); setTimeout(() => sp.remove(), 250); };
+    setTimeout(close, 600);
+    for (const ev of ['mousedown', 'keydown', 'dragenter']) document.addEventListener(ev, close, { once: true, capture: true });
   }
 }
 renderRibbon();
