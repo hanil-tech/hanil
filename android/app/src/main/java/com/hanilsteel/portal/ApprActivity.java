@@ -58,12 +58,21 @@ public class ApprActivity extends BaseActivity {
     LinearLayout tabRow;
     int openId;          // 지금 보고 있는 문서
     int wantDoc;         // 알림으로 들어온 문서
+    androidx.activity.result.ActivityResultLauncher<android.content.Intent> write;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         setTitles("전자결재", "");
         addAction("⟳", v -> load());
+        //  ✍ 2026-12-26 「전자결재 작성도 가능하게」 — 서식 고르기 → 칸 채우기 → 상신
+        write = registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), r -> {
+            if (r.getResultCode() == RESULT_OK) {
+                tab = "sent";           //  방금 올린 문서가 보이게 「내가 올린」으로
+                load();
+            }
+        });
+        addAction("작성", v -> write.launch(new android.content.Intent(this, ApprWriteActivity.class)));
         wantDoc = getIntent().getIntExtra("doc", 0);
         tabs("appr");
 

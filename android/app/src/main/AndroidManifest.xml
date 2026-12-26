@@ -108,6 +108,7 @@
         </activity>
         <activity android:name=".PdfActivity" android:exported="false" android:screenOrientation="fullSensor" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
         <activity android:name=".FileViewActivity" android:exported="false" android:screenOrientation="fullSensor" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <activity android:name=".ApprWriteActivity" android:exported="false" android:screenOrientation="fullSensor" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ApprActivity" android:exported="false" android:screenOrientation="fullSensor" android:launchMode="singleTop" />
         <activity android:name=".TradeActivity" android:exported="false" android:screenOrientation="fullSensor" />
 

@@ -107,3 +107,8 @@ v2.0 부터 포털 화면을 띄우지 않고, **포털의 자료(JSON)를 받�
 - 💬 **결재 의견 자주 쓰는 말**: 승인 · 반려 · 보완 창에 누르면 들어가는 말.
 - 🌙 **어두운 화면**: ⚙ 설정 → 「화면 색」(폰 설정 따라 · 밝게 · 어둡게). 문서 종이 · 메일 본문은 흰 종이 그대로.
 - ⏰ 출퇴근 체크는 포털에 받는 곳이 없어 보류 — `portal-patches/포털-연동-약속.md` 참고.
+
+## v2.0.145 (2026-12-26) — 전자결재 작성
+- 결재 화면 위 「작성」 → 서식 고르기(최근 쓴 서식 · 분류 · 찾기) → 칸 채우기 → 첨부(파일 · 사진 찍기) → 결재선(기본 결재선 + 더하기 · 빼기 · 순서 · 역할) → 미리보기 · 임시저장 · 상신 (ApprWriteActivity.java).
+- 포털 API: `GET /api/appr/forms` · `/api/appr/recent` · `/api/appr/users` · `/api/appr/line`, `POST /api/appr/file`(첨부) · `/api/appr/preview` · `/api/appr`({kind, title, values, body_text, files, steps, amount, draft}).
+- 칸 종류: 글 · 숫자 · 날짜 · 기간(「d1 ~ d2 (N일 M박)」) · 고르기 · 체크(예/아니오) · 표(JSON 2차 배열, 서식의 auto 곱셈 · sum 합계를 앱이 채움) · 긴 글 · 머리. 사진 칸 · 출장비 계산 칸은 PC 포털에서.
