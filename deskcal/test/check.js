@@ -83,7 +83,7 @@ const ymd = (t) => t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, 
   //  📅 포털에 원래 있는 달력 — 스스로 찾아서 보인다
   await pg.waitForSelector('.chip.pc', { timeout: 10000 }).catch(() => {});
   const disc = await (await fetch(G + '/__cal/discover')).json();
-  ok(disc.api === '/api/schedule/list' && disc.page === '/schedule', '포털 달력 API 를 스스로 찾았다: ' + disc.api);
+  ok((disc.apis || []).some((a) => a.path === '/api/schedule/list') && disc.page === '/schedule', '포털 달력 API 를 스스로 찾았다: ' + (disc.apis || []).map((a) => a.path).join(', '));
   const t2 = new Date(); t2.setDate(t2.getDate() + 2);
   if (t2.getMonth() !== new Date().getMonth()) await pg.click('#next');
   await pg.waitForSelector(`.cell[data-d="${ymd(t2)}"] .chip.pc`, { timeout: 5000 });
@@ -442,6 +442,14 @@ const ymd = (t) => t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, 
   if (await pg.$('#alertDlg.on')) await pg.click('#aLater');
   const pcs = await pg.evaluate(() => window.__cal.S.pcEvents.map((e) => e.title));
   ok(pcs.includes('전사 송년회') && pcs.includes('공장 정기 설비 휴무') && pcs.includes('협력사 방문 (대한정밀)'), '공용 일정까지 달력에 나온다: ' + pcs.join(' · '));
+
+  //  📅 개인·공통 목록이 한 응답에 따로 · 다른 날짜 칸 이름 · 기본 개수 제한 — 모두 읽는다
+  const pc2 = await pg.evaluate(() => window.__cal.S.pcEvents.map((e) => e.title + (e.common ? '[공통]' : '')));
+  ok(pc2.includes('김부장 거래처 미팅') && pc2.includes('전사 안전교육[공통]') && pc2.includes('연말 대청소[공통]'), '개인 일정 + 회사 공통 일정(목록 둘 · 칸 이름 달라도 · 개수 제한 넘어) 모두: ' + pc2.join(' · '));
+  await pg.click('#setBtn'); await pg.click('#setTabs [data-tab=cal]');
+  const pcLogTxt = await pg.textContent('#pcLog');
+  ok(/\[common\]: 받은 2 · 올림 2/.test(pcLogTxt) && /\[mine\]: 받은 1 · 올림 1/.test(pcLogTxt), '설정에 「받은 · 올림」 진단이 보인다');
+  await pg.click('#setDlg .x');
 
   //  🌫 투명할 때 날짜·글자는 진하게
   await pg.evaluate(() => { window.__cal.S.desktop = true; window.__cal.draw(); });
