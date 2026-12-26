@@ -912,7 +912,7 @@ class MainWindow(QMainWindow):
         self.act_prod.setToolTip("받은 수량을 우리 설비로 만들 수 있나: 기계별 부하율·필요 대수, 인원, 사이클타임·하루 생산량, "
                                  "코일·소재 소요, 금형 제작 → 양산 일정 (간트)")
         self.act_costsheet = QAction("원가계산서", self, triggered=lambda: self.show_quote(tab="원가계산서"))
-        self.act_costsheet.setToolTip("자동차 협력사 양식 원가계산서 (재료비·노무비·경비·불량·관리비·이윤·포장운반·금형 상각), "
+        self.act_costsheet.setToolTip("현대·기아 외주원가 구조 원가계산서 (투입 중량·스크랩 회수·재료관리비·노무비·경비·불량비·관리비·이윤·포장운반·금형 상각), "
                                       "수량별 단가표, 연차별 단가 인하, 철강 시세 민감도")
         self.act_items = QAction("아이템 대장", self, shortcut="Ctrl+I", triggered=self.show_items)
         self.act_items.setToolTip("받은 아이템 (견적 요청): 고객·차종·품번·도면 Rev·연간 수량·양산 시기·견적 마감·상태, "

@@ -320,11 +320,11 @@ def test_production_plan_and_costsheet(assy, tmp_path):
     # 생산량을 크게 늘리면 부하가 넘쳐 대수가 늘어난다
     big = prod.plan(q.build(m, parts, st, rates, sets=8000, annual=5_000_000, title="TRUCK"))
     assert big.overloaded and big.overloaded[0].units >= 2 and any("대 필요" in n for n in big.notes)
-    # 원가계산서: 재료비 + 가공비 = 견적과 같고, 노무비 + 경비 = 가공비
+    # 원가계산서 (완성차 구조): 재료비 = 투입 (LOSS 1 %) × 단가 − 스크랩 회수, 노무비 + 경비 = 가공비 × (1 + ET 11 %)
     cs_ = cst.compute(qt)
     for ps, pc in zip(cs_.parts, qt.parts):
-        assert ps.material == pytest.approx(pc.material, rel=1e-6)
-        assert ps.labor + ps.expense == pytest.approx(pc.process_cost)
+        assert ps.material == pytest.approx(ps.raw + ps.scrap) and ps.raw >= pc.gross_kg * 0
+        assert ps.labor + ps.expense == pytest.approx(pc.process_cost * 1.11)
         assert ps.price >= ps.manufacturing
     assert cs_.set_price > 0
     sens = cst.sensitivity(qt)

@@ -443,8 +443,7 @@ class QuoteDialog(QDialog):
                                 f"(양산 로트 {qm.sets:,} 세트 기준 · 이 견적 {q.sets:,} 세트의 견적서 단가 "
                                 f"{qt_.won(q.unit_price)} 원)</h3>"
                                 + "<br>".join(cs_.notes)
-                                + "<br><span style='color:#888'>원가계산서는 불량 로스·포장·운반·금형 상각까지 넣고, 이윤을 "
-                                  "가공비+관리비에만 붙입니다 (자동차 협력사 양식).</span>")
+                                + "<br><span style='color:#888'>" + " · ".join(cst.SOURCES[:4]) + "</span>")
         self._fill_rows(self.t_year, [[a, qt_.won(b), qt_.won(c), d] for a, b, c, d in cst.year_table(cs_)])
         self._fill_rows(self.t_sens, [[a, qt_.won(b), f"{c:+,.0f}", f"{d:+.1%}"] for a, b, c, d in cst.sensitivity(qm)])
         if self.qty_rows:
