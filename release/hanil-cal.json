@@ -1,7 +1,7 @@
 {
- "version": "1.5.2",
- "file": "hanil-cal-v1.5.2.exe",
- "size": 7638528,
- "sha256": "d221ff5b64d54647dfcda2f3e0960e7fce98b8cbaafde3e480b1640c59bbc7ed",
- "notes": "포털의 직원 개인 일정 · 회사 공통 일정이 다 나오게"
+ "version": "1.6.0",
+ "file": "hanil-cal-v1.6.0.exe",
+ "size": 7676928,
+ "sha256": "3f09cb86953efed450f14098ca2fd017181a983e61b226098bd2937e358af3a2",
+ "notes": "주간·하루·목록 보기, 분류 필터, 노션식 메모 페이지, 할 일 표, 날짜·일정에 페이지 연결"
 }
