@@ -5,7 +5,7 @@ PDF-XChange Editor 와 비슷한 모양의 PDF 리더·편집기입니다. 제�
 
 ## 프로그램 하나 — 세 가지 일
 
-**받기: [hanil-pdf-v1.6.7.exe](https://github.com/hanil-tech/hanil/raw/claude/magical-pascal-b2ksp0/release/hanil-pdf-v1.6.7.exe)** (29MB · 두 번 누르면 설치, 관리자 권한 없이)
+**받기: [hanil-pdf-v1.7.0.exe](https://github.com/hanil-tech/hanil/raw/claude/magical-pascal-b2ksp0/release/hanil-pdf-v1.7.0.exe)** (29MB · 두 번 누르면 설치, 관리자 권한 없이)
 
 | | 하는 일 |
 |---|---|
@@ -18,7 +18,7 @@ PDF-XChange Editor 와 비슷한 모양의 PDF 리더·편집기입니다. 제�
 
 ### 윈도우 프로그램 설치·지우기
 
-1. `hanil-pdf-v1.6.7.exe` 를 두 번 누릅니다(「Windows의 PC 보호」가 뜨면 **[추가 정보] → [실행]** — 서명 없는 사내 프로그램이라 그렇습니다).
+1. `hanil-pdf-v1.7.0.exe` 를 두 번 누릅니다(「Windows의 PC 보호」가 뜨면 **[추가 정보] → [실행]** — 서명 없는 사내 프로그램이라 그렇습니다).
 2. `%LOCALAPPDATA%\Programs\HanilPDF` 에 깔리고 창이 뜹니다. 처음 한 번 「기본 프로그램으로」를 누르면 윈도우 설정이 열립니다 →
    **.pdf 의 앱을 「한일 PDF 리더」로** 고르세요(윈도우 10·11 은 프로그램이 기본 앱을 마음대로 못 바꿉니다).
 3. 탐색기에서 PDF 를 고르고 **Alt+P**(미리 보기 창) — 쪽을 바퀴로 넘겨 봅니다. **보기 → 큰 아이콘·아주 큰 아이콘** 에서는 PDF 마다 첫 장이 그림으로 나옵니다.
@@ -62,6 +62,8 @@ PDF-XChange Editor 와 비슷한 모양의 PDF 리더·편집기입니다. 제�
 | **구성·변환(추가분)** | **머리글·바닥글**(6자리 · {n}{N}{날짜}{파일} · 한글) · **Bates 번호** · **파일 결합** · **문서 분할**(N쪽마다 ZIP) · **최적화 저장** |
 | **인쇄·보기(추가분)** | 인쇄할 쪽 고르기(모든 쪽·지금 쪽·범위 1-3,5·고른 쪽 · 주석 인쇄 여부) · **읽어 주기**(지금 쪽부터 소리로) |
 | **원래 글자 고치기** | 홈 → **글자 고치기** → 글자를 누르고 고친 뒤 Enter → 저장하면 **원래 글자를 PDF 내용에서 지우고**(같은 줄 다른 글자는 제자리) 새 글자를 **진짜 글자**(나눔고딕, 찾기·복사 됨)로 넣음 |
+| **개체 편집(원래 그림)** | 홈 → **개체 편집** → PDF 안에 원래 들어 있는 그림을 눌러 고름 → **끌어서 옮기기 · 모서리로 크기(비율 그대로, Shift 는 자유) · Delete 지우기 · Ctrl+C 복사 · Ctrl+X 잘라내기 · 화살표 조금씩**. 페이지 내용 자체가 바뀌어 다른 프로그램에서도 그대로 · Ctrl+Z 되돌리기 (폼 안에 든 그림은 아직 안 됨) |
+| **붙여넣기** | **Ctrl+V** — 캡처·복사한 그림 → 그림 · 워드·웹·이 PDF 에서 복사한 **글 → 글상자**(표준 FreeText) · 이 리더에서 복사한 도형 → 도형. 페이지 빈 곳 **오른쪽 단추 → 여기에 붙여넣기 · 여기에 글상자 · 여기에 스티커 메모 · 그림 넣기 · 고른 글자 복사/강조** |
 | **양식(F)** | 필드 만들기: **텍스트 · 확인란 · 라디오 · 드롭다운 · 목록 · 단추 · 서명 칸** (표준 AcroForm) · 양식이 있는 PDF 는 **바로 채우고 저장** |
 | **보호 → 서명** | **서명 그리기**(손글씨·도장 사진 → 흰 바탕 투명) · **내 서명** 다시 쓰기 · **인증서로 서명**(.pfx·.p12, PDF 표준 PKCS#7 — Acrobat 에서도 서명으로 보임) · **서명 검사**(서명 뒤에 바뀌었나 · 열 때 저절로) |
 | **변환 → Office** | **Word 로**(글자로 = 고칠 수 있게 / 모양 그대로 = 쪽 그림) · **Excel 로**(표를 칸으로 · 쪽마다 시트 · 숫자는 숫자) |
@@ -132,6 +134,7 @@ LANG=C.UTF-8 node test/pages-check.js /tmp/pdfs /tmp/o   # 구성(회전·삭제
 LANG=C.UTF-8 node test/chrome-check.js /tmp/pdfs         # 크롬 확장: 웹 PDF 가 이 리더로
 python3 test/make-big.py /tmp/big && LANG=C.UTF-8 node test/big-check.js /tmp/big /tmp/o   # 300·1000쪽·스캔 300쪽
 LANG=C.UTF-8 node test/host-check.js /tmp/pdfs   # 윈도우 프로그램처럼 띄워 연결부(HANIL_HOST)·두 번 눌러 연 파일·업데이트 확인
+python3 test/make-obj.py /tmp/obj && LANG=C.UTF-8 node test/objedit-check.js /tmp/obj /tmp/o   # 개체 편집(옮기기·크기·지우기·되돌리기·복사)·글 붙여넣기·오른쪽 단추 메뉴
 python3 test/make-fix.py /tmp/fix && LANG=C.UTF-8 node test/fix-check.js /tmp/fix /tmp/o   # 고친 버그(지운 쪽 남음·남의 주석·한 줄 두 칸 글자 고치기·밀린 확인 창)
 # 탐색기 미리 보기 DLL: win/preview/wintest.c 를 zig cc 로 만들어 wine 에서(썸네일·미리 보기 창·등록)
 ```
