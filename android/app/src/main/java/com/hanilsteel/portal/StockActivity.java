@@ -81,9 +81,11 @@ public class StockActivity extends BaseActivity {
         String code = getIntent().getStringExtra("code");
         if (code != null && !code.isEmpty()) onCode(code);
         else reload();
-        if (getIntent().getBooleanExtra("scan", false)) scan("자재 라벨 · 로트 · 품번 QR 을 네모 안에 맞춰 주세요", this::onCode);
+        fromHome = getIntent().getBooleanExtra("scan", false);
+        if (fromHome) scan("자재 라벨 · 로트 · 품번 QR 을 네모 안에 맞춰 주세요", this::onCode);
     }
 
+    boolean fromHome;  // 첫 화면 「QR 확인」으로 들어와 처음 찍은 것
     boolean scanned;   // 찍어서 찾은 것 — 못 찾으면 그렇다고 크게 알린다
 
     @Override
@@ -93,6 +95,39 @@ public class StockActivity extends BaseActivity {
 
     void onCode(String code) {
         String c = code.trim();
+        /*  📷 2026-12-26 사용자 「QR 찍어서 바로 입고·출고」 — 첫 화면 「QR 확인」으로 찍었을 때
+         *   · 발주서 · 업체 납품서 · 업체 라벨 · 외주 의뢰서 QR → 곧장 입고 등록 화면(수량만 넣으면 끝)
+         *   · 우리 제품 라벨(HANIL|…) → 재고 보기 · 입고 · 출고 싣기 중 고르기
+         *   권한(입고·출고 메뉴)이 없으면 예전처럼 재고만 보여 준다. */
+        if (fromHome) {
+            fromHome = false;
+            boolean inOk = tabKeys.contains("in"), outOk = tabKeys.contains("out");
+            boolean inQr = c.startsWith("HANIL-PO|") || c.startsWith("HANIL-PV") || c.startsWith("HANIL-OS|");
+            if (inQr && inOk) {
+                feedback(true);
+                startActivity(new android.content.Intent(this, InActivity.class).putExtra("code", c));
+                return;
+            }
+            if (c.startsWith("HANIL|") && (inOk || outOk)) {
+                java.util.List<String> lb = new java.util.ArrayList<>();
+                java.util.List<Runnable> go = new java.util.ArrayList<>();
+                lb.add("재고 보기");
+                go.add(() -> search(partOf(c)));
+                if (inOk) {
+                    lb.add("입고 등록");
+                    go.add(() -> startActivity(new android.content.Intent(this, InActivity.class).putExtra("code", c)));
+                }
+                if (outOk) {
+                    lb.add("출고 짐에 싣기");
+                    go.add(() -> startActivity(new android.content.Intent(this, OutActivity.class).putExtra("code", c)));
+                }
+                feedback(true);
+                new android.app.AlertDialog.Builder(this).setTitle(partOf(c))
+                        .setItems(lb.toArray(new String[0]), (d, w) -> go.get(w).run())
+                        .setNegativeButton("취소", null).show();
+                return;
+            }
+        }
         if (c.matches("^HL-\\d{6}-\\d+$")) {
             lot(c);
             return;

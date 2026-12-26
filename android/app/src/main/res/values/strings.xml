@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">한일특장 포털</string>
+    <string name="widget_desc">결재 대기 · 안 읽은 메일 수</string>
 </resources>

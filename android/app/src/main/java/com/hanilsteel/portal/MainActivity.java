@@ -137,7 +137,7 @@ public class MainActivity extends BaseActivity {
         TextView t = Ui.text(this, msg, 15, Ui.MUTE, false);
         t.setPadding(0, Ui.dp(this, 16), 0, 0);
         l.addView(t);
-        TextView v = Ui.text(this, "v" + BuildConfig.VERSION_NAME, 13, Color.parseColor("#98A1B0"), false);
+        TextView v = Ui.text(this, "v" + BuildConfig.VERSION_NAME, 13, Ui.FAINT, false);
         v.setPadding(0, Ui.dp(this, 24), 0, 0);
         l.addView(v);
         page.addView(l, Ui.fillW());
@@ -327,6 +327,9 @@ public class MainActivity extends BaseActivity {
             if ("stock".equals(Api.s(m, "key"))) stockOk = true;
         }
         page.addView(summary(name, dept), Ui.fillW());
+        outboxHolder = new FrameLayout(this);
+        page.addView(outboxHolder, Ui.fillW());
+        drawOutbox();
         //  📷 QR 찍어 자재 확인 — 자재관리를 쓸 수 있으면 「주요 업무」 첫 칸
         if (stockOk) {
             try {
@@ -343,7 +346,7 @@ public class MainActivity extends BaseActivity {
                 if (m == null || !g[0].equals(Api.s(m, "group"))) continue;
                 if (grid == null) {
                     LinearLayout card = Ui.vbox(this);
-                    card.setBackground(Ui.box(Color.WHITE, 8, Ui.LINE, this));
+                    card.setBackground(Ui.box(Ui.CARD, 8, Ui.LINE, this));
                     card.setPadding(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 6));
                     TextView h = Ui.text(this, g[1], 14, Ui.TEXT, true);
                     h.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), 0, Ui.dp(this, 2));
@@ -370,7 +373,7 @@ public class MainActivity extends BaseActivity {
         }
         tabs("home");
         TextView foot = Ui.text(this, "앱 v" + BuildConfig.VERSION_NAME + (Api.s(home, "portal").isEmpty() ? "" : " · 포털 v" + Api.s(home, "portal"))
-                + "\n" + Api.base, 12, Color.parseColor("#98A1B0"), false);
+                + "\n" + Api.base, 12, Ui.FAINT, false);
         foot.setGravity(Gravity.CENTER);
         foot.setPadding(0, Ui.dp(this, 26), 0, 0);
         page.addView(foot, Ui.fillW());
@@ -385,10 +388,73 @@ public class MainActivity extends BaseActivity {
     final Map<String, TextView> stats = new HashMap<>();
 
     /** 맨 위 요약 카드 — 이름 · 부서, 그 밑에 숫자 셋(쓸 수 있는 메뉴만) */
+    FrameLayout outboxHolder;
+
+    @Override
+    void onOutboxSent() {
+        drawOutbox();
+    }
+
+    /** 📦 폰에 넣어 둔 것(끊겼을 때 입력) — 있을 때만 첫 화면에 한 줄 */
+    void drawOutbox() {
+        if (outboxHolder == null) return;
+        outboxHolder.removeAllViews();
+        int w = Outbox.waiting(this), f = Outbox.failed(this);
+        if (w + f == 0) return;
+        LinearLayout c = Ui.hbox(this);
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        c.setBackground(Ui.box(f > 0 ? Ui.RED_BG : Ui.ORANGE_BG, 8, 0, this));
+        int p = Ui.dp(this, 14);
+        c.setPadding(p, Ui.dp(this, 12), p, Ui.dp(this, 12));
+        String t = (w > 0 ? "보낼 것 " + w + "건 — 연결되면 저절로 올라갑니다" : "")
+                + (w > 0 && f > 0 ? "\n" : "") + (f > 0 ? "포털이 받지 않은 것 " + f + "건 — 눌러서 확인" : "");
+        c.addView(Ui.text(this, t, 14, f > 0 ? Ui.RED : Ui.ORANGE, true), new LinearLayout.LayoutParams(0, -2, 1f));
+        c.addView(Ui.one(this, "›", 20, Ui.MUTE, false));
+        c.setOnClickListener(v -> outboxList());
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2);
+        lp.topMargin = Ui.dp(this, 10);
+        outboxHolder.addView(c, lp);
+    }
+
+    void outboxList() {
+        org.json.JSONArray a = Outbox.all(this);
+        if (a.length() == 0) {
+            drawOutbox();
+            return;
+        }
+        String[] items = new String[a.length()];
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            String err = o == null ? "" : o.optString("err");
+            items[i] = (o == null ? "" : o.optString("at") + "  " + o.optString("label")) + (err.isEmpty() ? "\n   보낼 차례를 기다리는 중" : "\n   ✕ " + err);
+        }
+        new AlertDialog.Builder(this).setTitle("폰에 넣어 둔 것")
+                .setItems(items, (d, i) -> {
+                    JSONObject o = a.optJSONObject(i);
+                    if (o == null) return;
+                    boolean bad = !o.optString("err").isEmpty();
+                    AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(o.optString("label"))
+                            .setMessage(bad ? "포털이 받지 않았습니다:\n" + o.optString("err") : "연결되면 저절로 올라갑니다.")
+                            .setNeutralButton("지우기", (x, y) -> confirm("지우기", "이 입력을 지웁니다. 포털에는 올라가지 않습니다.", "지우기", () -> {
+                                Outbox.remove(this, i);
+                                drawOutbox();
+                            }))
+                            .setNegativeButton("닫기", null);
+                    if (bad) b.setPositiveButton(o.optInt("code") == 409 ? "그래도 보내기" : "다시 보내기", (x, y) -> {
+                        Outbox.retry(this, i, o.optInt("code") == 409);
+                        flushOutbox();
+                        drawOutbox();
+                    });
+                    else b.setPositiveButton("지금 보내기", (x, y) -> flushOutbox());
+                    b.show();
+                })
+                .setNegativeButton("닫기", null).show();
+    }
+
     View summary(String name, String dept) {
         stats.clear();
         LinearLayout c = Ui.vbox(this);
-        c.setBackground(Ui.box(Color.WHITE, 8, Ui.LINE, this));
+        c.setBackground(Ui.box(Ui.CARD, 8, Ui.LINE, this));
         int p = Ui.dp(this, 16);
         c.setPadding(p, p, p, Ui.dp(this, 12));
         if (!dept.isEmpty()) c.addView(Ui.one(this, dept, 13, Ui.MUTE, false));
@@ -402,7 +468,7 @@ public class MainActivity extends BaseActivity {
             if (n >= 3 || !tabKeys.contains(st[0])) continue;
             if (n > 0) {
                 View sep = new View(this);
-                sep.setBackgroundColor(Color.parseColor("#EEF0F2"));
+                sep.setBackgroundColor(Ui.SEP);
                 row.addView(sep, new LinearLayout.LayoutParams(1, Ui.dp(this, 40)));
             }
             LinearLayout b = Ui.vbox(this);
@@ -413,7 +479,7 @@ public class MainActivity extends BaseActivity {
             TextView lb = Ui.one(this, st[1], 12.5f, Ui.MUTE, false);
             lb.setGravity(Gravity.CENTER);
             b.addView(lb);
-            Ui.pressable(b, Color.WHITE, 8, 0);
+            Ui.pressable(b, Ui.CARD, 8, 0);
             b.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
             String key = st[0];
             b.setOnClickListener(v -> {
@@ -428,7 +494,7 @@ public class MainActivity extends BaseActivity {
         }
         if (n > 0) {
             View line = new View(this);
-            line.setBackgroundColor(Color.parseColor("#EEF0F2"));
+            line.setBackgroundColor(Ui.SEP);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 1);
             lp.setMargins(0, Ui.dp(this, 14), 0, Ui.dp(this, 10));
             c.addView(line, lp);
@@ -449,7 +515,7 @@ public class MainActivity extends BaseActivity {
         LinearLayout t = Ui.vbox(this);
         t.setGravity(Gravity.CENTER_HORIZONTAL);
         t.setPadding(Ui.dp(this, 2), Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 10));
-        Ui.pressable(t, Color.WHITE, 8, 0);
+        Ui.pressable(t, Ui.CARD, 8, 0);
         //  아이콘 칸 — 옅은 파랑 둥근 네모(권한 없으면 회색) · 숫자 표는 칸 오른쪽 위
         FrameLayout sq = new FrameLayout(this);
         sq.setClipChildren(false);
@@ -457,18 +523,18 @@ public class MainActivity extends BaseActivity {
         View bgv = new View(this);
         android.graphics.drawable.GradientDrawable circ = new android.graphics.drawable.GradientDrawable();
         circ.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        circ.setColor(can ? Color.parseColor("#EAF1FC") : Color.parseColor("#F1F2F4"));
+        circ.setColor(can ? Ui.SOFT : Ui.OFF_BG);
         bgv.setBackground(circ);
         int S = Ui.dp(this, 50);
         sq.addView(bgv, new FrameLayout.LayoutParams(S, S, Gravity.CENTER));
         int res = Ui.iconFill(key);
         if (res == 0) res = Ui.iconRes(key);
         if (res != 0) {
-            android.widget.ImageView ic = Ui.icon(this, res, can ? Ui.ACC : Color.parseColor("#A0A6B0"), 25);
+            android.widget.ImageView ic = Ui.icon(this, res, can ? Ui.ACC : Ui.OFF_FG, 25);
             sq.addView(ic, new FrameLayout.LayoutParams(Ui.dp(this, 25), Ui.dp(this, 25), Gravity.CENTER));
         } else {
             String lb0 = Ui.clean(Api.s(m, "label"));
-            TextView mono = Ui.text(this, lb0.isEmpty() ? "·" : lb0.substring(0, 1), 17, can ? Ui.ACC : Color.parseColor("#A0A6B0"), true);
+            TextView mono = Ui.text(this, lb0.isEmpty() ? "·" : lb0.substring(0, 1), 17, can ? Ui.ACC : Ui.OFF_FG, true);
             mono.setGravity(Gravity.CENTER);
             sq.addView(mono, new FrameLayout.LayoutParams(S, S, Gravity.CENTER));
         }
@@ -479,7 +545,7 @@ public class MainActivity extends BaseActivity {
         android.graphics.drawable.GradientDrawable bdg = new android.graphics.drawable.GradientDrawable();
         bdg.setColor(Color.parseColor("#D93025"));
         bdg.setCornerRadius(Ui.dp(this, 10));
-        bdg.setStroke(Ui.dp(this, 2), Color.WHITE);
+        bdg.setStroke(Ui.dp(this, 2), Ui.CARD);
         bd.setBackground(bdg);
         bd.setVisibility(View.GONE);
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
@@ -487,7 +553,7 @@ public class MainActivity extends BaseActivity {
         badges.put(key, bd);
         t.addView(sq, new LinearLayout.LayoutParams(S + Ui.dp(this, 14), S + Ui.dp(this, 6)));
         String label = Ui.clean(Api.s(m, "label"));
-        TextView lb = Ui.one(this, label, 13, can ? Color.parseColor("#2B2F36") : Ui.MUTE, false);
+        TextView lb = Ui.one(this, label, 13, can ? Ui.LABEL : Ui.MUTE, false);
         lb.setGravity(Gravity.CENTER);
         lb.setPadding(0, Ui.dp(this, 5), 0, 0);
         t.addView(lb, Ui.fillW());
@@ -548,6 +614,8 @@ public class MainActivity extends BaseActivity {
     }
 
     void badge(String key, int n) {
+        if ("appr".equals(key)) HomeWidget.push(this, n, -1);
+        if ("mail".equals(key)) HomeWidget.push(this, -1, n);
         TextView st = stats.get(key);
         if (st != null) st.setText(n > 999 ? "999+" : String.valueOf(Math.max(0, n)));
         TextView b = badges.get(key);
@@ -589,6 +657,7 @@ public class MainActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         if (home != null) {
+            drawOutbox();
             loadBadges();
             checkUpdate();
             //  알림 설정에서 돌아왔으면 빨간 안내를 걷거나 다시 띄운다
@@ -627,18 +696,30 @@ public class MainActivity extends BaseActivity {
         acts.add(() -> {
             sp.edit().putBoolean("chatNotify", !noti).apply();
             if (noti) {
-                if (!apprNoti) ChatWatch.stop(this);
+                if (!ChatWatch.anyOn(sp)) ChatWatch.stop(this);
                 toast("쪽지 알림을 껐습니다");
             } else {
                 startChatNotify();
                 toast("쪽지 알림을 켰습니다");
             }
         });
+        boolean mailNoti = sp.getBoolean("mailNotify", true);
+        items.add(mailNoti ? "메일 알림 끄기" : "메일 알림 켜기");
+        acts.add(() -> {
+            sp.edit().putBoolean("mailNotify", !mailNoti).apply();
+            if (mailNoti) {
+                if (!ChatWatch.anyOn(sp)) ChatWatch.stop(this);
+                toast("메일 알림을 껐습니다");
+            } else {
+                startChatNotify();
+                toast("메일 알림을 켰습니다 — 메일 화면에서 고른 개인메일 · 대표메일로 옵니다");
+            }
+        });
         items.add(apprNoti ? "🔕 결재 알림 끄기" : "🔔 결재 알림 켜기");
         acts.add(() -> {
             sp.edit().putBoolean("apprNotify", !apprNoti).apply();
             if (apprNoti) {
-                if (!noti) ChatWatch.stop(this);
+                if (!ChatWatch.anyOn(sp)) ChatWatch.stop(this);
                 toast("결재 알림을 껐습니다");
             } else {
                 startChatNotify();
@@ -656,6 +737,21 @@ public class MainActivity extends BaseActivity {
             items.add("🔐 지문 로그인 켜기");
             acts.add(this::bioSetup);
         }
+        String th = sp.getString("theme", "auto");
+        items.add("화면 색 : " + ("dark".equals(th) ? "어둡게" : "light".equals(th) ? "밝게" : "폰 설정 따라"));
+        acts.add(() -> {
+            String[] keys = {"auto", "light", "dark"};
+            String[] names = {"폰 설정 따라 (자동)", "밝게", "어둡게 (밤 · 어두운 현장)"};
+            int cur = "dark".equals(th) ? 2 : "light".equals(th) ? 1 : 0;
+            new AlertDialog.Builder(this).setTitle("화면 색")
+                    .setSingleChoiceItems(names, cur, (d, w) -> {
+                        d.dismiss();
+                        if (w == cur) return;
+                        sp.edit().putString("theme", keys[w]).apply();
+                        Ui.theme(this);                    //  바뀌면 안드로이드(AppCompat)가 열린 화면을 모두 새로 그린다
+                    })
+                    .setNegativeButton("취소", null).show();
+        });
         items.add("폰의 파일 열기 (PDF · DWG · STP)");
         acts.add(() -> startActivity(new Intent(this, OpenFileActivity.class).putExtra("pick", true)));
         items.add("🔁 새 판 확인");
@@ -750,7 +846,7 @@ public class MainActivity extends BaseActivity {
     // ── 🔔 메신저 쪽지 알림 ───────────────────────────────────
     void startChatNotify() {
         SharedPreferences sp = getSharedPreferences("hanil", MODE_PRIVATE);
-        if (!sp.getBoolean("chatNotify", true) && !sp.getBoolean("apprNotify", true)) return;
+        if (!ChatWatch.anyOn(sp)) return;
         ChatWatch.channels(this);
         ChatWatch.start(this);
         if (Build.VERSION.SDK_INT >= 33

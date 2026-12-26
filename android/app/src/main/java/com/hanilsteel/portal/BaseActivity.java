@@ -84,12 +84,12 @@ public abstract class BaseActivity extends AppCompatActivity {
         top.setBackgroundColor(Ui.LINE);
         tabBar.addView(top, new LinearLayout.LayoutParams(-1, 1));
         LinearLayout row = Ui.hbox(this);
-        row.setBackgroundColor(Color.WHITE);
+        row.setBackgroundColor(Ui.CARD);
         String[][] T = {{"home", "홈"}, {"mail", "메일"}, {"appr", "결재"}, {"settings", "설정"}};
         for (String[] t : T) {
             if ((t[0].equals("mail") || t[0].equals("appr")) && !tabKeys.contains(t[0])) continue;
             boolean on = t[0].equals(active);
-            int col = on ? Ui.ACC : Color.parseColor("#7A818C");
+            int col = on ? Ui.ACC : Ui.TAB_OFF;
             LinearLayout b = Ui.vbox(this);
             b.setGravity(Gravity.CENTER);
             int ires = on && Ui.iconFill(t[0]) != 0 ? Ui.iconFill(t[0]) : Ui.iconRes(t[0]);     //  고른 탭은 채운 아이콘
@@ -147,21 +147,23 @@ public abstract class BaseActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle b) {
+        Ui.theme(this);                 //  🌙 어두운 화면 — 화면을 만들기 전에 색을 고른다
         super.onCreate(b);
         BioLock.hook(getApplication());
         Api.base(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         if (Build.VERSION.SDK_INT >= 27) {
             getWindow().setNavigationBarColor(Ui.BG);
-            WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView()).setAppearanceLightNavigationBars(true);
+            WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView()).setAppearanceLightNavigationBars(!Ui.dark);
         }
-        WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView()).setAppearanceLightStatusBars(true);   //  흰 머리띠 — 위 상태 줄 글씨를 검게
+        WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView()).setAppearanceLightStatusBars(!Ui.dark);   //  흰 머리띠 — 위 상태 줄 글씨를 검게
 
         root = Ui.vbox(this);
         root.setBackgroundColor(Ui.BG);
 
         bar = Ui.hbox(this);
-        bar.setBackgroundColor(Color.WHITE);
+        bar.setBackgroundColor(Ui.CARD);
+        getWindow().setStatusBarColor(Ui.CARD);
         bar.setMinimumHeight(Ui.dp(this, 56));
         backV = Ui.text(this, "‹", 30, Ui.TEXT, false);
         backV.setGravity(Gravity.CENTER);
@@ -239,7 +241,10 @@ public abstract class BaseActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         //  🔐 지문 로그인을 켰으면 — 앱으로 돌아올 때 잠금(로그인 화면은 스스로 묻는다)
-        if (!(this instanceof LoginActivity)) BioLock.check(this);
+        if (!(this instanceof LoginActivity)) {
+            BioLock.check(this);
+            flushOutbox();
+        }
     }
 
     boolean onBack() {
@@ -307,6 +312,9 @@ public abstract class BaseActivity extends AppCompatActivity {
                 err = new Api.Err(0, "포털이 대답하지 않습니다 — 잠시 뒤 다시 해 주세요.", null);
             } catch (java.io.IOException e) {
                 err = new Api.Err(0, "포털에 연결하지 못했습니다 — 인터넷·와이파이를 확인해 주세요.", null);
+                //  📦 연결 자체가 안 됨(보내지도 못함) — 보낼 함에 넣을 수 있다
+                err.offline = e instanceof java.net.UnknownHostException || e instanceof java.net.ConnectException
+                        || e instanceof java.net.NoRouteToHostException || e instanceof java.net.PortUnreachableException;
             } catch (Exception e) {
                 err = new Api.Err(0, "오류: " + e.getMessage(), null);
             }
@@ -331,6 +339,30 @@ public abstract class BaseActivity extends AppCompatActivity {
                 alert("잘 안 됐습니다", er.getMessage());
             });
         });
+    }
+
+    /** 📦 포털에 못 닿았으면 보낼 함에 넣고 알린다 — 넣었으면 true */
+    boolean keepOffline(Api.Err e, String path, org.json.JSONObject body, String label) {
+        if (e == null || !e.offline) return false;
+        Outbox.add(this, path, body, label);
+        alert("폰에 저장해 두었습니다", "지금은 포털에 연결되지 않습니다.\n\n「" + label + "」을(를) 폰에 넣어 두었다가 연결되면 저절로 올립니다.\n"
+                + "(첫 화면 위 「보낼 것」에서 볼 수 있습니다)");
+        return true;
+    }
+
+    /** 📦 보낼 함 올리기 — 화면이 다시 보일 때 */
+    void flushOutbox() {
+        if (Outbox.waiting(this) == 0) return;
+        Api.IO.execute(() -> {
+            int n = Outbox.flush(getApplicationContext());
+            if (n > 0) runOnUiThread(() -> {
+                toast("폰에 넣어 두었던 " + n + "건을 포털에 올렸습니다");
+                onOutboxSent();
+            });
+        });
+    }
+
+    void onOutboxSent() {
     }
 
     void needLogin(Runnable again) {

@@ -702,6 +702,10 @@ public class ProdWorkActivity extends BaseActivity {
             load();
         }, e -> {
             feedback(false);
+            if (keepOffline(e, "/api/prodwork", b, Api.s(picked, "part_no") + " 실적 양품 " + Ui.num(good) + (bad > 0 ? " · 불량 " + Ui.num(bad) : ""))) {
+                badReason = "";
+                return true;
+            }
             return false;
         });
     }

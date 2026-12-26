@@ -122,6 +122,9 @@ final class Api {
             this.body = body == null ? new JSONObject() : body;
         }
 
+        /** 포털에 아예 닿지 못했다(보내지도 못함) — 📦 보낼 함에 넣어도 두 번 들어가지 않는다 */
+        boolean offline;
+
         boolean login() {
             return code == 401;
         }

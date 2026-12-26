@@ -94,10 +94,17 @@ public class ChatWatch extends Service {
         @Override
         public void onReceive(Context c, Intent i) {
             android.content.SharedPreferences sp = c.getSharedPreferences("hanil", MODE_PRIVATE);
-            if (!sp.getBoolean("chatNotify", true) && !sp.getBoolean("apprNotify", true)) return;
+            if (!anyOn(sp)) return;
             start(c);
         }
     }
+
+    /** 쪽지 · 결재 · 메일 알림 중 하나라도 켜져 있나 */
+    static boolean anyOn(SharedPreferences sp) {
+        return sp.getBoolean("chatNotify", true) || sp.getBoolean("apprNotify", true) || sp.getBoolean("mailNotify", true);
+    }
+
+    static final String CH_MAIL = "mail";
 
     static void channels(Context c) {
         if (Build.VERSION.SDK_INT < 26) return;
@@ -114,6 +121,10 @@ public class ChatWatch extends Service {
         a.setDescription("결재할 문서가 오거나, 내가 올린 문서가 승인·반려되면 알려 드립니다");
         a.enableVibration(true);
         nm.createNotificationChannel(a);
+        NotificationChannel ml = new NotificationChannel(CH_MAIL, "새 메일", NotificationManager.IMPORTANCE_HIGH);
+        ml.setDescription("받은 편지함에 새 메일이 오면 알려 드립니다(앱 메일 화면에서 고른 개인메일 · 대표메일)");
+        ml.enableVibration(true);
+        nm.createNotificationChannel(ml);
     }
 
     @Override
@@ -190,8 +201,8 @@ public class ChatWatch extends Service {
     // ── 새 글이 왔나 ───────────────────────────────────────────
     void check() throws Exception {
         SharedPreferences hp = getSharedPreferences("hanil", MODE_PRIVATE);
-        boolean chatOn = hp.getBoolean("chatNotify", true), apprOn = hp.getBoolean("apprNotify", true);
-        if (!chatOn && !apprOn) {
+        boolean chatOn = hp.getBoolean("chatNotify", true), apprOn = hp.getBoolean("apprNotify", true), mailOn = hp.getBoolean("mailNotify", true);
+        if (!chatOn && !apprOn && !mailOn) {
             stopSelf();
             return;
         }
@@ -211,10 +222,23 @@ public class ChatWatch extends Service {
             }
         }
         if (base == null) return;
+        //  📦 폰에 넣어 둔 입력(끊겼을 때) — 포털에 닿았으니 올린다
+        if (Outbox.waiting(this) > 0) try {
+            Outbox.flush(getApplicationContext());
+        } catch (Exception ignore) {
+        }
         //  ✅ 전자결재 — 1분에 한 번(목록이 메신저보다 무겁다)
-        if (apprOn && (turn++ % 2 == 0)) {
+        int t = turn++;
+        if (apprOn && (t % 2 == 0)) {
             try {
                 checkAppr(base);
+            } catch (Exception ignore) {
+            }
+        }
+        //  ✉ 새 메일 — 2분에 한 번(메일 서버에 매번 접속하므로 가장 드물게)
+        if (mailOn && (t % 4 == 1)) {
+            try {
+                checkMail(base);
             } catch (Exception ignore) {
             }
         }
@@ -256,6 +280,74 @@ public class ChatWatch extends Service {
     }
 
     int turn;
+    static volatile boolean viewingMail;
+
+    /*  ✉ 2026-12-26 사용자 「새 메일 알림」 — 받은 편지함의 안 읽은 메일 중 **지난번보다 새 것**만 알린다.
+     *   ⚠ 포털 메일은 그 사람이 고른 계정(개인메일 · 대표메일) 하나만 읽는다 → 알림도 앱 메일 화면에서 고른 쪽.
+     *   ⚠ 처음 한 번은 기준만 잡는다(지난 메일로 알림을 쏟지 않는다). 계정을 바꾸면 기준을 새로 잡는다. */
+    void checkMail(String base) throws Exception {
+        String acct = get(base + "/api/webmail/account", base.equals(Api.LAN) ? 1500 : 5000);
+        if (acct == null) return;
+        JSONObject a = new JSONObject(acct).optJSONObject("account");
+        if (a == null) return;                         //  메일 계정이 없는 사람
+        String who = a.optString("email");
+        String body = get(base + "/api/webmail/list?box=INBOX&only=unseen", base.equals(Api.LAN) ? 1500 : 5000);
+        if (body == null) return;
+        JSONArray rows = new JSONObject(body).optJSONArray("rows");
+        if (rows == null) return;
+        HomeWidget.push(this, -1, new JSONObject(body).optInt("total", rows.length()));
+        SharedPreferences sp = getSharedPreferences("hanilMail", MODE_PRIVATE);
+        long top = sp.getLong("uid", -1);
+        boolean first = top < 0 || !who.equals(sp.getString("who", ""));
+        long max = first ? 0 : top;
+        int shown = 0;
+        java.util.List<JSONObject> fresh = new java.util.ArrayList<>();
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject m = rows.optJSONObject(i);
+            if (m == null) continue;
+            long uid = m.optLong("uid");
+            if (uid > max) max = uid;
+            if (!first && uid > top) fresh.add(m);
+        }
+        sp.edit().putLong("uid", Math.max(max, Math.max(top, 0))).putString("who", who).apply();
+        if (first || viewingMail || fresh.isEmpty()) return;
+        boolean shared = a.optBoolean("shared");
+        if (fresh.size() > 3) {
+            notifyMail(0, (shared ? "대표메일" : "새 메일") + " " + fresh.size() + "통", who, 0);
+            return;
+        }
+        for (JSONObject m : fresh) {
+            JSONObject f = m.optJSONObject("from");
+            String from = f == null ? "" : (f.optString("name").isEmpty() ? f.optString("address") : f.optString("name"));
+            notifyMail((int) (m.optLong("uid") % 100000), (shared ? "[대표] " : "") + (from.isEmpty() ? "새 메일" : from),
+                    m.optString("subject"), m.optLong("uid"));
+            if (++shown >= 3) break;
+        }
+    }
+
+    void notifyMail(int key, String title, String text, long uid) {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        Intent i = new Intent(this, MailActivity.class);
+        i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if (uid > 0) i.putExtra("uid", uid);
+        PendingIntent pi = PendingIntent.getActivity(this, 5000 + key, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new NotificationCompat.Builder(this, CH_MAIL)
+                .setSmallIcon(R.drawable.ic_stat)
+                .setColor(0xFF1E5BB8)
+                .setContentTitle(Ui.clean(title))
+                .setContentText(text)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
+                .setCategory(NotificationCompat.CATEGORY_EMAIL)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .build();
+        NotificationManagerCompat.from(this).notify(6000 + key, n);
+    }
 
     /** 결재할 문서가 새로 왔나 · 내가 올린 문서가 승인/반려됐나 */
     void checkAppr(String base) throws Exception {
@@ -287,6 +379,7 @@ public class ChatWatch extends Service {
             }
         } catch (Exception ignore) { }
         int n = mine == null ? 0 : mine.length();
+        if (mine != null) HomeWidget.push(this, n, -1);       //  🏠 홈 화면 위젯 숫자
         for (int i = 0; i < n; i++) {
             JSONObject d = mine.getJSONObject(i);
             boolean po = d.optInt("po") == 1;
