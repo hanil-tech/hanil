@@ -168,7 +168,42 @@ public class ApprActivity extends BaseActivity {
         java.util.concurrent.Future<JSONObject> fp = Api.IO.submit(() -> Api.get("/api/appr/box?tab=mine"));
         //  📤 내가 올린 문서 — 2026-12-25 사용자 「자기가 올린 결재 문서도 볼 수 있게」(포털 「기안함」 box=mine, 최근 300건)
         java.util.concurrent.Future<JSONObject> fs = Api.IO.submit(() -> Api.get("/api/appr/list?box=mine"));
+        //  🐞 2026-12-27 사용자 「완료된 전자결재 문서가 안 보여」 — 「완료」 탭은 /api/apprdoc/list 의 done 이었는데,
+        //   그 창구는 **회사 전체의 최근 400건**만 훑어 내 것을 고른다 → 조금만 지나면 내 완료 문서가 통째로 빠졌다.
+        //   ⭐ 포털 함과 같은 창구에서 **내 문서만** 받는다: 결재한 것(box=done) · 올린 것(box=mine) · 참조(box=cc), 각 최근 300건.
+        //     그중 끝난 것(완료 · 반려)만 「완료」 탭에 — 더 오래된 것은 「찾기」(기간 · 상태)로.
+        java.util.concurrent.Future<JSONObject> fd = Api.IO.submit(() -> Api.get("/api/appr/list?box=done"));
+        java.util.concurrent.Future<JSONObject> fc = Api.IO.submit(() -> Api.get("/api/appr/list?box=cc"));
         JSONObject l = Api.get("/api/apprdoc/list");
+        try {
+            java.util.Map<Integer, JSONObject> fin = new java.util.HashMap<>();
+            JSONArray[] srcs = new JSONArray[4];
+            try { srcs[0] = Api.arr(fd.get(15, java.util.concurrent.TimeUnit.SECONDS), "rows"); } catch (Exception e) { srcs[0] = new JSONArray(); }
+            try { srcs[1] = Api.arr(fs.get(15, java.util.concurrent.TimeUnit.SECONDS), "rows"); } catch (Exception e) { srcs[1] = new JSONArray(); }
+            try { srcs[2] = Api.arr(fc.get(15, java.util.concurrent.TimeUnit.SECONDS), "rows"); } catch (Exception e) { srcs[2] = new JSONArray(); }
+            srcs[3] = Api.arr(l, "done");                                    //  예전 목록에 있던 것도 빠뜨리지 않는다
+            for (JSONArray a : srcs) for (int i = 0; i < a.length(); i++) {
+                JSONObject r = a.optJSONObject(i);
+                if (r == null || r.optInt("po") == 1) continue;
+                int id = r.optInt("id");
+                if (id <= 0 || fin.containsKey(id)) continue;
+                String st = Api.s(r, "state"), stat = Api.s(r, "status");
+                boolean over = "done".equals(st) || "reject".equals(st) || "approved".equals(stat) || "rejected".equals(stat);
+                if (over) fin.put(id, r);
+            }
+            java.util.List<JSONObject> dl = new java.util.ArrayList<>(fin.values());
+            java.util.Collections.sort(dl, (x, y) -> {
+                String ax = Api.s(x, "done_at").isEmpty() ? Api.s(x, "created_at") : Api.s(x, "done_at");
+                String ay = Api.s(y, "done_at").isEmpty() ? Api.s(y, "created_at") : Api.s(y, "done_at");
+                int c = ay.compareTo(ax);
+                return c != 0 ? c : Integer.compare(y.optInt("id"), x.optInt("id"));
+            });
+            JSONArray done = new JSONArray();
+            for (JSONObject r : dl) done.put(r);
+            l.put("done", done);
+        } catch (Exception ignore) {
+            //  못 받으면 예전 「완료」 목록 그대로
+        }
         try {
             JSONArray sr = Api.arr(fs.get(15, java.util.concurrent.TimeUnit.SECONDS), "rows"), sent = new JSONArray();
             for (int i = 0; i < sr.length(); i++) {
