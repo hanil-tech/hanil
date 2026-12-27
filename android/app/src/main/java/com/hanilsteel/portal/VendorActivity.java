@@ -238,6 +238,12 @@ public class VendorActivity extends BaseActivity {
         kv(c, "메모", Api.s(b, "note"), null);
         if (c.getChildCount() <= 1) c.addView(Ui.text(this, "적어 둔 정보가 없습니다", 13.5f, Ui.MUTE, false));
 
+        //  📎 서류 — 사업자등록증 · 통장 사본(포털 거래처에 올려 둔 것을 앱 안에서 본다: PDF 는 PDF 보기, 그림은 확대 보기)
+        LinearLayout dc = card(pg, "서류");
+        docRow(dc, name, "biz", "사업자등록증", b.optBoolean("has_biz"), Api.s(b, "biz_file"));
+        Ui.add(dc, Ui.line(this), 6);
+        docRow(dc, name, "bank", "통장 사본", b.optBoolean("has_bank"), Api.s(b, "bank_file"));
+
         //  담당자
         JSONArray cs = b.optJSONArray("contacts");
         LinearLayout pc = card(pg, "담당자" + (cs != null && cs.length() > 0 ? " " + cs.length() + "명" : ""));
@@ -364,6 +370,33 @@ public class VendorActivity extends BaseActivity {
         TextView web = Ui.button(this, "포털 거래처 화면에서 보기 · 고치기", false, v -> openWeb("/customers?name=" + Api.enc(name)));
         Ui.add(pg, web, 14);
         return sv;
+    }
+
+    //  서류 한 줄 — 있으면 누르면 열림, 없으면 「올린 것 없음」
+    void docRow(LinearLayout c, String cust, String kind, String label, boolean has, String tail) {
+        String ext = "";
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\.(pdf|png|jpe?g|gif|webp)$", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(tail == null ? "" : tail);
+        if (m.find()) ext = m.group().toLowerCase(java.util.Locale.ROOT);
+        if (has && ext.isEmpty()) ext = ".pdf";
+        boolean pdf = ext.equals(".pdf");
+        LinearLayout r = Ui.hbox(this);
+        int p = Ui.dp(this, 10);
+        r.setPadding(0, p, 0, p);
+        r.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        r.addView(Ui.tag(this, !has ? "없음" : pdf ? "PDF" : "그림", !has ? Ui.MUTE : pdf ? Ui.RED : Ui.ACC, !has ? Ui.CARD : pdf ? Ui.RED_BG : Ui.ACC_BG));
+        TextView t = Ui.one(this, label, 15, has ? Ui.TEXT : Ui.MUTE, has);
+        t.setPadding(Ui.dp(this, 10), 0, 0, 0);
+        r.addView(t, Ui.weight(1));
+        if (has) {
+            r.addView(Ui.text(this, "보기 ›", 14, Ui.ACC, true));
+            final String fn = cust + " " + label + ext;
+            final String path = "/api/customers/file?name=" + Api.enc(cust) + "&kind=" + kind;
+            Ui.pressable(r, Ui.CARD, 8, 0);
+            r.setOnClickListener(v -> openFile(path, fn));
+        } else {
+            r.addView(Ui.text(this, "올린 것 없음", 13, Ui.MUTE, false));
+        }
+        c.addView(r, Ui.fillW());
     }
 
     LinearLayout card(LinearLayout pg, String title) {
