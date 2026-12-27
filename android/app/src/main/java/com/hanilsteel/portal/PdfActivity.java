@@ -52,7 +52,18 @@ public class PdfActivity extends BaseActivity {
         ws.setBuiltInZoomControls(true);
         ws.setDisplayZoomControls(false);
         wv.setBackgroundColor(0xFF525659);
-        wv.setWebViewClient(new WebViewClient());
+        //  🐞 2026-12-27 「도면을 확인 못 해」 — 틀(빈 화면)이 300ms 안에 안 뜨면(첫 WebView 는 1초 넘게 걸리기도)
+        //   먼저 그린 쪽을 넣는 명령이 **허공에 사라져** 한 장짜리 도면은 끝내 안 보이고 「쪽을 그리는 중…」만 남았다.
+        //   ⭐ 틀이 다 뜬 뒤에 넣는다 — 그 전에 그린 쪽은 모아 두었다가 한꺼번에.
+        wv.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (shellLoaded) return;
+                shellLoaded = true;
+                for (String js : pendingJs) wv.evaluateJavascript(js, null);
+                pendingJs.clear();
+            }
+        });
         setBody(wv);
         addAction("⤓", v -> {
             File f = file;
@@ -72,6 +83,13 @@ public class PdfActivity extends BaseActivity {
     }
 
     File file;
+    boolean shellLoaded;                                     //  UI 줄에서만 만진다
+    final java.util.ArrayList<String> pendingJs = new java.util.ArrayList<>();
+
+    void js(String code) {                                   //  UI 줄에서 부른다
+        if (shellLoaded) wv.evaluateJavascript(code, null);
+        else pendingJs.add(code);
+    }
 
     void render(File f) {
         File dir = new File(getCacheDir(), "pdfpages");
@@ -83,13 +101,14 @@ public class PdfActivity extends BaseActivity {
                 + "#m{color:#fff;font-family:sans-serif;padding:16px}</style></head><body><div id=p></div><div id=m>쪽을 그리는 중…</div>"
                 + "<script>function add(u){var i=new Image();i.src=u;document.getElementById('p').appendChild(i)}"
                 + "function msg(t){document.getElementById('m').textContent=t}</script></body></html>";
+        shellLoaded = false;
+        pendingJs.clear();
         wv.loadDataWithBaseURL("file://" + dir.getAbsolutePath() + "/", shell, "text/html", "utf-8", null);
         Api.IO.execute(() -> {
             try (ParcelFileDescriptor pfd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
                  PdfRenderer pr = new PdfRenderer(pfd)) {
                 int n = pr.getPageCount();
                 runOnUiThread(() -> setTitles(getIntent().getStringExtra("name"), n + "쪽 · 두 손가락으로 크게"));
-                Thread.sleep(300);       //  틀이 먼저 뜨게
                 for (int i = 0; i < n && !gone; i++) {
                     try (PdfRenderer.Page pg = pr.openPage(i)) {
                         //  ⭐ 도면은 크게 볼 일이 많다 — 화면 너비의 2.5배(최대 3000px)로 그린다
@@ -109,13 +128,13 @@ public class PdfActivity extends BaseActivity {
                         }
                         bm.recycle();
                         final String u = out.getName() + "?t=" + System.currentTimeMillis();
-                        runOnUiThread(() -> wv.evaluateJavascript("add(" + JSONObject.quote(u) + ")", null));
+                        runOnUiThread(() -> js("add(" + JSONObject.quote(u) + ")"));
                     }
                 }
-                runOnUiThread(() -> wv.evaluateJavascript("msg('')", null));
+                runOnUiThread(() -> js("msg('')"));
             } catch (Throwable e) {
-                runOnUiThread(() -> wv.evaluateJavascript("msg(" + JSONObject.quote("PDF 를 그리지 못했습니다: " + e.getMessage()
-                        + " — 위 ⤓ 단추로 폰의 다른 앱에서 열어 보세요.") + ")", null));
+                runOnUiThread(() -> js("msg(" + JSONObject.quote("PDF 를 그리지 못했습니다: " + e.getMessage()
+                        + " — 위 ⤓ 단추로 폰의 다른 앱에서 열어 보세요.") + ")"));
             }
         });
     }

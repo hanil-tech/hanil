@@ -72,7 +72,8 @@ public class Viewer3dActivity extends Activity {
         new Thread(() -> {
             HttpURLConnection c = null;
             try {
-                String portal = portalViewer(url, name, ua);
+                //  🐞 2026-12-27 DXF 는 포털에 깔린 예전 뷰어로는 안 열린다(앱 안 뷰어에서 고침) — DXF 는 늘 앱 안에서
+                String portal = name.toLowerCase(java.util.Locale.ROOT).endsWith(".dxf") ? null : portalViewer(url, name, ua);
                 if (portal != null) {
                     from.runOnUiThread(() -> from.startActivity(new Intent(from, Viewer3dActivity.class).putExtra("name", name).putExtra("portal", portal)));
                     return;
@@ -90,7 +91,11 @@ public class Viewer3dActivity extends Activity {
                 String ck = CookieManager.getInstance().getCookie(url);
                 if (ck != null) c.setRequestProperty("Cookie", ck);
                 if (ua != null) c.setRequestProperty("User-Agent", ua);
-                if (c.getResponseCode() != 200) throw new Exception("HTTP " + c.getResponseCode());
+                int rc = c.getResponseCode();
+                if (rc == 401) throw new Exception("로그인이 풀렸습니다 — 다시 로그인해 주세요");
+                if (rc == 403) throw new Exception("이 도면을 볼 권한이 없습니다(포털 도면 권한)");
+                if (rc == 404) throw new Exception("포털에 파일이 없습니다(지워졌거나 옮겨짐)");
+                if (rc != 200) throw new Exception("포털 응답 " + rc);
                 try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(f)) {
                     byte[] buf = new byte[65536];
                     int r;
