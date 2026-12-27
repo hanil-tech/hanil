@@ -32,7 +32,7 @@ final class Ui {
         static final int ms_mail = com.hanilsteel.portal.R.drawable.ms_mail, ms_approval = com.hanilsteel.portal.R.drawable.ms_approval,
                 ms_inventory_2 = com.hanilsteel.portal.R.drawable.ms_inventory_2, ms_move_to_inbox = com.hanilsteel.portal.R.drawable.ms_move_to_inbox,
                 ms_local_shipping = com.hanilsteel.portal.R.drawable.ms_local_shipping, ms_search = com.hanilsteel.portal.R.drawable.ms_search,
-                ms_architecture = com.hanilsteel.portal.R.drawable.ms_architecture, ms_edit_note = com.hanilsteel.portal.R.drawable.ms_edit_note,
+                ms_architecture = com.hanilsteel.portal.R.drawable.ms_architecture, ms_edit_note = com.hanilsteel.portal.R.drawable.ms_edit_note, ms_domain = com.hanilsteel.portal.R.drawable.ms_domain,
                 ms_factory = com.hanilsteel.portal.R.drawable.ms_factory, ms_trending_up = com.hanilsteel.portal.R.drawable.ms_trending_up,
                 ms_shopping_cart = com.hanilsteel.portal.R.drawable.ms_shopping_cart, ms_chat = com.hanilsteel.portal.R.drawable.ms_chat,
                 ms_language = com.hanilsteel.portal.R.drawable.ms_language, ms_contact_page = com.hanilsteel.portal.R.drawable.ms_contact_page,
@@ -169,6 +169,7 @@ final class Ui {
             case "chat": return R_.ms_chat;
             case "portal": return R_.ms_language;
             case "namecard": return R_.ms_contact_page;
+            case "vendor": return R_.ms_domain;
             case "⟳": return R_.ms_refresh;
             case "⋮": return R_.ms_more_vert;
             case "⤓": return R_.ms_download;
@@ -198,6 +199,7 @@ final class Ui {
             case "chat": return com.hanilsteel.portal.R.drawable.msf_chat;
             case "portal": return com.hanilsteel.portal.R.drawable.msf_language;
             case "namecard": return com.hanilsteel.portal.R.drawable.msf_contact_page;
+            case "vendor": return com.hanilsteel.portal.R.drawable.msf_domain;
             case "qr": return com.hanilsteel.portal.R.drawable.msf_qr_code_scanner;
             case "home": return com.hanilsteel.portal.R.drawable.msf_home;
             case "settings": return com.hanilsteel.portal.R.drawable.msf_settings;

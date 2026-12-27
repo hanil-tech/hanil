@@ -112,3 +112,8 @@ v2.0 부터 포털 화면을 띄우지 않고, **포털의 자료(JSON)를 받�
 - 결재 화면 위 「작성」 → 서식 고르기(최근 쓴 서식 · 분류 · 찾기) → 칸 채우기 → 첨부(파일 · 사진 찍기) → 결재선(기본 결재선 + 더하기 · 빼기 · 순서 · 역할) → 미리보기 · 임시저장 · 상신 (ApprWriteActivity.java).
 - 포털 API: `GET /api/appr/forms` · `/api/appr/recent` · `/api/appr/users` · `/api/appr/line`, `POST /api/appr/file`(첨부) · `/api/appr/preview` · `/api/appr`({kind, title, values, body_text, files, steps, amount, draft}).
 - 칸 종류: 글 · 숫자 · 날짜 · 기간(「d1 ~ d2 (N일 M박)」) · 고르기 · 체크(예/아니오) · 표(JSON 2차 배열, 서식의 auto 곱셈 · sum 합계를 앱이 채움) · 긴 글 · 머리. 사진 칸 · 출장비 계산 칸은 PC 포털에서.
+
+## v2.0.147 (2026-12-27) — 거래처 조회
+- 첫 화면 「거래처 조회」(VendorActivity) — 포털 거래처 권한(customers2 · billing)이 있으면 저절로 보임(포털 앱 메뉴 조각에 vendor 가 없어도 앱이 /api/my-perms 로 판단).
+- 목록 `/api/customers`(찾기: 상호 · 사업자번호 · 대표자 · 담당자 · 전화) · 자세히 `/api/customers/profile?name=`(기본 정보 · 담당자 전화/문자/메일 · 세금계산서 거래 · 계좌 · 통장 입출금 · 품목 단가 · 자금 계획 · 연락 기록 · 견적).
+- 보기만 — 고치기는 포털. `appmenu/appmenu-route.js` 에도 vendor 칸 추가(auto).

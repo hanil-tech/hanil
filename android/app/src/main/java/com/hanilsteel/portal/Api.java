@@ -242,6 +242,19 @@ final class Api {
         return j;
     }
 
+    /** 목록(JSON 배열)을 그대로 주는 주소용 — 예: /api/customers */
+    static org.json.JSONArray getArr(String path) throws Exception {
+        Res r = send("GET", path, null, null, 30000);
+        check(r);
+        try {
+            return new org.json.JSONArray(r.text);
+        } catch (Exception e) {
+            JSONObject j = r.json();
+            org.json.JSONArray a = j.optJSONArray("rows");
+            return a == null ? new org.json.JSONArray() : a;
+        }
+    }
+
     static JSONObject get(String path) throws Exception {
         return check(send("GET", path, null, null, 20000));
     }

@@ -574,11 +574,26 @@ public class MainActivity extends BaseActivity {
         try {
             JSONArray m = h.optJSONArray("menus");
             if (m == null) return;
-            for (int i = 0; i < m.length(); i++) if ("namecard".equals(m.optJSONObject(i).optString("key"))) return;
+            boolean hasCard = false, hasVendor = false;
+            for (int i = 0; i < m.length(); i++) {
+                String k = m.optJSONObject(i).optString("key");
+                if ("namecard".equals(k)) hasCard = true;
+                if ("vendor".equals(k)) hasVendor = true;
+            }
+            if (hasCard && hasVendor) return;
             JSONObject p = Api.get("/api/my-perms");
-            String lv = p.optJSONObject("levels") == null ? "" : p.optJSONObject("levels").optString("namecard", "");
-            if (!p.optBoolean("isAdmin") && (lv.isEmpty() || "none".equals(lv))) return;
-            m.put(new JSONObject().put("key", "namecard").put("label", "명함 등록").put("icon", "📇").put("group", "sub").put("can", true));
+            JSONObject lvs = p.optJSONObject("levels");
+            boolean admin = p.optBoolean("isAdmin");
+            java.util.function.Predicate<String> ok = k -> {
+                String lv = lvs == null ? "" : lvs.optString(k, "");
+                return !lv.isEmpty() && !"none".equals(lv);
+            };
+            if (!hasCard && (admin || ok.test("namecard")))
+                m.put(new JSONObject().put("key", "namecard").put("label", "명함 등록").put("icon", "📇").put("group", "sub").put("can", true));
+            //  🏢 2026-12-27 「거래처 정보 조회」 — 포털 거래처 권한(거래처 관리 · 청구/거래)이 있으면 저절로
+            //   (포털 앱 메뉴 조각이 vendor 를 아직 모르는 판이어도 보이게 — 조각을 올리면 거기 설정을 따른다)
+            if (!hasVendor && (admin || ok.test("customers2") || ok.test("billing")))
+                m.put(new JSONObject().put("key", "vendor").put("label", "거래처 조회").put("icon", "🏢").put("group", "sub").put("can", true));
         } catch (Exception ignore) {
         }
     }
@@ -602,6 +617,7 @@ public class MainActivity extends BaseActivity {
             case "prodwork": c = ProdWorkActivity.class; break;
             case "appr": c = ApprActivity.class; break;
             case "namecard": c = NameCardActivity.class; break;
+            case "vendor": c = VendorActivity.class; break;
             case "sales":
             case "purchase":
                 startActivity(new Intent(this, TradeActivity.class).putExtra("kind", key));
