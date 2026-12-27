@@ -133,6 +133,18 @@ public class LoginActivity extends BaseActivity {
 
     void bio() {
         say("");
+        //  방금 잠금 덮개에서 지문으로 확인했으면 다시 묻지 않는다
+        if (BioLock.recent()) {
+            try {
+                String[] x = BioLogin.load(this);
+                id.setText(x[0]);
+                viaBio = true;
+                login(x[0], x[1], true);
+                return;
+            } catch (Exception ignore) {
+                //  못 읽으면 예전처럼 지문을 묻는다
+            }
+        }
         BioLogin.ask(this, (u, p) -> {
             id.setText(u);
             viaBio = true;

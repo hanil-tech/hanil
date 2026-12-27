@@ -72,9 +72,31 @@ final class BioLock {
         });
     }
 
+    static long okAt;              //  마지막으로 본인 확인(지문 · 비밀번호)이 된 때
+
     static void unlock() {
         unlocked = true;
         bgAt = SystemClock.elapsedRealtime();
+        okAt = bgAt;
+    }
+
+    /*  🐞 2026-12-27 사용자 「지문으로 열기 하면 다시 지문으로 열기라고 나와」
+     *   ⚠ 앱을 열면 ① 잠금 덮개가 지문을 묻고 → 풀리자마자 첫 화면이 포털에 묻는데, 포털 로그인이 만료돼 있으면
+     *     ② 로그인 화면이 **또** 지문을 물었다. 같은 사람을 방금 확인했는데 두 번.
+     *   ⭐ 방금(2분 안) 지문으로 연 것이면 로그인 화면은 묻지 않고 잠가 둔 아이디 · 비밀번호로 곧장 로그인한다. */
+    static final java.util.List<Runnable> afterOpen = new java.util.ArrayList<>();
+
+    /** 잠금 덮개가 아직 안 풀렸나 — 풀린 뒤에 할 일은 after() 로 미룬다 */
+    static boolean locked(android.content.Context c) {
+        return !unlocked && BioLogin.on(c);
+    }
+
+    static void after(Runnable r) {
+        afterOpen.add(r);
+    }
+
+    static boolean recent() {
+        return okAt > 0 && SystemClock.elapsedRealtime() - okAt < 120_000;
     }
 
     /** 화면이 앞에 올 때마다 — 잠가야 하면 덮개를 씌우고 지문을 묻는다, 풀렸으면 덮개를 걷는다 */
@@ -144,6 +166,10 @@ final class BioLock {
         unlock();
         View c = top.findViewWithTag("bioLock");
         if (c != null) top.removeView(c);
+        //  잠긴 동안 미뤄 둔 일(로그인 만료 → 로그인 화면 등)을 이제 한다
+        java.util.List<Runnable> todo = new java.util.ArrayList<>(afterOpen);
+        afterOpen.clear();
+        for (Runnable r : todo) top.post(r);
     }
 
     static void ask(FragmentActivity a, ViewGroup top) {

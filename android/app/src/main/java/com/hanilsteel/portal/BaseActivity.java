@@ -365,9 +365,22 @@ public abstract class BaseActivity extends AppCompatActivity {
     void onOutboxSent() {
     }
 
+    boolean loginQueued;
+
     void needLogin(Runnable again) {
         retryAfterLogin = again;
         if (loginOpen) return;
+        //  🔐 잠금 덮개가 지문을 묻는 중이면 — 로그인 화면은 풀린 뒤에(지문을 두 번 묻지 않게, BioLock.recent)
+        if (!(this instanceof LoginActivity) && BioLock.locked(this)) {
+            if (!loginQueued) {
+                loginQueued = true;
+                BioLock.after(() -> {
+                    loginQueued = false;
+                    if (!isFinishing() && !isDestroyed()) needLogin(retryAfterLogin);
+                });
+            }
+            return;
+        }
         loginOpen = true;
         loginLauncher.launch(new Intent(this, LoginActivity.class));
     }
