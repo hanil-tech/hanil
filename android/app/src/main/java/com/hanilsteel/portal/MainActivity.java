@@ -100,6 +100,10 @@ public class MainActivity extends BaseActivity {
             i.removeExtra("settings");
             if (home != null) page.post(this::menu);
         }
+        if (i.getBooleanExtra("apprList", false)) {      //  📌 폰 위 「결재할 문서 N건」을 눌렀다 → 결재 목록
+            i.removeExtra("apprList");
+            pendingDoc = APPR_LIST;
+        }
         int doc = i.getIntExtra("doc", 0);
         if (doc != 0) {
             pendingDoc = doc;
@@ -116,7 +120,7 @@ public class MainActivity extends BaseActivity {
         super.onNewIntent(intent);
         takePath(intent);
         if (pendingDoc != 0 && home != null) {
-            startActivity(new Intent(this, ApprActivity.class).putExtra("doc", pendingDoc));
+            openPendingDoc();
             pendingDoc = 0;
         }
         if (pendingPath != null && home != null) {
@@ -212,7 +216,7 @@ public class MainActivity extends BaseActivity {
             String myName = Api.s(h.optJSONObject("user"), "name");
             if (!myName.isEmpty()) getSharedPreferences("hanil", MODE_PRIVATE).edit().putString("myName", myName).apply();
             if (pendingDoc != 0) {
-                startActivity(new Intent(this, ApprActivity.class).putExtra("doc", pendingDoc));
+                openPendingDoc();
                 pendingDoc = 0;
             }
             draw();
@@ -293,6 +297,28 @@ public class MainActivity extends BaseActivity {
             LinearLayout.LayoutParams np = Ui.fillW();
             np.setMargins(Ui.dp(this, 5), 0, Ui.dp(this, 5), Ui.dp(this, 14));
             page.addView(nc, np);
+        }
+        //  🔋 알림은 켜졌는데 배터리 절전이 앱을 막고 있으면 — 화면이 꺼진 동안 결재 알림이 늦거나 안 온다(2026-12-28)
+        //   ⚠ 예전엔 처음 한 번만 물었다. 「나중에」를 누른 분은 다시 알 길이 없었다 → 닫으면 7일 뒤 다시 보인다.
+        else if (getSharedPreferences("hanil", MODE_PRIVATE).getBoolean("apprNotify", true) && !batteryOk()
+                && System.currentTimeMillis() - getSharedPreferences("hanil", MODE_PRIVATE).getLong("batteryHideAt", 0) > 7L * 86400_000L) {
+            LinearLayout bc0 = Ui.card(this);
+            bc0.setBackground(Ui.box(Ui.ACC_BG, 14, Ui.ACC, this));
+            bc0.addView(Ui.text(this, "🔋 결재 알림을 제때 받으려면", 16, Ui.ACC, true));
+            bc0.addView(Ui.text(this, "폰 절전 기능이 이 앱을 재우고 있어, 화면이 꺼져 있을 때 결재 알림이 늦거나 안 올 수 있습니다.\n아래 단추 → 「허용」(또는 배터리 「제한 없음」)을 눌러 주세요. 배터리는 거의 쓰지 않습니다.", 13.5f, Ui.TEXT, false));
+            LinearLayout br = Ui.hbox(this);
+            br.addView(Ui.button(this, "🔋 허용하러 가기", true, v -> openBatterySettings()), Ui.weight(1));
+            TextView later = Ui.button(this, "닫기", false, v -> {
+                getSharedPreferences("hanil", MODE_PRIVATE).edit().putLong("batteryHideAt", System.currentTimeMillis()).apply();
+                draw();
+            });
+            LinearLayout.LayoutParams lp0 = new LinearLayout.LayoutParams(-2, -2);
+            lp0.setMargins(Ui.dp(this, 8), 0, 0, 0);
+            br.addView(later, lp0);
+            Ui.add(bc0, br, 10);
+            LinearLayout.LayoutParams np0 = Ui.fillW();
+            np0.setMargins(Ui.dp(this, 5), 0, Ui.dp(this, 5), Ui.dp(this, 14));
+            page.addView(bc0, np0);
         }
         //  🔐 지문 로그인 권하기 — 로그인 유지 때문에 로그인 화면을 못 보는 분이 많다(2026-12-21 「로그인 화면이 안 떠」)
         SharedPreferences bsp = getSharedPreferences(BioLogin.PREF, MODE_PRIVATE);
@@ -629,8 +655,19 @@ public class MainActivity extends BaseActivity {
         else toast("이 앱 판에는 아직 없는 메뉴입니다 — 앱을 새 판으로 올려 주세요");
     }
 
+    static final int APPR_LIST = Integer.MIN_VALUE;
+
+    void openPendingDoc() {
+        Intent ai = new Intent(this, ApprActivity.class);
+        if (pendingDoc != APPR_LIST) ai.putExtra("doc", pendingDoc);
+        startActivity(ai);
+    }
+
     void badge(String key, int n) {
-        if ("appr".equals(key)) HomeWidget.push(this, n, -1);
+        if ("appr".equals(key)) {
+            HomeWidget.push(this, n, -1);
+            ChatWatch.showCount(this, n, null);      //  📌 폰 위 표시도 같은 숫자로(0 이면 걷힘)
+        }
         if ("mail".equals(key)) HomeWidget.push(this, -1, n);
         TextView st = stats.get(key);
         if (st != null) st.setText(n > 999 ? "999+" : String.valueOf(Math.max(0, n)));
@@ -678,15 +715,19 @@ public class MainActivity extends BaseActivity {
             checkUpdate();
             //  알림 설정에서 돌아왔으면 빨간 안내를 걷거나 다시 띄운다
             boolean ok = notiOk();
-            if (ok != lastNotiOk) {
+            boolean bat = batteryOk();
+            if (ok != lastNotiOk || bat != lastBatOk) {
+                boolean wasOk = lastNotiOk;
                 lastNotiOk = ok;
+                lastBatOk = bat;
                 draw();
-                if (ok) startChatNotify();
+                if (ok && !wasOk) startChatNotify();
+                if (bat) ChatWatch.start(this);      //  허용하고 돌아왔으면 감시를 곧바로 다시 세운다
             }
         }
     }
 
-    boolean lastNotiOk = true;
+    boolean lastNotiOk = true, lastBatOk = true;
 
     // ── ⋮ 메뉴 ───────────────────────────────────────────────
     @Override
@@ -807,6 +848,26 @@ public class MainActivity extends BaseActivity {
             return true;
         } catch (Exception e) {
             return true;
+        }
+    }
+
+    boolean batteryOk() {
+        try {
+            return ((android.os.PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    void openBatterySettings() {
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception ignore) {
+                startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            }
         }
     }
 

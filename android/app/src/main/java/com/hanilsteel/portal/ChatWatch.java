@@ -42,6 +42,16 @@ public class ChatWatch extends Service {
     static final String CH_RUN = "watch";       //  「알림 받는 중」(조용히)
     static final String CH_APPR = "appr";       //  ✅ 결재할 문서가 왔다 · 내 문서가 끝났다
     static final int ID_RUN = 1;
+    static final String CH_COUNT = "apprcount";   //  📌 「결재할 문서 N건」 — 폰 위(상태 표시줄)에 늘 떠 있는 표시(소리 없음)
+    static final int ID_COUNT = 2;
+
+    //  ⭐ 서비스 없이 한 번만 보는 길(아래 checkOnce) — 그때는 stopSelf 같은 서비스 일을 하지 않는다
+    boolean oneShot;
+
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(base);
+    }
     static final long EVERY = 30_000;
 
     //  앱 화면이 메신저를 보고 있으면 알림을 띄우지 않는다(이미 보고 있다)
@@ -51,21 +61,40 @@ public class ChatWatch extends Service {
     HandlerThread th;
     Handler h;
 
-    static void start(Context c) {
+    /** 감시를 켠다 — 돌고 있거나 켰으면 true, 안드로이드가 막았으면 false */
+    static boolean start(Context c) {
         ChatWatch w = running;
         if (w != null && w.h != null) {
             //  이미 돌고 있으면 깨워서 한 번 보게만 한다(뒤에서 서비스를 또 켜는 것은 안드로이드가 막을 수 있다)
             w.h.removeCallbacks(w.loop);
             w.h.post(w.loop);
             arm(c);
-            return;
-        }
-        try {
-            ContextCompat.startForegroundService(c, new Intent(c, ChatWatch.class));
-        } catch (Exception e) {
-            //  안드로이드가 지금은 못 띄우게 하면(뒤에서 켜기 제한) 다음 알람 때 다시 한다
+            return true;
         }
         arm(c);
+        try {
+            ContextCompat.startForegroundService(c, new Intent(c, ChatWatch.class));
+            return true;
+        } catch (Exception e) {
+            //  안드로이드 12+ 는 뒤에서 서비스 켜기를 막는다(배터리 「제한 없음」이 아니면) — 알람 쪽이 checkOnce 로 대신 본다
+            return false;
+        }
+    }
+
+    /*  🐞 2026-12-28 사용자 「전자결재가 오면 핸드폰으로 알람이 오게 해 줘」
+     *   ⚠⚠ 폰이 서비스를 죽인 뒤(삼성 · 안드로이드 12+ 절전) 5분 알람이 서비스를 다시 켜려 해도 **안드로이드가 막는다** —
+     *     그러면 앱을 다시 열 때까지 결재 확인이 **아예 멈췄다**(알림이 안 오던 까닭).
+     *   ⭐ 막히면 알람이 받은 그 자리에서 **서비스 없이 한 번** 결재 · 메일 · 쪽지를 보고 알림을 띄운다. */
+    static void checkOnce(Context c) {
+        try {
+            ChatWatch w = new ChatWatch();
+            w.attachBaseContext(c.getApplicationContext());
+            w.oneShot = true;
+            channels(w);
+            w.check();
+        } catch (Throwable ignore) {
+            //  못 봐도 다음 알람에 다시
+        }
     }
 
     //  🔕 끄기(앱 ⋮ 메뉴) — 알림 받는 중 표시도 함께 내린다
@@ -95,7 +124,15 @@ public class ChatWatch extends Service {
         public void onReceive(Context c, Intent i) {
             android.content.SharedPreferences sp = c.getSharedPreferences("hanil", MODE_PRIVATE);
             if (!anyOn(sp)) return;
-            start(c);
+            if (start(c)) return;
+            final PendingResult pr = goAsync();
+            new Thread(() -> {
+                try {
+                    checkOnce(c);
+                } finally {
+                    pr.finish();
+                }
+            }).start();
         }
     }
 
@@ -125,6 +162,10 @@ public class ChatWatch extends Service {
         ml.setDescription("받은 편지함에 새 메일이 오면 알려 드립니다(앱 메일 화면에서 고른 개인메일 · 대표메일)");
         ml.enableVibration(true);
         nm.createNotificationChannel(ml);
+        NotificationChannel cc = new NotificationChannel(CH_COUNT, "결재 대기 표시", NotificationManager.IMPORTANCE_LOW);
+        cc.setDescription("결재할 문서가 남아 있는 동안 폰 맨 위에 「결재할 문서 N건」을 띄워 둡니다(소리 없음)");
+        cc.setShowBadge(true);
+        nm.createNotificationChannel(cc);
     }
 
     @Override
@@ -203,7 +244,7 @@ public class ChatWatch extends Service {
         SharedPreferences hp = getSharedPreferences("hanil", MODE_PRIVATE);
         boolean chatOn = hp.getBoolean("chatNotify", true), apprOn = hp.getBoolean("apprNotify", true), mailOn = hp.getBoolean("mailNotify", true);
         if (!chatOn && !apprOn && !mailOn) {
-            stopSelf();
+            if (!oneShot) stopSelf();
             return;
         }
         /*  🐞 2026-12-24 사용자 「결재 올라오면 핸드폰 알람이 안 떠」
@@ -229,14 +270,14 @@ public class ChatWatch extends Service {
         }
         //  ✅ 전자결재 — 1분에 한 번(목록이 메신저보다 무겁다)
         int t = turn++;
-        if (apprOn && (t % 2 == 0)) {
+        if (apprOn && (oneShot || t % 2 == 0)) {
             try {
                 checkAppr(base);
             } catch (Exception ignore) {
             }
         }
         //  ✉ 새 메일 — 2분에 한 번(메일 서버에 매번 접속하므로 가장 드물게)
-        if (mailOn && (t % 4 == 1)) {
+        if (mailOn && (oneShot || t % 4 == 1)) {
             try {
                 checkMail(base);
             } catch (Exception ignore) {
@@ -379,7 +420,12 @@ public class ChatWatch extends Service {
             }
         } catch (Exception ignore) { }
         int n = mine == null ? 0 : mine.length();
-        if (mine != null) HomeWidget.push(this, n, -1);       //  🏠 홈 화면 위젯 숫자
+        if (mine != null) {
+            HomeWidget.push(this, n, -1);       //  🏠 홈 화면 위젯 숫자
+            String firsts = "";
+            for (int i = 0; i < Math.min(3, n); i++) firsts += (i > 0 ? "\n" : "") + "· " + mine.getJSONObject(i).optString("title");
+            showCount(this, n, firsts);         //  📌 폰 위 「결재할 문서 N건」
+        }
         for (int i = 0; i < n; i++) {
             JSONObject d = mine.getJSONObject(i);
             boolean po = d.optInt("po") == 1;
@@ -418,6 +464,53 @@ public class ChatWatch extends Service {
     }
 
     static volatile boolean viewingAppr;
+
+    /** 📌 폰 맨 위(상태 표시줄)에 「결재할 문서 N건」을 띄워 둔다 — 0건이면 걷는다. 앱 아이콘 숫자도 이것으로. */
+    static volatile int lastCountN = -1;
+    static volatile String lastCountLines;
+
+    static void showCount(Context c, int n, String lines) {
+        try {
+            NotificationManagerCompat nm = NotificationManagerCompat.from(c);
+            boolean on = c.getSharedPreferences("hanil", MODE_PRIVATE).getBoolean("apprNotify", true);
+            if (n <= 0 || !on) {
+                nm.cancel(ID_COUNT);
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= 33
+                    && c.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+            channels(c);
+            Intent i = new Intent(c, MainActivity.class);
+            i.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            i.putExtra("apprList", true);
+            PendingIntent pi = PendingIntent.getActivity(c, 2999, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            //  첫 화면 숫자(제목 모름)로 고칠 때는 — 건수가 같으면 서비스가 적어 둔 제목 줄을 그대로 둔다
+            if (lines == null) lines = (n == lastCountN && lastCountLines != null) ? lastCountLines : "";
+            lastCountN = n;
+            lastCountLines = lines;
+            String body = lines;
+            Notification nt = new NotificationCompat.Builder(c, CH_COUNT)
+                    .setSmallIcon(R.drawable.ic_stat)
+                    .setColor(0xFF1E5BB8)
+                    .setContentTitle("✍ 결재할 문서 " + n + "건")
+                    .setContentText(body.isEmpty() ? "눌러서 결재하러 가기" : body.replace("\n", "  "))
+                    .setStyle(new NotificationCompat.BigTextStyle().bigText(body.isEmpty() ? "눌러서 결재하러 가기" : body))
+                    .setNumber(n)
+                    .setBadgeIconType(NotificationCompat.BADGE_ICON_SMALL)
+                    .setOngoing(true)
+                    .setOnlyAlertOnce(true)
+                    .setSilent(true)
+                    .setShowWhen(false)
+                    .setPriority(NotificationCompat.PRIORITY_LOW)
+                    .setCategory(NotificationCompat.CATEGORY_STATUS)
+                    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                    .setContentIntent(pi)
+                    .addAction(0, "결재하러 가기", pi)
+                    .build();
+            nm.notify(ID_COUNT, nt);
+        } catch (Exception ignore) {
+        }
+    }
 
     /** 앱에서 처리했으면 그 알림을 걷는다 */
     static void apprSeen(Context c, int id) {
