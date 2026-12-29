@@ -61,20 +61,6 @@ jobs:
           "version=$v" >> $env:GITHUB_OUTPUT
           "FieldCraft $v"
 
-      - name: 회사가 받아 둔 설치 파일 (ODA File Converter) — unfold-tools 릴리스에 있으면 설치 파일에 같이 넣는다
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          New-Item -ItemType Directory -Force -Path vendor | Out-Null
-          try {
-            $assets = gh api repos/${{ github.repository }}/releases/tags/unfold-tools --jq '.assets[].name'
-            if ($assets -contains "ODAFileConverter-Setup.exe") {
-              gh release download unfold-tools --pattern ODAFileConverter-Setup.exe --dir vendor --clobber
-              "ODA File Converter: " + (Get-Item vendor\ODAFileConverter-Setup.exe).Length + " bytes"
-            } else { "ODA File Converter: unfold-tools 릴리스에 없음 — 건너뜀" }
-          } catch { "ODA File Converter: unfold-tools 릴리스 없음 — 건너뜀" }
-
       - name: 실행 파일 만들기
         run: pyinstaller packaging/HanilUnfold.spec --noconfirm --distpath dist --workpath build
 

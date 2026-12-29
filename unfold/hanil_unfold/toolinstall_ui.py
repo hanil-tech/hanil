@@ -4,7 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtCore import QUrl
-from PySide6.QtWidgets import QMessageBox, QProgressDialog
+from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
 
 from . import toolinstall as ti
 
@@ -99,3 +99,26 @@ def install(parent, key: str, settings=None) -> str:
     if result["err"]:
         QMessageBox.warning(parent, name, result["err"])
     return ""
+
+
+def install_oda(parent, settings=None) -> str:
+    """회사 폴더의 ODA File Converter MSI 를 골라 설치 (재배포 제한 때문에 프로그램이 받아 주지 않는다)."""
+    start = settings.value("oda_msi_dir", "") if settings is not None else ""
+    path, _ = QFileDialog.getOpenFileName(parent, "ODA File Converter 설치 파일 (회사 공유 폴더의 ODAFileConverter….msi)",
+                                          start or "", "MSI 설치 파일 (*.msi);;모든 파일 (*)")
+    if not path:
+        return ""
+    if settings is not None:
+        import os
+        settings.setValue("oda_msi_dir", os.path.dirname(path))
+    try:
+        exe = ti.install_oda_from(path)
+    except ti.InstallError as e:
+        QMessageBox.warning(parent, "ODA File Converter", str(e))
+        return ""
+    if settings is not None:
+        settings.setValue("dwg_converter", exe)
+    from . import dxf2d
+    dxf2d.USER_CONVERTER = exe
+    QMessageBox.information(parent, "ODA File Converter", f"설치했습니다.\n{exe}")
+    return exe

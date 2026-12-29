@@ -51,9 +51,12 @@ TOOLS = [
         "name": "ODA File Converter (DWG 열기)",
         "why": "AutoCAD .dwg (2D 도면 → 블랭크 평판, 3D 솔리드) 를 DXF 로 바꿔 읽는다. Open Design Alliance 무료 배포.",
         "url": "https://www.opendesign.com/guestfiles/oda_file_converter",
-        "get": "윈도우용 ODAFileConverter 설치 파일을 받아 설치한다 (이름 · 메일 입력 후 내려받기).",
+        "get": "ODA 사용권이 재배포를 제한하므로 설치 파일 · 인터넷으로 받아 주지 않는다. 위 주소에서 윈도우 64-bit MSI 를 받아 "
+               "(이름 · 메일 입력) 회사 공유 폴더에 ODAFileConverter-Setup.msi 이름으로 둔다. 설치 프로그램 (HanilUnfold-Setup.exe) 과 "
+               "같은 폴더에 있으면 설치할 때 [같이 설치할 프로그램 → ODA File Converter] 가 나타나 조용히 설치한다.",
         "where": "기본 위치 C:\\Program Files\\ODA\\ODAFileConverter <버전>\\ODAFileConverter.exe 면 저절로 찾는다.",
-        "set": "[설정·도움말 → DWG 변환기 위치] 에서 ODAFileConverter.exe 를 고른다 (LibreDWG 의 dwg2dxf 도 됨).",
+        "set": "[설치 · 설정 안내 → ODA File Converter 설치 (회사 폴더의 MSI)] 로 MSI 를 골라 설치하면 위치가 자동 기록. 직접 깔았으면 "
+               "[설정·도움말 → DWG 변환기 위치] 에서 ODAFileConverter.exe 를 고른다 (LibreDWG 의 dwg2dxf 도 됨).",
         "check": ".dwg 를 열면 바로 도면이 나온다. 안 되면 AutoCAD 에서 DXF 로 저장해 열어도 된다.",
     },
     {

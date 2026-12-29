@@ -182,4 +182,26 @@ def install_blender(progress=None) -> str:
     return exe
 
 
+def install_oda_from(msi_path: str, progress=None) -> str:
+    """회사 폴더에 받아 둔 ODA File Converter MSI 를 조용히 (msiexec /passive) 설치 → ODAFileConverter.exe 경로.
+    ODA 사용권이 재배포를 제한하므로 프로그램이 받아 주지는 않고, 회사가 받아 둔 파일을 고른다."""
+    if sys.platform != "win32":
+        raise InstallError("ODA File Converter 설치는 윈도우에서만 됩니다")
+    if not os.path.isfile(msi_path):
+        raise InstallError("MSI 파일이 없습니다: " + msi_path)
+    if progress:
+        progress(0, 0)
+    try:
+        r = subprocess.run(["msiexec.exe", "/i", msi_path, "/passive", "/norestart"], timeout=1800)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise InstallError(f"msiexec 를 돌리지 못했습니다: {e}") from e
+    if r.returncode not in (0, 1641, 3010):             # 1641 · 3010 = 다시 시작 필요하지만 설치됨
+        raise InstallError(f"ODA File Converter 설치가 끝나지 않았습니다 (msiexec 종료 코드 {r.returncode})")
+    from .dxf2d import find_converter
+    exe = find_converter()
+    if not exe:
+        raise InstallError("설치는 됐지만 ODAFileConverter.exe 를 찾지 못했습니다 — [DWG 변환기 위치] 에서 골라 주세요")
+    return exe
+
+
 INSTALLERS = {"fieldcraft": install_fieldcraft, "serp3d": install_serpentine, "blender": install_blender}

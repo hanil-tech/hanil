@@ -79,4 +79,6 @@ def test_setup_iss_has_download_tasks():
 
 def test_setup_iss_oda_optional():
     iss = open(os.path.join(os.path.dirname(__file__), "..", "packaging", "setup.iss"), encoding="utf-8").read()
-    assert "#ifdef OdaSetup" in iss and 'Name: "oda"' in iss and "ODAFileConverter-Setup.exe" in iss
+    assert 'Name: "oda"' in iss and "{src}\\{#OdaMsi}" in iss and "msiexec" in iss
+    assert "Source: \"{#OdaSetup}\"" not in iss                        # 설치 파일 안에는 넣지 않는다 (ODA 재배포 제한)
+    assert not os.path.exists(os.path.join(os.path.dirname(__file__), "..", "vendor", "ODAFileConverter-Setup.msi"))
