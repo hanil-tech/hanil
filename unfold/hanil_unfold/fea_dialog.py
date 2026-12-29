@@ -9,7 +9,9 @@ import math
 import os
 import tempfile
 
-from PySide6.QtCore import Qt, QThread, QUrl, Signal
+import time
+
+from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPixmap
 from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
                                QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QTabWidget,
@@ -55,6 +57,11 @@ class FeaDialog(QDialog):
         self.bbox = None
         self.res: fb.FeaResult | None = None
         self.worker = None
+        self._t0 = 0.0
+        self._msg = ""
+        self._tick = QTimer(self)                      # 오래 걸리는 동안 지난 시간을 보여 멈춘 게 아님을 알게
+        self._tick.setInterval(1000)
+        self._tick.timeout.connect(self._show_elapsed)
         self.setWindowTitle(f"강도 해석 — {name or '부품'}  (FieldCraft 유한요소)")
         self.resize(1180, 760)
         self._build()
@@ -254,11 +261,25 @@ class FeaDialog(QDialog):
             say("FieldCraft 로 면 읽는 중…")
             return fb.inspect(step, cli, shape)
 
+        self._start(job, self._inspected)
+
+    def _start(self, job, on_done):
+        self._t0 = time.time()
+        self._msg = ""
         self.worker = _Worker(job, self)
-        self.worker.progress.connect(self.status.setText)
-        self.worker.done.connect(self._inspected)
-        self.worker.failed.connect(self._failed)
+        self.worker.progress.connect(self._progress)
+        self.worker.done.connect(lambda r: (self._tick.stop(), on_done(r)))
+        self.worker.failed.connect(lambda m: (self._tick.stop(), self._failed(m)))
         self.worker.start()
+        self._tick.start()
+
+    def _progress(self, msg):
+        self._msg = msg
+        self._show_elapsed()
+
+    def _show_elapsed(self):
+        if self._msg:
+            self.status.setText(f"{self._msg}  ({time.time() - self._t0:.0f} s)")
 
     def _inspected(self, r):
         self.body, self.faces, self.bbox = r
@@ -314,18 +335,25 @@ class FeaDialog(QDialog):
         self.run_btn.setEnabled(False)
         self.verdict.setStyleSheet("")
         self.verdict.setText("해석 중… (메시 수십 초 · 풀기 수십 초)")
-        self.worker = _Worker(lambda say: fb.analyze(step, body, progress=say, **kw), self)
-        self.worker.progress.connect(self.status.setText)
-        self.worker.done.connect(self._show)
-        self.worker.failed.connect(self._failed)
-        self.worker.start()
+        self._start(lambda say: fb.analyze(step, body, progress=say, **kw), self._show)
 
     def _failed(self, msg):
         self.run_btn.setEnabled(bool(self.faces))
         self.status.setText("")
         self.verdict.setStyleSheet("color:#c03030")
-        self.verdict.setText("해석 실패")
-        QMessageBox.warning(self, "강도 해석", msg)
+        self.verdict.setText("해석 실패" if self.faces else "FieldCraft 와 통신 실패")
+        box = QMessageBox(QMessageBox.Warning, "강도 해석", msg + f"\n\n기록 파일: {fb.log_path()}\n"
+                          f"안 풀리면 이 파일을 메일로 보내 주세요: {CONTACT_EMAIL}", parent=self)
+        if not self.faces:
+            again = box.addButton("다시 시도", QMessageBox.AcceptRole)
+            box.addButton("기록 파일 열기", QMessageBox.ActionRole).clicked.connect(
+                lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(fb.log_path())))
+            box.addButton(QMessageBox.Close)
+            box.exec()
+            if box.clickedButton() is again:
+                self._inspect()
+        else:
+            box.exec()
 
     def _show(self, res: fb.FeaResult):
         self.res = res

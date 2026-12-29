@@ -121,3 +121,21 @@ def test_real_fieldcraft_tray(real_cli, tmp_path):
                    pictures=True)
     assert r.max_vm > 0 and r.max_u > 0 and r.balance_err < 1e-6
     assert r.vm_point and len(r.images) >= 4 and all(v[:4] == b"\x89PNG" for v in r.images.values())
+
+
+def test_mcp_client_timeout_and_stderr_not_piped(tmp_path, monkeypatch):
+    """응답이 없으면 제한 시간 뒤 오류 (교착 아님), FieldCraft 의 오류 출력은 기록 파일로 간다."""
+    import stat
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    fake = tmp_path / "fieldcraft-cli"
+    fake.write_text("#!/bin/sh\nwhile read line; do echo 'noise to stderr' >&2; done\n")
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    if os.name == "nt":
+        pytest.skip("셸 스크립트 흉내는 윈도우에서 돌지 않음")
+    monkeypatch.setattr(fb, "QUICK_SEC", 1)
+    t0 = __import__("time").time()
+    with pytest.raises(fb.FieldCraftError) as ei:
+        fc = fb.FieldCraft.__new__(fb.FieldCraft)
+        fb.FieldCraft.__init__(fc, str(fake), timeout=1)
+    assert __import__("time").time() - t0 < 130 and "응답하지 않았습니다" in str(ei.value) or "끝났습니다" in str(ei.value)
+    assert os.path.exists(fb.log_path()) and "fieldcraft.log" in fb.log_path()

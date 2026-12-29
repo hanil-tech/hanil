@@ -31,7 +31,8 @@ from dataclasses import dataclass, field
 FIELDCRAFT_URL = "https://github.com/tangency-labs/fieldcraft/releases/latest"
 MIN_VERSION = (0, 11, 0)          # STEP 을 geometry.open 으로 바로 여는 첫 판 (0.8 은 SolidCraft 설계만)
 USER_CLI = ""                     # 앱 설정 [FieldCraft 위치]
-TIMEOUT_SEC = 1800
+TIMEOUT_SEC = 1800            # 메시 · 풀기
+QUICK_SEC = 180               # 그 밖의 명령 (열기 · 면 읽기 · 그림)
 PROBE_MAX = 10000
 
 # 탄성 계수 E (MPa) · 푸아송비 — 재질 코드별 (diecalc.YIELD_E 의 E GPa 와 같은 값)
@@ -97,25 +98,63 @@ def elastic(code: str, mill_e_gpa: float = 0.0):
 
 # ---------------------------------------------------------------- MCP 통신
 
+def log_path() -> str:
+    """FieldCraft 통신 기록 (명령 · 응답 요약 · FieldCraft 의 오류 출력) — 안 될 때 이 파일을 보면 된다."""
+    from .loader import cache_root
+    d = os.path.dirname(cache_root())
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, "fieldcraft.log")
+
+
+def _log(msg: str):
+    try:
+        with open(log_path(), "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
+    except OSError:
+        pass
+
+
 class FieldCraft:
-    """`fieldcraft-cli mcp` 한 세션. with 문으로 쓰면 끝날 때 닫는다."""
+    """`fieldcraft-cli mcp` 한 세션. with 문으로 쓰면 끝날 때 닫는다.
+
+    FieldCraft 의 오류 출력은 파이프가 아니라 기록 파일로 보낸다 (파이프를 비워 주지 않으면 윈도우에서 양쪽이 서로 기다리는
+    교착이 생긴다). 응답은 뒤 스레드가 읽어 큐에 넣고, 명령마다 시간 제한을 둔다 — 넘기면 FieldCraft 를 끝내고 기록 파일 꼬리를
+    담아 오류를 낸다.
+    """
 
     def __init__(self, cli: str = "", timeout: float = TIMEOUT_SEC):
+        import queue
+        import threading
         self.cli = cli or find_cli()
         if not self.cli:
             raise FieldCraftError("FieldCraft 를 찾지 못했습니다. " + INSTALL_HINT)
         self.timeout = timeout
         self._n = 0
+        self._q = queue.Queue()
+        self._errf = open(log_path(), "a", encoding="utf-8", errors="replace")
+        self._errf.write(f"\n{time.strftime('%Y-%m-%d %H:%M:%S')} ---- 시작 {self.cli}\n")
+        self._errf.flush()
         try:
             self.p = subprocess.Popen([self.cli, "mcp", "--headless"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                      stderr=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1,
+                                      stderr=self._errf, text=True, encoding="utf-8", errors="replace", bufsize=1,
+                                      cwd=os.path.dirname(os.path.abspath(self.cli)),
                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except OSError as e:
             raise FieldCraftError(f"FieldCraft 를 실행하지 못했습니다: {e}") from e
+        self._reader = threading.Thread(target=self._pump, daemon=True)
+        self._reader.start()
         r = self.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                                     "clientInfo": {"name": "HanilUnfold", "version": "1"}})
+                                     "clientInfo": {"name": "HanilUnfold", "version": "1"}}, timeout=QUICK_SEC)
         self.server = (r.get("result") or {}).get("serverInfo", {})
         self.call("notifications/initialized", notify=True)
+
+    def _pump(self):
+        try:
+            for line in self.p.stdout:
+                self._q.put(line)
+        except (OSError, ValueError):
+            pass
+        self._q.put(None)
 
     def __enter__(self):
         return self
@@ -132,46 +171,75 @@ class FieldCraft:
                 self.p.kill()
             except Exception:
                 pass
+        try:
+            self._errf.close()
+        except Exception:
+            pass
 
-    def call(self, method, params=None, notify=False):
+    def _tail(self, n=1200):
+        try:
+            self._errf.flush()
+            with open(log_path(), encoding="utf-8", errors="replace") as f:
+                f.seek(0, 2)
+                size = f.tell()
+                f.seek(max(0, size - n))
+                return f.read()
+        except OSError:
+            return ""
+
+    def call(self, method, params=None, notify=False, timeout: float | None = None):
+        import queue
         msg = {"jsonrpc": "2.0", "method": method}
         if params is not None:
             msg["params"] = params
         if not notify:
             self._n += 1
             msg["id"] = self._n
+        short = json.dumps(params, ensure_ascii=False)[:200] if params else ""
+        _log(f"→ {method} {short}")
         try:
             self.p.stdin.write(json.dumps(msg) + "\n")
             self.p.stdin.flush()
         except (OSError, ValueError) as e:
-            raise FieldCraftError(f"FieldCraft 가 끝났습니다: {self._stderr()}") from e
+            raise FieldCraftError(f"FieldCraft 가 끝났습니다.\n기록: {log_path()}\n{self._tail()}") from e
         if notify:
             return None
+        limit = timeout or self.timeout
         t0 = time.time()
         while True:
-            line = self.p.stdout.readline()
-            if not line:
-                raise FieldCraftError(f"FieldCraft 가 응답 없이 끝났습니다: {self._stderr()}")
+            left = limit - (time.time() - t0)
+            if left <= 0:
+                _log(f"시간 초과 {limit:.0f} s: {method}")
+                try:
+                    self.p.kill()
+                except Exception:
+                    pass
+                raise FieldCraftError(f"FieldCraft 가 {limit:.0f} 초 안에 응답하지 않았습니다 ({method}).\n"
+                                      f"기록: {log_path()}\n{self._tail()}")
+            try:
+                line = self._q.get(timeout=min(left, 1.0))
+            except queue.Empty:
+                if self.p.poll() is not None:
+                    raise FieldCraftError(f"FieldCraft 가 응답 없이 끝났습니다 (종료 코드 {self.p.returncode}).\n"
+                                          f"기록: {log_path()}\n{self._tail()}")
+                continue
+            if line is None:
+                raise FieldCraftError(f"FieldCraft 가 응답 없이 끝났습니다.\n기록: {log_path()}\n{self._tail()}")
             try:
                 r = json.loads(line)
             except ValueError:
+                _log("? " + line.strip()[:200])
                 continue
             if r.get("id") == self._n:
                 if "error" in r:
+                    _log(f"← 오류 {r['error']}")
                     raise FieldCraftError(str(r["error"].get("message", r["error"])))
+                _log(f"← {method} 응답 ({time.time() - t0:.1f} s)")
                 return r
-            if time.time() - t0 > self.timeout:
-                raise FieldCraftError("FieldCraft 응답 시간 초과")
 
-    def _stderr(self):
-        try:
-            return (self.p.stderr.read() or "")[-800:]
-        except Exception:
-            return ""
-
-    def tool(self, name, args):
-        """도구 호출 → (오류 여부, 글/JSON, 그림 bytes 목록)."""
-        r = self.call("tools/call", {"name": name, "arguments": args})
+    def tool(self, name, args, timeout: float | None = None):
+        """도구 호출 → (오류 여부, 글/JSON, 그림 bytes 목록). 보통 명령은 QUICK_SEC, 메시 · 풀기는 TIMEOUT_SEC."""
+        r = self.call("tools/call", {"name": name, "arguments": args}, timeout=timeout or QUICK_SEC)
         res = r.get("result") or {}
         txt = "".join(c.get("text", "") for c in res.get("content", []) if c.get("type") == "text")
         imgs = [base64.b64decode(c["data"]) for c in res.get("content", []) if c.get("type") == "image" and c.get("data")]
@@ -181,8 +249,8 @@ class FieldCraft:
             j = txt
         return bool(res.get("isError")), j, imgs
 
-    def execute(self, command, params=None):
-        err, j, _ = self.tool("execute", {"command": command, "params": params or {}})
+    def execute(self, command, params=None, timeout: float | None = None):
+        err, j, _ = self.tool("execute", {"command": command, "params": params or {}}, timeout=timeout)
         if err:
             raise FieldCraftError(f"{command}: {j if isinstance(j, str) else json.dumps(j, ensure_ascii=False)[:600]}")
         return j
@@ -388,7 +456,7 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple, clamp: li
         fc.execute("model.units", {"system": "mm-t-s-N-MPa"})
         fc.execute("geometry.open", {"path": os.path.abspath(step_path), "model": "new"})
         say(f"2 차 사면체 메시 만드는 중 (크기 {size:g} mm)…")
-        m = fc.execute("mesh.tet.generate", {"body": body, "order": order, "size": float(size)})
+        m = fc.execute("mesh.tet.generate", {"body": body, "order": order, "size": float(size)}, timeout=TIMEOUT_SEC)
         mb = (m.get("bodies") or [{}])[0]
         times["mesh"] = time.time() - t
         t = time.time()
@@ -412,7 +480,7 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple, clamp: li
         if chk.get("errors"):
             raise FieldCraftError("모델 검사 오류: " + "; ".join(warnings))
         say("정적 해석 푸는 중…")
-        s = fc.execute("solve.static", {"step": "Static"})
+        s = fc.execute("solve.static", {"step": "Static"}, timeout=TIMEOUT_SEC)
         times["solve"] = time.time() - t
         warnings += [str(w) for w in s.get("warnings", [])]
         res = FeaResult(body, int(mb.get("nodes", 0)), int(mb.get("elements", 0)), size, order, material, e_mpa, yield_mpa,
