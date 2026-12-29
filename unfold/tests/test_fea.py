@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import sys
 
 import pytest
 
@@ -15,7 +16,7 @@ def test_find_cli_and_elastic(tmp_path, monkeypatch):
     monkeypatch.delenv("FIELDCRAFT_CLI", raising=False)
     monkeypatch.setattr(fb.shutil, "which", lambda *_: None)
     assert fb.find_cli("") == ""
-    exe = tmp_path / "bin" / "fieldcraft-cli"
+    exe = tmp_path / "bin" / ("fieldcraft-cli.exe" if sys.platform == "win32" else "fieldcraft-cli")
     exe.parent.mkdir()
     exe.write_bytes(b"")
     assert fb.find_cli(str(tmp_path)) == str(exe)           # 폴더를 골라도 bin/ 안에서 찾는다
@@ -87,9 +88,12 @@ def test_serp_find_and_loader(tmp_path, monkeypatch):
 
 def test_serp_batch_script_runs_with_fake_batch(tmp_path, monkeypatch):
     """serp3d-batch 를 흉내낸 스크립트로 변환 호출 · 보관 경로를 확인."""
-    fake = tmp_path / "serp3d-batch"
-    fake.write_text("#!/bin/sh\ncp \"$2\" \"$3\"\n")
-    fake.chmod(0o755)
+    fake = tmp_path / ("serp3d-batch.cmd" if sys.platform == "win32" else "serp3d-batch")
+    if sys.platform == "win32":
+        fake.write_text("@echo off\r\ncopy /y \"%2\" \"%3\" >nul\r\n")
+    else:
+        fake.write_text("#!/bin/sh\ncp \"$2\" \"$3\"\n")
+        fake.chmod(0o755)
     src = tmp_path / "m.3dm"
     src.write_bytes(b"x" * 500)
     from hanil_unfold import cadconvert
