@@ -259,7 +259,7 @@ class FeaDialog(QDialog):
             say("STEP 저장…")
             fb.write_step(solid, step)
             say("FieldCraft 로 면 읽는 중…")
-            return fb.inspect(step, cli, shape)
+            return fb.inspect(step, cli, shape, progress=say)
 
         self._start(job, self._inspected)
 

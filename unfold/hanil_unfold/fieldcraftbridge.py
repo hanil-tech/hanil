@@ -286,38 +286,80 @@ class FaceInfo:
                 + (f" · {self.area:,.0f} mm²" if self.area else ""))
 
 
-def inspect(step_path: str, cli: str = "", occ_shape=None) -> tuple:
-    """STEP 을 열어 (몸체 이름, 면 목록, 경계 상자). occ_shape 를 주면 우리 형상의 면과 중심으로 맞춰 넓이 · 법선을 채운다."""
+def inspect(step_path: str, cli: str = "", occ_shape=None, progress=None) -> tuple:
+    """STEP 을 열어 (몸체 이름, 면 목록, 경계 상자).
+
+    면 중심 · 넓이 · 법선 · 구멍/절곡 R 은 우리 OCC 형상에서 바로 센다 — FieldCraft 의 geometry.centre 는 면 하나에 0.1 ~ 0.5 초라
+    면이 수백 개인 부품은 몇 분이 걸린다. FieldCraft 의 면 번호 (F1:face:N) 는 STEP 의 면 순서 = OCC 탐색 순서와 같으므로
+    (쟁반 · 오일 팬 · 브래킷으로 확인) 순서대로 맞추고, 그래도 면 몇 개만 FieldCraft 에 물어 맞는지 검산한다.
+    검산이 어긋나거나 OCC 형상이 없으면 예전처럼 FieldCraft 에 모든 면의 중심을 (묶어서) 묻는다.
+    """
+    def say(msg):
+        if progress:
+            progress(msg)
+
+    occ = _occ_faces(occ_shape) if occ_shape is not None else []
     with FieldCraft(cli) as fc:
         fc.execute("model.units", {"system": "mm-t-s-N-MPa"})
+        say("FieldCraft 로 STEP 여는 중…")
         r = fc.execute("geometry.open", {"path": os.path.abspath(step_path), "model": "new"})
         bodies = fc.execute("geometry.bodies")
         if not bodies:
             raise FieldCraftError("STEP 에서 몸체를 찾지 못했습니다: " + json.dumps(r.get("warnings", []), ensure_ascii=False))
         b = bodies[0]
+        names = [f["name"] for f in b.get("faces", [])]
         faces = []
-        for f in b.get("faces", []):
-            c = fc.execute("geometry.centre", {"geometry": [{"body": b["name"], "face": f["name"]}]})
-            faces.append(FaceInfo(f["name"], tuple(c.get("point", (0, 0, 0))), c.get("from") == "circle"))
-    if occ_shape is not None:
-        _match_occ(faces, occ_shape)
+        if occ and len(occ) == len(names):
+            # 순서가 맞는지 면 몇 개만 검산 (양 끝 · 중간)
+            n = len(names)
+            idx = sorted(set([0, n - 1, n // 2, n // 4, 3 * n // 4][:max(1, min(5, n))]))
+            say(f"면 {n} 개 — 순서 검산 중…")
+            cmds = [{"command": "geometry.centre", "params": {"geometry": [{"body": b["name"], "face": names[i]}]}} for i in idx]
+            err, j, _ = fc.tool("batch", {"commands": cmds}, timeout=QUICK_SEC)
+            ok = not err and isinstance(j, dict) and len(j.get("results") or []) == len(idx)
+            if ok:
+                for i, res in zip(idx, j["results"]):
+                    pt = tuple(res.get("point") or (1e9, 1e9, 1e9))
+                    ref = occ[i]["axis_point"] if occ[i]["span"] else occ[i]["point"]
+                    if math.dist(pt, ref) > 0.5:
+                        ok = False
+                        _log(f"면 순서 불일치 {names[i]}: FieldCraft {pt} / OCC {ref}")
+                        break
+            if ok:
+                for name, o in zip(names, occ):
+                    hole = bool(o["span"]) and o["span"] > 1.9 * math.pi
+                    faces.append(FaceInfo(name, o["point"], hole, o["area"], o["normal"], bend=bool(o["span"]) and not hole))
+        if not faces:
+            # 느린 길: FieldCraft 에 모든 면 중심을 50 개씩 묶어 묻는다 (진행 표시)
+            for k in range(0, len(names), 50):
+                chunk = names[k:k + 50]
+                say(f"FieldCraft 로 면 읽는 중… {k}/{len(names)}")
+                cmds = [{"command": "geometry.centre", "params": {"geometry": [{"body": b["name"], "face": nm}]}} for nm in chunk]
+                err, j, _ = fc.tool("batch", {"commands": cmds}, timeout=TIMEOUT_SEC)
+                results = (j.get("results") if isinstance(j, dict) else None) or []
+                for nm, res in zip(chunk, results):
+                    faces.append(FaceInfo(nm, tuple(res.get("point", (0, 0, 0))), res.get("from") == "circle"))
+                for nm in chunk[len(results):]:
+                    faces.append(FaceInfo(nm, (0.0, 0.0, 0.0)))
+            if occ:
+                _match_occ(faces, occ)
     return b["name"], faces, b.get("bbox")
 
 
-def _match_occ(faces, shape):
-    """우리 OCC 형상의 면 (중심 · 넓이 · 법선) 을 FieldCraft 면에 중심 거리로 맞춘다."""
+def _occ_faces(shape) -> list:
+    """OCC 형상의 면을 탐색 순서대로: {point (중심), axis_point (원통이면 축 위 점), area, normal, span (원통이 도는 각, 아니면 0)}."""
     try:
         from OCP.BRepAdaptor import BRepAdaptor_Surface
         from OCP.BRepGProp import BRepGProp
         from OCP.GProp import GProp_GProps
+        from OCP.GeomAbs import GeomAbs_Cylinder
         from OCP.TopAbs import TopAbs_FACE, TopAbs_REVERSED
         from OCP.TopExp import TopExp_Explorer
         from OCP.TopoDS import TopoDS
-        from OCP.gp import gp_Pnt
+        from OCP.gp import gp_Pnt, gp_Vec
     except ImportError:
-        return
-    from OCP.GeomAbs import GeomAbs_Cylinder
-    occ = []
+        return []
+    out = []
     ex = TopExp_Explorer(shape, TopAbs_FACE)
     while ex.More():
         f = TopoDS.Face(ex.Current())
@@ -325,18 +367,20 @@ def _match_occ(faces, shape):
         g = GProp_GProps()
         BRepGProp.SurfaceProperties_s(f, g)
         c = g.CentreOfMass()
-        n = (0.0, 0.0, 0.0)
-        span = 0.0                                      # 원통면이 도는 각도 (한 바퀴 = 구멍, 90° 쯤 = 절곡 R)
+        pt = (c.X(), c.Y(), c.Z())
+        n, span, axis_pt = (0.0, 0.0, 0.0), 0.0, pt
         try:
             ad = BRepAdaptor_Surface(f)
             if ad.GetType() == GeomAbs_Cylinder:
                 span = abs(ad.LastUParameter() - ad.FirstUParameter())
+                cyl = ad.Cylinder()
+                p, d = cyl.Location(), cyl.Axis().Direction()
+                t = sum((a - b) * k for a, b, k in zip(pt, (p.X(), p.Y(), p.Z()), (d.X(), d.Y(), d.Z())))
+                axis_pt = (p.X() + d.X() * t, p.Y() + d.Y() * t, p.Z() + d.Z() * t)
             u = 0.5 * (ad.FirstUParameter() + ad.LastUParameter())
             v = 0.5 * (ad.FirstVParameter() + ad.LastVParameter())
-            p = gp_Pnt()
-            from OCP.gp import gp_Vec
-            du, dv = gp_Vec(), gp_Vec()
-            ad.D1(u, v, p, du, dv)
+            q, du, dv = gp_Pnt(), gp_Vec(), gp_Vec()
+            ad.D1(u, v, q, du, dv)
             nv = du.Crossed(dv)
             if nv.Magnitude() > 1e-12:
                 nv.Normalize()
@@ -345,13 +389,24 @@ def _match_occ(faces, shape):
                 n = (nv.X(), nv.Y(), nv.Z())
         except Exception:
             pass
-        occ.append(((c.X(), c.Y(), c.Z()), g.Mass(), n, span))
+        out.append({"point": pt, "axis_point": axis_pt, "area": g.Mass(), "normal": n, "span": span})
+    return out
+
+
+def _match_occ(faces, occ):
+    """(느린 길) FieldCraft 면 중심에 가장 가까운 OCC 면으로 넓이 · 법선 · 구멍/절곡 R 을 채운다."""
     for fi in faces:
-        best = min(occ, key=lambda o: sum((a - b) ** 2 for a, b in zip(o[0], fi.point)), default=None)
-        if best and math.dist(best[0], fi.point) < 1.0:
-            fi.area, fi.normal = best[1], best[2]
-            if best[3]:
-                fi.hole = best[3] > 1.9 * math.pi
+        best = None
+        for o in occ:
+            ref = o["axis_point"] if o["span"] else o["point"]
+            d = math.dist(ref, fi.point)
+            if best is None or d < best[0]:
+                best = (d, o)
+        if best and best[0] < 1.0:
+            o = best[1]
+            fi.area, fi.normal = o["area"], o["normal"]
+            if o["span"]:
+                fi.hole = o["span"] > 1.9 * math.pi
                 fi.bend = not fi.hole
 
 
