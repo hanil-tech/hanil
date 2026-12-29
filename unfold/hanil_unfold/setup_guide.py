@@ -21,8 +21,9 @@ TOOLS = [
         "url": "https://github.com/tangency-labs/fieldcraft/releases/latest",
         "get": "Assets 에서 fieldcraft-<버전>-windows-x64.zip (0.11 이상) 을 받는다. 설치 프로그램이 아니라 zip 이다.",
         "where": "zip 을 풀어 C:\\Program Files\\FieldCraft (또는 아무 폴더) 에 둔다. 안에 fieldcraft.exe · fieldcraft-cli.exe 가 있다.",
-        "set": "[설정·도움말 → FieldCraft 위치 설정 (강도 해석)] 에서 fieldcraft-cli.exe 를 고른다. Program Files · 내 PC\\Downloads · "
-               "PATH · FIELDCRAFT_CLI 환경 변수에 있으면 저절로 찾는다.",
+        "set": "[설치 · 설정 안내 → 받아서 설치] 또는 설치 프로그램의 [같이 받기] 로 받으면 지정할 것 없음 (%LOCALAPPDATA%\\HanilUnfold\\tools\\fieldcraft). "
+               "직접 풀었으면 [설정·도움말 → FieldCraft 위치 설정 (강도 해석)] 에서 fieldcraft-cli.exe 를 고른다. Program Files · "
+               "Downloads · PATH · FIELDCRAFT_CLI 환경 변수에 있으면 저절로 찾는다.",
         "check": "[해석 → 강도 해석] 을 열었을 때 면 목록이 채워지면 됨. '설치 안내' 탭이 보이면 아직 못 찾은 것.",
     },
     {
@@ -31,7 +32,8 @@ TOOLS = [
         "url": "https://github.com/chisomobanzi/Serpentine3D/releases/latest",
         "get": "윈도우 설치 파일 (Serpentine3D-Setup.exe) 을 받아 설치한다. 기본 위치 C:\\Program Files\\Serpentine3D\\serp3d.exe.",
         "where": "기본 설치 위치면 저절로 찾는다. 파이썬으로 깔았으면 (pip install) serp3d-batch 가 PATH 에 생겨 화면 없이 바뀐다.",
-        "set": "[설정·도움말 → Serpentine3D 위치 설정] 에서 serp3d.exe (또는 serp3d-batch) 를 고른다.",
+        "set": "[설치 · 설정 안내 → 받아서 설치] 또는 설치 프로그램의 [같이 받기] 로 받으면 지정할 것 없음. 직접 깔았으면 "
+               "[설정·도움말 → Serpentine3D 위치 설정] 에서 serp3d.exe (또는 serp3d-batch) 를 고른다.",
         "check": ".3dm 이나 .skp 를 열면 Serpentine3D 가 (설치판은 잠깐 떠서) STEP 을 만들고 전개 화면에 나온다. "
                  "안의 AI 비서 기능은 이 프로그램이 쓰지 않는다.",
     },
@@ -41,7 +43,8 @@ TOOLS = [
         "url": "https://www.blender.org/download/",
         "get": "윈도우 설치 파일 (blender-<버전>-windows-x64.msi) 을 받아 설치한다.",
         "where": "기본 위치 C:\\Program Files\\Blender Foundation\\Blender <버전>\\blender.exe 면 저절로 찾는다.",
-        "set": "[설정·도움말 → Blender 위치 설정 (.blend · FBX 열기)] 에서 blender.exe 를 고른다 (BLENDER_EXE 환경 변수도 됨).",
+        "set": "[설치 · 설정 안내 → 받아서 설치] 를 누르면 winget 으로 설치 (윈도우 10/11). 직접 깔았으면 "
+               "[설정·도움말 → Blender 위치 설정 (.blend · FBX 열기)] 에서 blender.exe 를 고른다 (BLENDER_EXE 환경 변수도 됨).",
         "check": ".blend 파일을 열어 3D 가 보이면 됨. 못 찾으면 '위치 고르기' 단추가 있는 안내가 뜬다.",
     },
     {
@@ -70,8 +73,9 @@ STEPS = [
     "https://github.com/hanil-tech/hanil/releases/tag/unfold-latest",
     "켤 때마다 새 버전을 자동 확인한다 (1.59.1 이상). 새 버전이 있으면 알림이 뜨고 [지금 설치] 를 누르면 받아 설치 후 다시 켜진다. "
     "안 뜨면 [설정·도움말 → 업데이트 확인] 으로 직접 확인 (회사 서버를 쓰면 거기서 주소를 바꾼다).",
-    "STEP · IGES · DXF · STL 등은 바로 열린다. 아래 프로그램은 필요한 것만 받아 깔고, 프로그램 안에서 위치를 한 번만 지정한다 "
-    "(기본 위치에 깔면 저절로 찾는다).",
+    "STEP · IGES · DXF · STL 등은 바로 열린다. 아래 프로그램은 필요한 것만 — 설치할 때 [같이 받을 프로그램] 에서 체크하거나, "
+    "프로그램 안 [설정·도움말 → 설치 · 설정 안내] 의 [받아서 설치] 단추로 공식 배포처에서 받아 내 계정에 설치한다 "
+    "(FieldCraft 약 330 MB · Serpentine3D 약 125 MB · Blender 는 winget 으로). 직접 깔았으면 위치만 한 번 지정 (기본 위치면 저절로 찾음).",
     "설정은 사용자별로 저장된다 (윈도우 레지스트리 HKEY_CURRENT_USER\\Software\\HanilUnfold). 다른 PC 에서는 다시 지정한다.",
 ]
 

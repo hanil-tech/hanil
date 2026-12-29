@@ -19,14 +19,14 @@
 
 1. 설치 파일 HanilUnfold-Setup.exe (전체판) 또는 HanilUnfoldLite-Setup.exe (전개 전용판) 를 받아 설치한다 — https://github.com/hanil-tech/hanil/releases/tag/unfold-latest
 2. 켤 때마다 새 버전을 자동 확인한다 (1.59.1 이상). 새 버전이 있으면 알림이 뜨고 [지금 설치] 를 누르면 받아 설치 후 다시 켜진다. 안 뜨면 [설정·도움말 → 업데이트 확인] 으로 직접 확인 (회사 서버를 쓰면 거기서 주소를 바꾼다).
-3. STEP · IGES · DXF · STL 등은 바로 열린다. 아래 프로그램은 필요한 것만 받아 깔고, 프로그램 안에서 위치를 한 번만 지정한다 (기본 위치에 깔면 저절로 찾는다).
+3. STEP · IGES · DXF · STL 등은 바로 열린다. 아래 프로그램은 필요한 것만 — 설치할 때 [같이 받을 프로그램] 에서 체크하거나, 프로그램 안 [설정·도움말 → 설치 · 설정 안내] 의 [받아서 설치] 단추로 공식 배포처에서 받아 내 계정에 설치한다 (FieldCraft 약 330 MB · Serpentine3D 약 125 MB · Blender 는 winget 으로). 직접 깔았으면 위치만 한 번 지정 (기본 위치면 저절로 찾음).
 4. 설정은 사용자별로 저장된다 (윈도우 레지스트리 HKEY_CURRENT_USER\Software\HanilUnfold). 다른 PC 에서는 다시 지정한다.
 
 | 프로그램 | 쓰임 | 받는 곳 | 프로그램 안에서 지정 |
 |---|---|---|---|
-| FieldCraft (유한요소 해석) | [해석 → 강도 해석] — 부품에 하중을 걸어 응력 · 처짐 · 안전율을 푼다. 오픈소스 (MIT / Apache-2.0), AI · 계정 · 인터넷 불필요. | https://github.com/tangency-labs/fieldcraft/releases/latest | [설정·도움말 → FieldCraft 위치 설정 (강도 해석)] 에서 fieldcraft-cli.exe 를 고른다. Program Files · 내 PC\Downloads · PATH · FIELDCRAFT_CLI 환경 변수에 있으면 저절로 찾는다. |
-| Serpentine3D (Rhino · SketchUp 열기) | Rhino .3dm · SketchUp .skp (ModraUp 로 만든 것 포함) · .serp 를 STEP 으로 바꿔 연다. 오픈소스 NURBS 모델러. | https://github.com/chisomobanzi/Serpentine3D/releases/latest | [설정·도움말 → Serpentine3D 위치 설정] 에서 serp3d.exe (또는 serp3d-batch) 를 고른다. |
-| Blender (.blend · FBX · USD 열기) | Blender 파일과 바이너리 FBX · USD 를 메시로 뽑아 연다 (STL · OBJ · glTF · DAE · 3MF 는 Blender 없이 바로 열림). 오픈소스. | https://www.blender.org/download/ | [설정·도움말 → Blender 위치 설정 (.blend · FBX 열기)] 에서 blender.exe 를 고른다 (BLENDER_EXE 환경 변수도 됨). |
+| FieldCraft (유한요소 해석) | [해석 → 강도 해석] — 부품에 하중을 걸어 응력 · 처짐 · 안전율을 푼다. 오픈소스 (MIT / Apache-2.0), AI · 계정 · 인터넷 불필요. | https://github.com/tangency-labs/fieldcraft/releases/latest | [설치 · 설정 안내 → 받아서 설치] 또는 설치 프로그램의 [같이 받기] 로 받으면 지정할 것 없음 (%LOCALAPPDATA%\HanilUnfold\tools\fieldcraft). 직접 풀었으면 [설정·도움말 → FieldCraft 위치 설정 (강도 해석)] 에서 fieldcraft-cli.exe 를 고른다. Program Files · Downloads · PATH · FIELDCRAFT_CLI 환경 변수에 있으면 저절로 찾는다. |
+| Serpentine3D (Rhino · SketchUp 열기) | Rhino .3dm · SketchUp .skp (ModraUp 로 만든 것 포함) · .serp 를 STEP 으로 바꿔 연다. 오픈소스 NURBS 모델러. | https://github.com/chisomobanzi/Serpentine3D/releases/latest | [설치 · 설정 안내 → 받아서 설치] 또는 설치 프로그램의 [같이 받기] 로 받으면 지정할 것 없음. 직접 깔았으면 [설정·도움말 → Serpentine3D 위치 설정] 에서 serp3d.exe (또는 serp3d-batch) 를 고른다. |
+| Blender (.blend · FBX · USD 열기) | Blender 파일과 바이너리 FBX · USD 를 메시로 뽑아 연다 (STL · OBJ · glTF · DAE · 3MF 는 Blender 없이 바로 열림). 오픈소스. | https://www.blender.org/download/ | [설치 · 설정 안내 → 받아서 설치] 를 누르면 winget 으로 설치 (윈도우 10/11). 직접 깔았으면 [설정·도움말 → Blender 위치 설정 (.blend · FBX 열기)] 에서 blender.exe 를 고른다 (BLENDER_EXE 환경 변수도 됨). |
 | ODA File Converter (DWG 열기) | AutoCAD .dwg (2D 도면 → 블랭크 평판, 3D 솔리드) 를 DXF 로 바꿔 읽는다. Open Design Alliance 무료 배포. | https://www.opendesign.com/guestfiles/oda_file_converter | [설정·도움말 → DWG 변환기 위치] 에서 ODAFileConverter.exe 를 고른다 (LibreDWG 의 dwg2dxf 도 됨). |
 | CATIA · 솔리드웍스 · 인벤터 (고유 형식 열기, 선택) | .CATPart · .sldprt · .ipt 같은 CAD 고유 형식을 STEP 으로 바꿔 연다. 이 PC 에 그 CAD 가 깔려 있을 때만 (CAD 가 잠깐 켜졌다 꺼짐). | — | [설정·도움말 → CAD 변환기 설정] — 비워 두면 깔린 CAD 를 자동으로 쓰고, 변환기가 있으면 "…\ExchangerConv.exe" -i "{in}" -e "{out}" 처럼 명령을 적는다. |
 

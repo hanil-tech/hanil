@@ -47,6 +47,20 @@ jobs:
           $ver = (Select-String -Path hanil_unfold\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
           "version=$ver" >> $env:GITHUB_OUTPUT
 
+      - name: FieldCraft 최신 판 번호 (설치 프로그램 "같이 받기" 용)
+        id: fcver
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          try {
+            $tag = (gh api repos/tangency-labs/fieldcraft/releases/latest --jq .tag_name)
+            $v = $tag.TrimStart('v')
+          } catch { $v = "0.11.0" }
+          if (-not ($v -match '^\d+\.\d+\.\d+$')) { $v = "0.11.0" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "FieldCraft $v"
+
       - name: 실행 파일 만들기
         run: pyinstaller packaging/HanilUnfold.spec --noconfirm --distpath dist --workpath build
 
@@ -78,7 +92,8 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
-          & $iscc "/DMyVersion=${{ steps.ver.outputs.version }}" packaging\setup.iss
+          $fcv = "${{ steps.fcver.outputs.version }}"; if (-not $fcv) { $fcv = "0.11.0" }
+          & $iscc "/DMyVersion=${{ steps.ver.outputs.version }}" "/DFieldCraftVer=$fcv" packaging\setup.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup 실패" }
 
       - uses: actions/upload-artifact@v4
@@ -113,7 +128,8 @@ jobs:
         shell: pwsh
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          & $iscc "/DMyVersion=${{ steps.ver.outputs.version }}" "/DLite" packaging\setup.iss
+          $fcv = "${{ steps.fcver.outputs.version }}"; if (-not $fcv) { $fcv = "0.11.0" }
+          & $iscc "/DMyVersion=${{ steps.ver.outputs.version }}" "/DFieldCraftVer=$fcv" "/DLite" packaging\setup.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup 실패 (전개 전용판)" }
 
       - uses: actions/upload-artifact@v4

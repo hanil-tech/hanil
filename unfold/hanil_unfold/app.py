@@ -2451,7 +2451,7 @@ class MainWindow(QMainWindow):
     def show_setup_guide(self):
         """설치 · 설정 안내: 같이 받을 프로그램 · 위치 지정법 · 지금 PC 에서 찾았는지 · 문의 메일."""
         from PySide6.QtWidgets import QTextBrowser
-        from . import setup_guide
+        from . import setup_guide, toolinstall
         dlg = QDialog(self)
         dlg.setWindowTitle("설치 · 설정 안내")
         dlg.resize(900, 720)
@@ -2460,7 +2460,19 @@ class MainWindow(QMainWindow):
         view = QTextBrowser()
         view.setOpenExternalLinks(True)
         view.setHtml(setup_guide.html() + f"<h3>이 PC 에서 찾은 것</h3><table cellpadding='4'>{rows}</table>")
+        from . import toolinstall_ui
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(view, 1)
+        inst = QHBoxLayout()
+        inst.addWidget(QLabel("<b>받아서 설치</b> (공식 배포처에서 받아 내 계정에 설치):"))
+        for key in ("fieldcraft", "serp3d", "blender"):
+            b = QPushButton(toolinstall_ui.LABELS[key] + f"  {toolinstall.SIZES.get(key, '')}")
+            b.clicked.connect(lambda _=False, k=key: (toolinstall_ui.install(dlg, k, self.settings), dlg.accept(), self.show_setup_guide()))
+            inst.addWidget(b)
+        inst.addStretch(1)
+        lay.addLayout(inst)
         btns = QHBoxLayout()
+        btns.addWidget(QLabel("<b>이미 깔려 있으면 위치만</b>:"))
         for text, fn in (("FieldCraft 위치…", self.pick_fieldcraft), ("Serpentine3D 위치…", self.pick_serp),
                          ("Blender 위치…", self.pick_blender), ("DWG 변환기 위치…", self.pick_dwg_converter)):
             b = QPushButton(text)
@@ -2470,8 +2482,6 @@ class MainWindow(QMainWindow):
         ok = QPushButton("닫기")
         ok.clicked.connect(dlg.accept)
         btns.addWidget(ok)
-        lay = QVBoxLayout(dlg)
-        lay.addWidget(view, 1)
         lay.addLayout(btns)
         dlg.exec()
 

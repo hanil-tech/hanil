@@ -49,6 +49,8 @@ def find_cli(user_path: str = "") -> str:
     for c in list(cands):
         if c and os.path.isdir(c):                      # 폴더를 골랐으면 그 안 (bin/) 에서
             cands += [os.path.join(c, exe), os.path.join(c, "bin", exe)]
+    from .toolinstall import fieldcraft_home             # 프로그램 안 [받아서 설치] · 설치 프로그램 "같이 받기" 가 푸는 곳
+    cands += [os.path.join(fieldcraft_home(), exe), os.path.join(fieldcraft_home(), "bin", exe)]
     if sys.platform == "win32":
         roots = [os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("LOCALAPPDATA", ""),
                  os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs"), os.path.expanduser("~"),

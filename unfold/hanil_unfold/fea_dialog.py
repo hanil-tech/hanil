@@ -48,7 +48,7 @@ class FeaDialog(QDialog):
                  source_path: str = ""):
         super().__init__(parent)
         self.solid, self.bend, self.part_name, self.thickness = solid, settings, name, thickness or 1.0
-        self.cli = cli or fb.find_cli()
+        self.cli = fb.find_cli(cli)                       # 설정 경로가 사라졌으면 다시 찾고, 없으면 설치 안내
         self.step = ""
         self.body = ""
         self.faces: list[fb.FaceInfo] = []
@@ -183,7 +183,8 @@ class FeaDialog(QDialog):
         box = QVBoxLayout()
         w = QWidget()
         w.setLayout(box)
-        lab = QLabel("강도 해석은 무료 오픈소스 해석 프로그램 <b>FieldCraft</b> 를 이 PC 에 깔아야 됩니다 (AI 아님 · 인터넷 불필요).<br><br>"
+        lab = QLabel("강도 해석은 무료 오픈소스 해석 프로그램 <b>FieldCraft</b> 를 이 PC 에 깔아야 됩니다 (AI 아님 · 쓸 때 인터넷 불필요).<br>"
+                     "아래 <b>[지금 받아서 설치]</b> 를 누르면 공식 배포처에서 받아 내 계정 폴더에 풀어 바로 씁니다. 직접 하려면:<br><br>"
                      "1. <a href='https://github.com/tangency-labs/fieldcraft/releases/latest'>github.com/tangency-labs/fieldcraft/releases</a> "
                      "에서 <b>fieldcraft-&lt;버전&gt;-windows-x64.zip</b> 을 받는다 (0.11 이상)<br>"
                      "2. 아무 폴더에 푼다 (예: C:\\Program Files\\FieldCraft)<br>"
@@ -193,12 +194,36 @@ class FeaDialog(QDialog):
         lab.setOpenExternalLinks(True)
         lab.setWordWrap(True)
         box.addWidget(lab)
-        b = QPushButton("FieldCraft 위치…")
+        row = QHBoxLayout()
+        get = QPushButton("FieldCraft 지금 받아서 설치 (약 330 MB)")
+        get.setDefault(True)
+        get.clicked.connect(self._install_cli)
+        row.addWidget(get)
+        b = QPushButton("이미 있으면 위치 고르기…")
         b.clicked.connect(self._pick_cli)
-        box.addWidget(b, 0, Qt.AlignLeft)
+        row.addWidget(b)
+        row.addStretch(1)
+        box.addLayout(row)
         box.addStretch(1)
         self.tabs.insertTab(0, w, "설치 안내")
         self.tabs.setCurrentIndex(0)
+
+    def _install_cli(self):
+        from . import toolinstall_ui
+        p = self.parent()
+        path = toolinstall_ui.install(self, "fieldcraft", p.settings if p is not None and hasattr(p, "settings") else None)
+        if path:
+            self._cli_ready(path)
+
+    def _cli_ready(self, found):
+        self.cli = found
+        fb.USER_CLI = found
+        self.tabs.removeTab(0)
+        self.run_btn.setEnabled(True)
+        self.auto_btn.setEnabled(True)
+        self.verdict.setStyleSheet("")
+        self.verdict.setText("하중 · 구속 면을 고르고 [해석 실행]")
+        self._inspect()
 
     def _pick_cli(self):
         path, _ = QFileDialog.getOpenFileName(self, "fieldcraft-cli 실행 파일", "",
@@ -209,17 +234,10 @@ class FeaDialog(QDialog):
         if not found:
             QMessageBox.warning(self, "FieldCraft", "fieldcraft-cli 를 찾지 못했습니다.")
             return
-        self.cli = found
-        fb.USER_CLI = found
         p = self.parent()
         if p is not None and hasattr(p, "settings"):
             p.settings.setValue("fieldcraft_cli", found)
-        self.tabs.removeTab(0)
-        self.run_btn.setEnabled(True)
-        self.auto_btn.setEnabled(True)
-        self.verdict.setStyleSheet("")
-        self.verdict.setText("하중 · 구속 면을 고르고 [해석 실행]")
-        self._inspect()
+        self._cli_ready(found)
 
     # ---- 면 읽기
 
