@@ -12,7 +12,10 @@ CHANGES = [
                 "Rhino (.3dm) · SketchUp (.skp, ModraUp 로 만든 것 포함) · Serpentine3D (.serp) 열기 — 이 PC 의 오픈소스 Serpentine3D "
                 "(github.com/chisomobanzi/Serpentine3D) 로 STEP 을 만들어 연다 (serp3d-batch 가 있으면 화면 없이, 설치판 serp3d.exe 는 띄워서 "
                 "로컬 RPC 로 가져오기 · 내보내기); [설정·도움말 → Serpentine3D 위치 설정]. ModraUp 자체는 소스 비공개 · 명령줄이 없어 직접 "
-                "연결하지 않고 .skp 로 저장해 여는 길을 안내"]),
+                "연결하지 않고 .skp 로 저장해 여는 길을 안내",
+                "[설정·도움말 → 설치 · 설정 안내] — 같이 쓰는 무료 프로그램 (FieldCraft · Serpentine3D · Blender · ODA File Converter · "
+                "CAD 변환기) 받는 곳 · 설치 위치 · 프로그램 안에서 지정하는 법 · 지금 PC 에서 찾았는지 표 · 위치 고르기 단추; README 에도 같은 절. "
+                "도움말 · 프로그램 정보 · 강도 해석 안내에 문의 메일 (hanil@hanil-steel.com)"]),
     ("1.67.0", ["원가계산서를 완성차 (현대·기아) 외주원가 계산 구조로 바꿈 — 재료비 = 투입 중량 (NET + 스크랩) × (1 + LOSS율) × 단가 − 스크랩 "
                 "× 회수율 (완성차 기준 100 %) × 스크랩 단가, 재료관리비 (1 %), 노무비·경비에 ET율 (비가동 11 %) 과 간접 노무·간접 경비율, "
                 "불량비 = 가공비 × 불량률, 일반관리비와 이윤은 재료비를 빼고 가공비 기준 (업종별 12 ~ 35 %, 교육 예 20 % · 15 %), "

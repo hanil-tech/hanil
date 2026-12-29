@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFileDialog, 
 from . import bendcalc as bc
 from . import fieldcraftbridge as fb
 from .die_dialog import _table
+from .setup_guide import CONTACT_EMAIL
 
 VERDICT_COLOR = {"안전": QColor(60, 160, 80), "주의": QColor(220, 150, 0), "위험": QColor(220, 50, 50),
                  "항복 초과": QColor(160, 0, 0)}
@@ -186,7 +187,9 @@ class FeaDialog(QDialog):
                      "1. <a href='https://github.com/tangency-labs/fieldcraft/releases/latest'>github.com/tangency-labs/fieldcraft/releases</a> "
                      "에서 <b>fieldcraft-&lt;버전&gt;-windows-x64.zip</b> 을 받는다 (0.11 이상)<br>"
                      "2. 아무 폴더에 푼다 (예: C:\\Program Files\\FieldCraft)<br>"
-                     "3. 아래 [FieldCraft 위치] 에서 <b>fieldcraft-cli.exe</b> 를 고른다")
+                     "3. 아래 [FieldCraft 위치] 에서 <b>fieldcraft-cli.exe</b> 를 고른다<br><br>"
+                     "자세한 것은 [설정·도움말 → 설치 · 설정 안내]. 안 되면 메일로 물어보세요: "
+                     f"<a href='mailto:{CONTACT_EMAIL}'>{CONTACT_EMAIL}</a>")
         lab.setOpenExternalLinks(True)
         lab.setWordWrap(True)
         box.addWidget(lab)

@@ -32,6 +32,7 @@ from . import dims as dimsmod
 from .drawing import (DARK, FlatTransform, assembly_polylines, paint_assembly, paint_dimensions,
                       paint_flat, paint_legend, paint_summary, solid_polylines, view_rotation)
 from .unfolder import AUTO, MODE_NAMES, UnfoldError, unfold
+from .setup_guide import CONTACT_EMAIL
 
 APP_NAME = company.PRODUCT          # 판 (전체 / 전개 전용) 에 따라
 CAD_GLOB = "*.CATPart *.CATProduct *.sldprt *.sldasm *.ipt *.iam *.prt *.x_t *.x_b *.sat *.jt"
@@ -881,6 +882,9 @@ class MainWindow(QMainWindow):
         self.act_save = QAction("전개도 저장 (DXF·DWG·STEP)", self, shortcut="Ctrl+S", triggered=self.save_dxf)
         self.act_batch = QAction("여러 파일 한꺼번에", self, triggered=self.batch)
         self.act_help = QAction("도움말", self, triggered=self.show_help)
+        self.act_setup = QAction("설치 · 설정 안내 (받을 프로그램)", self, triggered=self.show_setup_guide)
+        self.act_setup.setToolTip("같이 쓰는 무료 프로그램 (FieldCraft · Serpentine3D · Blender · ODA File Converter) 받는 곳과 위치 지정법, "
+                                  "지금 PC 에서 찾았는지, 문의 메일")
         self.act_about = QAction("프로그램 정보", self, triggered=self.show_about)
         self.act_about.setToolTip("제작사 · 버전 · 저작권")
         self.act_update = QAction("업데이트 확인", self, triggered=lambda: self.check_update(manual=True))
@@ -1033,8 +1037,8 @@ class MainWindow(QMainWindow):
             "해석": [self.act_fea, self.act_sim, self.act_die, self.act_inspect, self.act_fieldcraft],
             "품질": [self.act_sim, self.act_quality, self.act_inspect],
             "기록": [self.act_history, self.act_doc_log, self.act_items, self.act_calib],
-            "설정·도움말": [self.act_help, self.act_cad_conv, self.act_blender, self.act_serp, self.act_fieldcraft, self.act_dwg_conv,
-                       self.act_update, self.act_about],
+            "설정·도움말": [self.act_help, self.act_setup, self.act_cad_conv, self.act_blender, self.act_serp, self.act_fieldcraft,
+                       self.act_dwg_conv, self.act_update, self.act_about],
         }
         if edition.unfold_only():                    # 전개 전용판: 전개에 쓰는 것만
             groups = {
@@ -1042,8 +1046,8 @@ class MainWindow(QMainWindow):
                 "전개": [self.act_save, self.act_pdf, self.act_xlsx, self.act_laser, self.act_assy],
                 "해석": [self.act_fea, self.act_fieldcraft],
                 "기록": [self.act_history],
-                "설정·도움말": [self.act_help, self.act_cad_conv, self.act_blender, self.act_serp, self.act_fieldcraft, self.act_dwg_conv,
-                           self.act_update, self.act_about],
+                "설정·도움말": [self.act_help, self.act_setup, self.act_cad_conv, self.act_blender, self.act_serp, self.act_fieldcraft,
+                           self.act_dwg_conv, self.act_update, self.act_about],
             }
         self.ribbon = QTabWidget()
         self.ribbon.setDocumentMode(True)
@@ -1836,7 +1840,8 @@ class MainWindow(QMainWindow):
         lab.setPixmap(company.splash_pixmap(f"버전 {version_text(long=True)}"))
         info = QLabel(f"<b style='font-size:15px'>{company.PRODUCT}</b> (HanilUnfold) {version_text(long=True)}<br>"
                       f"<b style='font-size:15px'>{company.MAKER}</b><br>"
-                      f"<a href='{company.HOMEPAGE}'>{company.HOMEPAGE}</a><br><br>"
+                      f"<a href='{company.HOMEPAGE}'>{company.HOMEPAGE}</a><br>"
+                      f"문의: <a href='mailto:{CONTACT_EMAIL}'>{CONTACT_EMAIL}</a> (궁금한 점 · 안 되는 것은 메일로)<br><br>"
                       f"<span style='color:#888'>{company.COPYRIGHT}<br>"
                       "이 프로그램과 계산 방법, 화면, 보고서 양식의 저작권은 제작사에 있습니다.</span>")
         info.setOpenExternalLinks(True)
@@ -2435,9 +2440,40 @@ class MainWindow(QMainWindow):
         box = QMessageBox(self)
         box.setWindowTitle("도움말")
         box.setIconPixmap(QPixmap.fromImage(company.logo_image(48)))
+        from . import setup_guide
         box.setText(HELP_TEXT.format(version=version_text(long=True)) + f"\n\n{company.MAKER}   {company.HOMEPAGE}"
+                    + f"\n{setup_guide.CONTACT_LINE}"
+                    + "\n\n같이 쓰는 프로그램 (FieldCraft · Serpentine3D · Blender · DWG 변환기) 받는 곳과 설정은 "
+                    "[설정·도움말 → 설치 · 설정 안내] 에 있습니다."
                     + "\n\n최근 바뀐 것\n" + changes_text(limit=3))
         box.exec()
+
+    def show_setup_guide(self):
+        """설치 · 설정 안내: 같이 받을 프로그램 · 위치 지정법 · 지금 PC 에서 찾았는지 · 문의 메일."""
+        from PySide6.QtWidgets import QTextBrowser
+        from . import setup_guide
+        dlg = QDialog(self)
+        dlg.setWindowTitle("설치 · 설정 안내")
+        dlg.resize(900, 720)
+        rows = "".join(f"<tr><td><b>{n}</b></td><td style='color:{'#2a7' if p != '못 찾음' else '#c33'}'>{p}</td></tr>"
+                       for n, p in setup_guide.status())
+        view = QTextBrowser()
+        view.setOpenExternalLinks(True)
+        view.setHtml(setup_guide.html() + f"<h3>이 PC 에서 찾은 것</h3><table cellpadding='4'>{rows}</table>")
+        btns = QHBoxLayout()
+        for text, fn in (("FieldCraft 위치…", self.pick_fieldcraft), ("Serpentine3D 위치…", self.pick_serp),
+                         ("Blender 위치…", self.pick_blender), ("DWG 변환기 위치…", self.pick_dwg_converter)):
+            b = QPushButton(text)
+            b.clicked.connect(lambda _=False, f=fn: (f(), dlg.accept(), self.show_setup_guide()))
+            btns.addWidget(b)
+        btns.addStretch(1)
+        ok = QPushButton("닫기")
+        ok.clicked.connect(dlg.accept)
+        btns.addWidget(ok)
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(view, 1)
+        lay.addLayout(btns)
+        dlg.exec()
 
     # ---- 끌어다 놓기
 
