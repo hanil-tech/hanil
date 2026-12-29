@@ -903,8 +903,9 @@ class MainWindow(QMainWindow):
         self.act_quote = QAction("견적", self, shortcut="Ctrl+E", triggered=self.show_quote)
         self.act_quote.setToolTip("도면(3D)으로 공정수·재료비·가공비·부자재를 계산해 견적서 초안 (엑셀·PDF)")
         self.act_die = QAction("금형 검토", self, shortcut="Ctrl+K", triggered=self.show_die)
-        self.act_fea = QAction("강도 해석", self, shortcut="Ctrl+Shift+M", triggered=self.show_fea)
-        self.act_fea.setToolTip("지금 부품에 하중을 걸어 응력 · 처짐 · 안전율을 유한요소로 푼다 (오픈소스 FieldCraft 로, 이 PC 에서) — "
+        self.act_fea = QAction("강도 · 진동 · 열 해석", self, shortcut="Ctrl+Shift+M", triggered=self.show_fea)
+        self.act_fea.setToolTip("지금 부품을 유한요소로 푼다 — 정적 강도 · 소성 · 고유 진동수 · 좌굴 · 조화 · 랜덤 진동 · 열전도 · 열응력 · 과도 · 낙하 충격 "
+                                "(오픈소스 FieldCraft 로, 이 PC 에서) — "
                                 "구멍 · 바닥 면 고정, 하중 면 · 크기 · 방향을 골라 실행. 그림: von Mises · 변위 · 안전율 · 단면")
         self.act_fieldcraft = QAction("FieldCraft 위치 설정 (강도 해석)", self, triggered=self.pick_fieldcraft)
         self.act_fieldcraft.setToolTip("강도 해석은 무료 오픈소스 FieldCraft (fieldcraft-cli.exe) 로 푼다 — 보통은 저절로 찾고, 못 찾을 때만 고르면 됨")
@@ -1018,7 +1019,8 @@ class MainWindow(QMainWindow):
         ("BOM", "같은 부품끼리 묶은 부품표(다단계 BOM), 도면 PDF 와 맞춘 AI BOM"),
         ("금형", "하중·클리어런스·스프링백·설계 규칙, 자동 공정 설계, 금형 공정도"),
         ("견적", "아이템 대장 → 원가·견적서 → 생산 견적 (설비 부하·인원·일정) · 원가계산서 · 금형 견적서"),
-        ("해석", "강도 해석 (하중 → 응력 · 처짐 · 안전율, FieldCraft 유한요소) · 제품 성형 해석 (성형성 · 두께 · 스프링백) · 검사 성적서"),
+        ("해석", "강도 · 진동 · 열 해석 (정적 · 소성 · 고유 진동수 · 좌굴 · 조화 · 랜덤 진동 · 열 · 과도 · 낙하, FieldCraft 유한요소) · "
+                 "제품 성형 해석 (성형성 · 두께 · 스프링백) · 검사 성적서"),
         ("품질", "성형 해석, 수주 후 양산 승인 문서 초안 — 공정 흐름도 · PFMEA · 관리계획서"),
         ("기록", "전개 기록, 견적·금형 기록 — 찾기·메모·엑셀로 내보내기"),
         ("설정·도움말", "그래픽 가속, 도움말·바뀐 것"),
@@ -1061,7 +1063,7 @@ class MainWindow(QMainWindow):
             if edition.unfold_only():
                 hint = hint.replace(" · 제품 성형 해석", "")
                 if name == "해석":
-                    hint = "강도 해석 — 부품에 하중을 걸어 응력 · 처짐 · 안전율 (오픈소스 FieldCraft 유한요소, 이 PC 에서)"
+                    hint = "강도 · 진동 · 열 해석 — 정적 · 소성 · 고유 진동수 · 좌굴 · 조화 · 랜덤 진동 · 열 · 과도 · 낙하 충격 (오픈소스 FieldCraft 유한요소, 이 PC 에서)"
             bar = QToolBar()
             bar.setToolButtonStyle(Qt.ToolButtonTextOnly)
             for act in groups[name]:

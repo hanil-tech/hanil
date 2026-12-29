@@ -22,8 +22,12 @@ from . import fieldcraftbridge as fb
 from .die_dialog import _table
 from .setup_guide import CONTACT_EMAIL
 
+VERDICT_COLOR_EXTRA = {"붕괴": "#c03030", "파단 위험": "#c03030", "영구 변형": "#d06000", "국부 소성": "#a08000", "탄성 범위": "#208040",
+                       "탄성 (튕김)": "#208040", "구속 부족": "#c03030", "공진 위험": "#c03030", "공진": "#c03030", "공진 피함": "#208040",
+                       "증폭": "#a08000", "잔잔함": "#208040", "좌굴": "#c03030", "모름": "#777777", "항복 언저리": "#a08000"}
 VERDICT_COLOR = {"안전": QColor(60, 160, 80), "주의": QColor(220, 150, 0), "위험": QColor(220, 50, 50),
                  "항복 초과": QColor(160, 0, 0)}
+VERDICT_COLOR.update({k: QColor(v) for k, v in VERDICT_COLOR_EXTRA.items()})
 DIRECTIONS = [("아래로 (−Z)", (0, 0, -1)), ("위로 (+Z)", (0, 0, 1)), ("+X", (1, 0, 0)), ("−X", (-1, 0, 0)),
               ("+Y", (0, 1, 0)), ("−Y", (0, -1, 0)), ("하중 면 안쪽으로 (법선 반대)", None)]
 GRAVITY = 9.80665
@@ -31,6 +35,7 @@ GRAVITY = 9.80665
 
 class _Worker(QThread):
     progress = Signal(str)
+    partial = Signal(object)                # 수치가 나오자마자 (그림은 뒤에 하나씩)
     done = Signal(object)
     failed = Signal(str)
 
@@ -40,7 +45,7 @@ class _Worker(QThread):
 
     def run(self):
         try:
-            self.done.emit(self.fn(self.progress.emit))
+            self.done.emit(self.fn(self.progress.emit, self.partial.emit))
         except Exception as e:  # noqa: BLE001
             self.failed.emit(str(e))
 
@@ -77,6 +82,13 @@ class FeaDialog(QDialog):
         left = QVBoxLayout()
         root.addLayout(left, 0)
         form = QFormLayout()
+        self.form = form
+        self.kind = QComboBox()
+        for key, name, desc, *_ in fb.ANALYSES:
+            self.kind.addItem(f"{name} — {desc}", key)
+        self.kind.setToolTip("FieldCraft 0.11.0 이 푸는 해석 가운데 판금 부품에 뜻이 있는 10 가지")
+        self.kind.currentIndexChanged.connect(self._kind_changed)
+        form.addRow("해석 종류", self.kind)
         self.mat = QComboBox()
         for m in bc.MATERIALS:
             self.mat.addItem(f"{m.code} — {m.name}", m.code)
@@ -100,6 +112,7 @@ class FeaDialog(QDialog):
         row.addWidget(self.force)
         row.addWidget(self.kg)
         form.addRow("하중 (합력)", row)
+        self.force_row = row
         self.direction = QComboBox()
         for label, _ in DIRECTIONS:
             self.direction.addItem(label)
@@ -113,6 +126,43 @@ class FeaDialog(QDialog):
         self.order = QComboBox()
         self.order.addItems(["2 차 (tet10, 권장 — 굽힘에 정확)", "1 차 (tet4, 빠른 어림)"])
         form.addRow("요소", self.order)
+
+        def spin(lo, hi, val, dec=1, suffix="", tip=""):
+            w = QDoubleSpinBox()
+            w.setRange(lo, hi)
+            w.setDecimals(dec)
+            w.setValue(val)
+            if suffix:
+                w.setSuffix(" " + suffix)
+            if tip:
+                w.setToolTip(tip)
+            return w
+        D = fb.DEFAULTS
+        self.opt = {
+            "hardening": spin(0, 50000, D["hardening"], 0, "MPa", "양선형 경화 계수 (항복 뒤 기울기). 0 이면 E/100 으로 어림"),
+            "modes": spin(1, 30, D["modes"], 0, "개", "구할 모드 (고유 진동수 · 좌굴) 수"),
+            "excite_hz": spin(0, 100000, D["excite_hz"], 1, "Hz", "알고 있는 가진 주파수 (엔진 rpm/60 · 모터 등). 0 = 모름 — ±20 % 안에 모드가 있으면 공진 위험"),
+            "start_hz": spin(0.1, 100000, D["start_hz"], 1, "Hz"), "stop_hz": spin(1, 200000, D["stop_hz"], 1, "Hz"),
+            "points": spin(2, 400, D["points"], 0, "점", "훑을 주파수 점 수 (로그 간격) — 많을수록 오래 걸림"),
+            "damping": spin(0.001, 0.5, D["damping"], 3, "", "조화: 구조 감쇠 η · 랜덤: 임계 감쇠비 ζ (용접 강 구조 0.02 ~ 0.05)"),
+            "psd_g2hz": spin(0.0001, 10, D["psd_g2hz"], 4, "g²/Hz", "가속도 스펙트럼 밀도 (평탄). MIL-STD-810 일반 운송 0.04, 트럭 0.015 ~ 0.04"),
+            "psd_lo": spin(1, 10000, D["psd_lo"], 0, "Hz"), "psd_hi": spin(2, 20000, D["psd_hi"], 0, "Hz"),
+            "t_hot": spin(-200, 1500, D["t_hot"], 0, "°C", "뜨거운 면 (하중 면 자리에 고른 면) 에 지정하는 온도"),
+            "t_amb": spin(-100, 500, D["t_amb"], 0, "°C", "주변 온도 — 응력 0 인 기준 온도이자 대류의 주변 온도"),
+            "film": spin(0.1, 10000, D["film"], 1, "W/m²K", "식는 면 (구속 면 자리에 고른 면) 의 대류 열전달 계수 — 자연 대류 5 ~ 15, 바람 25 ~ 100, 물 500 ~"),
+            "end_ms": spin(0.1, 10000, D["end_ms"], 1, "ms", "해석할 시간"), "inc_ms": spin(0.001, 100, D["inc_ms"], 3, "ms", "시간 증분 — 1 차 고유 주기의 1/20 이하"),
+            "beta": spin(0, 1, D["beta"], 6, "s", "강성 비례 (Rayleigh β) 감쇠 — 0 이면 감쇠 없음"),
+            "drop_mm": spin(1, 20000, D["drop_mm"], 0, "mm", "떨어지는 높이 → 바닥 닿는 속도 √(2gh)"),
+            "impact_ms": spin(0.05, 50, D["impact_ms"], 2, "ms", "충돌 뒤 볼 시간 — 길수록 오래 걸림 (명시적 동해석은 증분이 µs 단위)"),
+        }
+        self.opt_rows = {
+            "hardening": "경화 계수", "modes": "모드 수", "excite_hz": "가진 주파수", "start_hz": "시작 주파수", "stop_hz": "끝 주파수",
+            "points": "주파수 점 수", "damping": "감쇠", "psd_g2hz": "PSD 세기", "psd_lo": "PSD 시작", "psd_hi": "PSD 끝",
+            "t_hot": "뜨거운 면 온도", "t_amb": "주변 온도", "film": "대류 계수", "end_ms": "시간", "inc_ms": "증분", "beta": "감쇠 β",
+            "drop_mm": "낙하 높이", "impact_ms": "해석 시간",
+        }
+        for key, label in self.opt_rows.items():
+            form.addRow(label, self.opt[key])
         left.addLayout(form)
 
         self.load_box = QGroupBox("하중 면 (힘을 받는 면 — 여러 개 가능)")
@@ -168,13 +218,74 @@ class FeaDialog(QDialog):
         self.note.setMaximumHeight(110)
         right.addWidget(self.note)
         self.note.setHtml(self._about())
+        self._kind_changed()
+
+    # 해석 종류별로 쓰는 칸 · 면 그룹 제목 · 설명
+    KIND_FIELDS = {
+        "static": [], "plastic": ["hardening"], "frequency": ["modes", "excite_hz"], "buckle": ["modes"],
+        "harmonic": ["start_hz", "stop_hz", "points", "damping"], "psd": ["psd_g2hz", "psd_lo", "psd_hi", "damping", "modes"],
+        "heat": ["t_hot", "t_amb", "film"], "thermal": ["t_hot", "t_amb", "film"], "transient": ["end_ms", "inc_ms", "beta"],
+        "impact": ["drop_mm", "impact_ms"],
+    }
+    KIND_BOXES = {
+        "heat": ("뜨거운 면 (온도를 지정할 면)", "식는 면 (대류로 열이 빠지는 면)"),
+        "thermal": ("뜨거운 면 (온도를 지정할 면)", "구속 면 (고정 — 식는 면이기도 함)"),
+        "frequency": ("하중 면 — 안 씀 (구속만으로 구함)", "구속 면 (고정 — 볼트 구멍 · 바닥 · 용접 면)"),
+        "psd": ("하중 면 — 안 씀 (바닥 가진은 방향만)", "구속 면 (고정 — 진동이 들어오는 자리)"),
+        "impact": ("하중 면 — 안 씀 (자유 낙하)", "구속 면 — 안 씀 (떨어져서 바닥에 부딪힘)"),
+    }
+    KIND_ABOUT = {
+        "static": "부품을 STEP 으로 넘겨 FieldCraft 가 2 차 사면체 요소로 나누고 선형 탄성 정적 해석 (mm · N · MPa) 을 푼다. 구속 면은 완전 고정, "
+                  "하중은 하중 면에 고르게 나눈 합력. 판단: 안전율 = 재질 항복 강도 ÷ 최대 von Mises 응력 (2 이상 안전 · 1.2 ~ 2 주의 · 1 미만 항복). "
+                  "반력 합 = 하중 합이면 평형이 맞은 것. 응력 집중부 (구멍 가장자리 · 급한 모서리) 는 메시를 줄여 다시 확인.",
+        "plastic": "하중을 0 에서 100 % 까지 조금씩 올리며 뉴턴 반복으로 푼다 (큰 변형 + von Mises 소성, 양선형 경화). 항복을 넘긴 곳의 "
+                   "소성 변형률이 남는 변형의 크기. 하중을 다 못 올리고 멈추면 (도달 배수 < 100 %) 소성 붕괴 · 불안정. 연신율 (강 20 ~ 40 %) 에 가까우면 찢어짐.",
+        "frequency": "구속만 두고 (K − ω²M) φ = 0 을 풀어 고유 진동수와 모드 모양을 구한다. 유효 질량 비율이 큰 모드가 그 방향 가진에 크게 "
+                     "응답하는 모드. 가진 주파수 (엔진 rpm ÷ 60 × 기통 수 ÷ 2, 모터 rpm ÷ 60, 노면 1 ~ 30 Hz) 와 20 % 이상 떨어뜨리는 것이 원칙.",
+        "buckle": "건 하중을 선형 예하중으로 두고 (K + λ K_σ) φ = 0 의 λ 를 구한다. 임계 하중 = λ × 건 하중. 얇은 판은 초기 굽음 · 편심 때문에 "
+                  "이론값보다 일찍 꺾이므로 λ 2 ~ 3 이상 권장. 하중이 압축이 아니면 λ 가 크거나 음수.",
+        "harmonic": "하중을 F cos(ωt) 로 걸고 주파수를 훑으며 정상 상태 진폭을 직접 푼다 (구조 감쇠 η). 봉우리가 고유 진동수. 정적 처짐 대비 "
+                    "증폭이 5 배 넘으면 공진 — 감쇠 (고무 · 제진재) 또는 강성으로 피한다.",
+        "psd": "먼저 고유 진동수를 구하고, 바닥 가속도 PSD (g²/Hz, 평탄) 아래의 응답을 모드 중첩 (Miles · Crandall) 으로 더해 1σ · 3σ 응력 · 변위를 "
+               "구한다. 3σ 응력이 항복 아래면 운송 · 주행 진동에 견딤 (피로는 따로). 방향은 [방향] 칸 (힘 벡터 방향 = 가진 방향).",
+        "heat": "뜨거운 면 온도를 고정하고 식는 면에서 대류 (h, 주변 온도) 로 열이 빠지는 정상 상태 열전도. 재질 열전도율은 대표값 "
+                "(강 50 · 스테인리스 16 · 알루미늄 200 · 구리 390 W/m·K). 복사 · 다른 면의 대류는 넣지 않음 → 온도 차가 실제보다 작게 나올 수 있음.",
+        "thermal": "열전도와 구조를 함께 풀어 (열 → 열팽창 → 구속이 막아 생기는 응력) 열응력과 열변형을 구한다. 선팽창 계수 대표값 "
+                   "(강 12 · 스테인리스 17 · 알루미늄 23 ×10⁻⁶/K). 구속이 셀수록, 온도 차가 클수록 응력이 큼. 안전율은 항복 기준.",
+        "transient": "하중을 t = 0 에 갑자기 걸고 HHT-α (뉴마크) 로 시간 응답을 푼다 (선형). 갑자기 건 하중은 이론상 정적의 2 배까지 흔들린다. "
+                     "최대 변위 ÷ 정적 처짐 = 동적 증폭, 응력 어림 = 정적 응력 × 증폭. 증분은 1 차 고유 주기의 1/20 이하.",
+        "impact": "부품 전체에 √(2gh) 의 아래 방향 속도를 주고 가장 낮은 점 아래의 강체 바닥에 부딪히게 한다 (명시적 중앙 차분, 1 차 요소, 소성 포함). "
+                  "마지막 순간의 응력 · 소성 변형률 · 바닥 반력을 본다. 증분이 µs 라 오래 걸림 — 메시를 크게 (두께 2 배) 하고 시간은 1 ~ 2 ms 로.",
+    }
+
+    def _kind_changed(self):
+        key = self.kind.currentData()
+        _, name, desc, use_load, use_clamp, use_force = fb.ANALYSIS_BY_KEY[key]
+        show = set(self.KIND_FIELDS.get(key, []))
+        for k, w in self.opt.items():
+            self.form.setRowVisible(w, k in show)
+        self.form.setRowVisible(self.force_row, use_force or key == "psd")
+        self.form.setRowVisible(self.direction, use_force or key == "psd")
+        if key == "psd":
+            self.form.labelForField(self.direction).setText("가진 방향")
+        else:
+            self.form.labelForField(self.direction).setText("방향")
+        lt, ct = self.KIND_BOXES.get(key, ("하중 면 (힘을 받는 면 — 여러 개 가능)", "구속 면 (고정 — 볼트 구멍 · 바닥 · 용접 면)"))
+        self.load_box.setTitle(lt)
+        self.clamp_box.setTitle(ct)
+        self.load_box.setEnabled(use_load)
+        self.clamp_box.setEnabled(use_clamp)
+        self.run_btn.setText(f"{name} 실행")
+        self.setWindowTitle(f"해석 — {self.part_name or '부품'} · {name}  (FieldCraft 유한요소)")
+        if key == "impact" and self.order.currentIndex() == 0:
+            self.order.setCurrentIndex(1)
+        self.note.setHtml(self._about())
 
     def _about(self):
-        return ("<b>어떻게 푸는가</b> — 부품을 STEP 으로 넘겨 FieldCraft 가 2 차 사면체 요소로 나누고 선형 탄성 정적 해석 "
-                "(mm · N · MPa) 을 푼다. 구속 면은 완전 고정, 하중은 하중 면에 고르게 나눈 합력. "
-                "판단: 안전율 = 재질 항복 강도 ÷ 최대 von Mises 응력 (2 이상 안전 · 1.2 ~ 2 주의 · 1 미만 항복). "
-                "반력 합 = 하중 합이면 평형이 맞은 것. 응력 집중부 (구멍 가장자리 · 급한 모서리) 는 메시를 줄여 다시 확인. "
-                f"<a href='https://github.com/tangency-labs/fieldcraft'>FieldCraft</a> 오픈소스 (MIT/Apache-2.0)"
+        key = self.kind.currentData() if hasattr(self, "kind") else "static"
+        name = fb.ANALYSIS_BY_KEY[key][1]
+        return (f"<b>{name} — 어떻게 푸는가</b> — " + self.KIND_ABOUT.get(key, "")
+                + f" <a href='https://github.com/tangency-labs/fieldcraft'>FieldCraft</a> 오픈소스 (MIT/Apache-2.0)"
                 + (f" {self.res.version}" if self.res and self.res.version else ""))
 
     def _mat_changed(self):
@@ -255,7 +366,7 @@ class FeaDialog(QDialog):
         os.close(fd)
         solid, cli, step, shape = self.solid, self.cli, self.step, self.solid
 
-        def job(say):
+        def job(say, partial=None):
             say("STEP 저장…")
             fb.write_step(solid, step)
             say("FieldCraft 로 면 읽는 중…")
@@ -268,6 +379,7 @@ class FeaDialog(QDialog):
         self._msg = ""
         self.worker = _Worker(job, self)
         self.worker.progress.connect(self._progress)
+        self.worker.partial.connect(self._show_partial)
         self.worker.done.connect(lambda r: (self._tick.stop(), on_done(r)))
         self.worker.failed.connect(lambda m: (self._tick.stop(), self._failed(m)))
         self.worker.start()
@@ -310,14 +422,23 @@ class FeaDialog(QDialog):
     # ---- 해석
 
     def _run(self):
+        key = self.kind.currentData()
+        _, kname, _, use_load, use_clamp, use_force = fb.ANALYSIS_BY_KEY[key]
         clamp, load = self._picked(self.clamp_list), self._picked(self.load_list)
-        if not clamp or not load:
-            QMessageBox.information(self, "강도 해석", "하중 면과 구속 면을 하나씩 이상 고르세요.")
+        if use_clamp and not clamp:
+            QMessageBox.information(self, kname, "구속 면을 하나 이상 고르세요.")
             return
-        if set(clamp) & set(load):
-            QMessageBox.information(self, "강도 해석", "구속 면과 하중 면이 겹칩니다.")
+        if use_load and not load:
+            QMessageBox.information(self, kname, ("뜨거운 면" if key in ("heat", "thermal") else "하중 면") + "을 하나 이상 고르세요.")
             return
-        mag = self.force.value()
+        if use_clamp and use_load and set(clamp) & set(load):
+            QMessageBox.information(self, kname, "구속 면과 하중 면이 겹칩니다.")
+            return
+        if not use_load:
+            load = []
+        if not use_clamp:
+            clamp = []
+        mag = self.force.value() if (use_force or key == "psd") else 0.0
         d = DIRECTIONS[self.direction.currentIndex()][1]
         if d is None:                                   # 하중 면 법선 반대 (면을 누르는 방향)
             byname = {f.name: f for f in self.faces}
@@ -328,14 +449,17 @@ class FeaDialog(QDialog):
                     n = [a + b for a, b in zip(n, fi.normal)]
             L = math.sqrt(sum(a * a for a in n))
             d = tuple(-a / L for a in n) if L > 1e-9 else (0, 0, -1)
-        force = tuple(mag * a for a in d)
+        force = tuple(mag * a for a in d) if (use_force or key == "psd") else (0.0, 0.0, 0.0)
+        opts = {k: w.value() for k, w in self.opt.items()}
+        opts["thickness"] = self.thickness
         kw = dict(material=self.mat.currentData(), force=force, clamp=clamp, load=load, size=self.size.value(),
-                  order="quadratic" if self.order.currentIndex() == 0 else "linear", cli=self.cli)
+                  order="quadratic" if self.order.currentIndex() == 0 else "linear", cli=self.cli, kind=key, opts=opts,
+                  bbox=self.bbox)
         step, body = self.step, self.body
         self.run_btn.setEnabled(False)
         self.verdict.setStyleSheet("")
-        self.verdict.setText("해석 중… (메시 수십 초 · 풀기 수십 초)")
-        self._start(lambda say: fb.analyze(step, body, progress=say, **kw), self._show)
+        self.verdict.setText(f"{kname} 해석 중… (메시 수십 초 · 풀기 수십 초" + (" — 낙하 충격은 몇 분" if key == "impact" else "") + ")")
+        self._start(lambda say, partial: fb.analyze(step, body, progress=say, partial=partial, **kw), self._show)
 
     def _failed(self, msg):
         self.run_btn.setEnabled(bool(self.faces))
@@ -355,12 +479,33 @@ class FeaDialog(QDialog):
         else:
             box.exec()
 
+    def _show_partial(self, res: fb.FeaResult):
+        """풀기가 끝나자마자 수치 (와 지금까지의 그림) 를 보여 준다 — 그림 찍기가 느려도 결과는 바로 본다."""
+        cur = self.tabs.tabText(self.tabs.currentIndex()) if self.tabs.count() else ""
+        self._fill(res)
+        self.run_btn.setEnabled(False)
+        for i in range(self.tabs.count()):
+            if self.tabs.tabText(i) == (cur or "수치"):
+                self.tabs.setCurrentIndex(i)
+        self._msg = "결과 그림 만드는 중…"
+
     def _show(self, res: fb.FeaResult):
+        self._fill(res)
+        self.tabs.setCurrentIndex(0)
+        t = sum(res.times.values())
+        self.status.setText(f"끝 — 절점 {res.nodes:,} · 요소 {res.elements:,} · 메시 {res.times.get('mesh', 0):.0f} s · "
+                            f"풀기 {res.times.get('solve', 0):.0f} s (모두 {t:.0f} s)"
+                            + (" · 경고: " + " / ".join(res.warnings[:3]) if res.warnings else ""))
+
+    def _fill(self, res: fb.FeaResult):
         self.res = res
         self.run_btn.setEnabled(True)
         self.save_btn.setEnabled(True)
         word, why = res.verdict()
-        self.verdict.setText(f"{word} — 안전율 {res.safety:.2f}  ·  {why}")
+        if res.kind == "static":
+            self.verdict.setText(f"{word} — 안전율 {res.safety:.2f}  ·  {why}")
+        else:
+            self.verdict.setText(f"{res.label}: {word}  ·  {why}")
         self.verdict.setStyleSheet(f"color:{VERDICT_COLOR.get(word, QColor(0, 0, 0)).name()}")
         while self.tabs.count():
             self.tabs.removeTab(0)
@@ -375,11 +520,6 @@ class FeaDialog(QDialog):
             sa.setWidgetResizable(True)
             self.tabs.addTab(sa, name)
         self.tabs.addTab(self._numbers(res), "수치")
-        self.tabs.setCurrentIndex(0)
-        t = sum(res.times.values())
-        self.status.setText(f"끝 — 절점 {res.nodes:,} · 요소 {res.elements:,} · 메시 {res.times.get('mesh', 0):.0f} s · "
-                            f"풀기 {res.times.get('solve', 0):.0f} s (모두 {t:.0f} s)"
-                            + (" · 경고: " + " / ".join(res.warnings[:3]) if res.warnings else ""))
         self.note.setHtml(self._about())
 
     def _numbers(self, res: fb.FeaResult):
@@ -387,6 +527,26 @@ class FeaDialog(QDialog):
             return f"({p[0]:.1f}, {p[1]:.1f}, {p[2]:.1f})" if p else "—"
         fmag = math.sqrt(sum(a * a for a in res.force))
         word, _ = res.verdict()
+        common = [
+            ["재질", f"{res.material}", f"E {res.e_mpa / 1000:,.0f} GPa · 항복 {res.yield_mpa:,.0f} MPa"],
+            ["면", f"{'뜨거운' if res.kind in ('heat', 'thermal') else '하중'} {len(res.load)} 개 · 구속 {len(res.clamp)} 개",
+             ", ".join(res.load[:4]) + (" …" if len(res.load) > 4 else "")],
+            ["메시", f"{res.elements:,} 요소 · {res.nodes:,} 절점", f"{res.size:g} mm · {'2 차 tet10' if res.order == 'quadratic' else '1 차 tet4'}"
+             + (f" · 최소 야코비 {res.min_jacobian:.2f}" if res.min_jacobian else "")],
+            ["시간", " · ".join(f"{k} {v:.0f} s" for k, v in res.times.items()), ""],
+        ]
+        if res.rows:
+            rows = [["판정", word, res.verdict()[1]]] + list(res.rows) + common
+            colors = [VERDICT_COLOR.get(word)] + [None] * (len(rows) - 1)
+            w = QWidget()
+            lay = QVBoxLayout(w)
+            lay.addWidget(_table(["항목", "값", "비고"], rows, colors))
+            if res.warnings:
+                lab = QLabel("경고: " + " / ".join(res.warnings))
+                lab.setWordWrap(True)
+                lab.setStyleSheet("color:#a06000")
+                lay.addWidget(lab)
+            return w
         rows = [
             ["최대 von Mises 응력", f"{res.max_vm:,.1f} MPa", f"절점 {res.vm_node} {pt(res.vm_point)}"],
             ["재질 항복 강도", f"{res.yield_mpa:,.0f} MPa", f"{res.material} · E {res.e_mpa / 1000:,.0f} GPa"],
@@ -421,9 +581,9 @@ class FeaDialog(QDialog):
         base = (self.part_name or "부품").replace("/", "_")
         for i, (name, png) in enumerate(self.res.images.items(), 1):
             safe = "".join(c if c.isalnum() else "_" for c in name).strip("_")
-            with open(os.path.join(d, f"{base}_강도해석_{i}_{safe}.png"), "wb") as f:
+            with open(os.path.join(d, f"{base}_{self.res.label}_{i}_{safe}.png"), "wb") as f:
                 f.write(png)
-        with open(os.path.join(d, f"{base}_강도해석.txt"), "w", encoding="utf-8") as f:
+        with open(os.path.join(d, f"{base}_{self.res.label}.txt"), "w", encoding="utf-8") as f:
             f.write(report_text(self.res, self.part_name))
         QDesktopServices.openUrl(QUrl.fromLocalFile(d))
 
@@ -441,6 +601,17 @@ class FeaDialog(QDialog):
 def report_text(res: fb.FeaResult, name: str = "") -> str:
     word, why = res.verdict()
     fmag = math.sqrt(sum(a * a for a in res.force))
+    if res.rows:
+        lines = [f"{res.label} 해석 — {name}", f"판정: {word} — {why}", ""]
+        lines += [f"{a}: {b}" + (f"  ({c})" if c else "") for a, b, c in res.rows]
+        lines += ["", f"재질 {res.material}: E {res.e_mpa:,.0f} MPa, 항복 {res.yield_mpa:,.0f} MPa",
+                  f"하중 면 {', '.join(res.load) or '—'} / 구속 면 {', '.join(res.clamp) or '—'}",
+                  f"메시 {res.elements:,} 요소 / {res.nodes:,} 절점, 크기 {res.size:g} mm, {res.order}",
+                  "입력: " + ", ".join(f"{k}={v:g}" for k, v in res.opts.items() if k in FeaDialog.KIND_FIELDS.get(res.kind, [])),
+                  "", "풀이: FieldCraft (https://github.com/tangency-labs/fieldcraft) " + res.version + ", mm-t-s-N-MPa"]
+        if res.warnings:
+            lines += ["", "경고: " + " / ".join(res.warnings)]
+        return "\n".join(lines) + "\n"
     lines = [f"강도 해석 — {name}", f"판정: {word} (안전율 {res.safety:.2f}) — {why}", "",
              f"재질 {res.material}: E {res.e_mpa:,.0f} MPa, 항복 {res.yield_mpa:,.0f} MPa",
              f"하중 {fmag:,.1f} N {tuple(round(x, 1) for x in res.force)} → 면 {', '.join(res.load)}",

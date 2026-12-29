@@ -32,7 +32,8 @@ FIELDCRAFT_URL = "https://github.com/tangency-labs/fieldcraft/releases/latest"
 MIN_VERSION = (0, 11, 0)          # STEP 을 geometry.open 으로 바로 여는 첫 판 (0.8 은 SolidCraft 설계만)
 USER_CLI = ""                     # 앱 설정 [FieldCraft 위치]
 TIMEOUT_SEC = 1800            # 메시 · 풀기
-QUICK_SEC = 180               # 그 밖의 명령 (열기 · 면 읽기 · 그림)
+QUICK_SEC = 180               # 그 밖의 명령 (열기 · 면 읽기)
+PICTURE_SEC = 90              # 그림 한 장 — 넘기면 그림은 포기하고 수치만
 PROBE_MAX = 10000
 
 # 탄성 계수 E (MPa) · 푸아송비 — 재질 코드별 (diecalc.YIELD_E 의 E GPa 와 같은 값)
@@ -255,8 +256,8 @@ class FieldCraft:
             raise FieldCraftError(f"{command}: {j if isinstance(j, str) else json.dumps(j, ensure_ascii=False)[:600]}")
         return j
 
-    def screenshot(self, **args) -> bytes:
-        err, j, imgs = self.tool("screenshot", args)
+    def screenshot(self, timeout: float | None = None, **args) -> bytes:
+        err, j, imgs = self.tool("screenshot", args, timeout=timeout)
         if err or not imgs:
             raise FieldCraftError(f"그림: {j}")
         return imgs[0]
@@ -423,8 +424,20 @@ def suggest(faces: list, bbox=None):
     horiz = [f for f in big if abs(f.normal[2]) > 0.7]
     pool = horiz or big
     clamp = holes if holes else ([min(pool, key=lambda f: f.point[2])] if pool else [])
-    rest = [f for f in pool if f not in clamp] or [f for f in big if f not in clamp] or pool
-    load = [max(rest, key=lambda f: f.point[2])] if rest else []
+    height = (bbox[1][2] - bbox[0][2]) if bbox else 0.0
+    zc = [f.point[2] for f in clamp]
+    # 하중: 구속 면과 같은 판의 반대쪽 (높이가 거의 같은 면 — 눌러 봐야 판 두께만 눌림) 은 빼고, 가장 높은 수평 면들 (테두리 · 플랜지).
+    # 같은 높이 (0.5 mm 안) 에 여러 면이 있으면 모두 — 쟁반 테두리처럼 여러 조각일 때.
+    cand = [f for f in flats if abs(f.normal[2]) > 0.7 and f not in clamp
+            and not any(abs(f.point[2] - z) < max(0.05 * height, 0.5) for z in zc)]
+    if not cand:
+        cand = [f for f in pool if f not in clamp] or [f for f in big if f not in clamp] or [f for f in flats if f not in clamp]
+    if not cand:
+        return clamp, []
+    top = max(f.point[2] for f in cand)
+    load = [f for f in cand if f.point[2] > top - 0.5]
+    if sum(f.area for f in load) < 0.02 * amax:                  # 너무 작은 조각뿐이면 그냥 가장 넓은 후보
+        load = [max(cand, key=lambda f: f.area)]
     return clamp, load
 
 
@@ -435,6 +448,55 @@ def default_size(bbox, thickness: float) -> float:
 
 
 # ---------------------------------------------------------------- 해석
+
+# ---------------------------------------------------------------- 해석 종류
+
+# FieldCraft 0.11.0 이 푸는 해석 가운데 판금 부품에 뜻이 있는 것. (유체 · 전자기 · 공동 공진은 부품 강도가 아니라 뺐다.)
+# 각 항목: (키, 이름, 한 줄 설명, 하중 면 쓰나, 구속 면 쓰나, 힘 (N) 쓰나)
+ANALYSES = [
+    ("static",    "정적 강도",      "하중을 걸어 응력 · 처짐 · 안전율 (선형 탄성)",                        True,  True,  True),
+    ("plastic",   "소성 · 대변형",  "항복 뒤 영구 변형까지 — 비선형 (소성 + 큰 변형)",                     True,  True,  True),
+    ("frequency", "고유 진동수",    "공진 주파수와 모드 모양 (구속만, 하중 없음)",                          False, True,  False),
+    ("buckle",    "좌굴",           "눌러서 꺾이는 임계 하중 (선형 좌굴, 하중 배수 λ)",                    True,  True,  True),
+    ("harmonic",  "조화 진동 응답", "진동수를 훑으며 가진할 때 주파수별 진폭 (공진 봉우리)",               True,  True,  True),
+    ("psd",       "랜덤 진동 (PSD)", "차량 · 운송 진동 스펙트럼에서 3σ 응력 · 변위 (모드 중첩)",            False, True,  False),
+    ("heat",      "열전도",         "뜨거운 면 온도 → 온도 분포 · 열 흐름 (정상 상태)",                    True,  True,  False),
+    ("thermal",   "열응력",         "온도 차 · 열팽창이 만드는 응력 · 변형 (열 + 구조 연성)",              True,  True,  False),
+    ("transient", "과도 응답",      "갑자기 건 하중의 시간 응답 (진동 · 최대 변위, 암시적 동해석)",        True,  True,  True),
+    ("impact",    "낙하 충격",      "높이에서 바닥에 떨어질 때 응력 · 소성 (명시적 동해석, 오래 걸림)",    False, False, False),
+]
+ANALYSIS_BY_KEY = {a[0]: a for a in ANALYSES}
+
+# 열 물성 (mm-t-s-N-MPa: 열전도율 mW/mm/K = W/m/K 와 수치 같음, 비열 mJ/t/K = J/kg/K × 1e6, 팽창 1/K)
+# 출처: ASM Handbook Vol.1 / Engineering ToolBox 대표값 — 탄소강 50 W/mK · 460 J/kgK · 12e-6, 스테인리스 304 16 · 500 · 17e-6,
+#       알루미늄 5052 ~ 200 · 900 · 23e-6, 구리 390 · 385 · 17e-6 (https://www.engineeringtoolbox.com/thermal-conductivity-metals-d_858.html)
+THERMAL = {"steel": (50.0, 460.0e6, 12e-6), "sus": (16.0, 500.0e6, 17e-6), "al": (200.0, 900.0e6, 23e-6), "cu": (390.0, 385.0e6, 17e-6)}
+G_MM = 9810.0                 # 중력 mm/s²
+GRAVITY = 9.80665             # N → kgf
+
+
+def material_kind(code: str) -> str:
+    return "sus" if code.startswith("SUS") else "al" if code.startswith("AL") else "cu" if code.startswith("C") else "steel"
+
+
+def thermal(code: str):
+    """재질 코드 → (열전도율 mW/mm/K, 비열 mJ/t/K, 선팽창 계수 1/K)."""
+    return THERMAL[material_kind(code)]
+
+
+# 해석별 입력 기본값 (창의 칸과 1:1)
+DEFAULTS = {
+    "hardening": 0.0,          # MPa — 0 이면 E/100 (양선형 경화 어림)
+    "modes": 6,                # 고유 진동수 · 좌굴 모드 수
+    "excite_hz": 0.0,          # 가진 주파수 (알면 — 공진 여부 판단), 0 = 모름
+    "start_hz": 10.0, "stop_hz": 2000.0, "points": 40, "damping": 0.03,   # 조화 · PSD (구조 감쇠 η / 임계 감쇠비 ζ)
+    "psd_g2hz": 0.04, "psd_lo": 20.0, "psd_hi": 2000.0,                   # 랜덤 진동 — MIL-STD-810 일반 운송 대표값 0.04 g²/Hz
+    "t_hot": 120.0, "t_amb": 20.0, "film": 10.0,                         # 열 — 뜨거운 면 °C · 주변 °C · 대류 계수 W/m²K
+    "end_ms": 20.0, "inc_ms": 0.1, "beta": 1e-5,                         # 과도 — 시간 ms · 증분 ms · 강성 비례 감쇠 s
+    "drop_mm": 500.0, "impact_ms": 1.0,                                  # 낙하 높이 mm · 해석 시간 ms
+    "thickness": 0.0,                                                    # 판 두께 mm (명시적 해석의 질량 조정 기준) — 창이 채움
+}
+
 
 @dataclass
 class FeaResult:
@@ -463,6 +525,16 @@ class FeaResult:
     images: dict = field(default_factory=dict)   # 이름 → PNG bytes
     times: dict = field(default_factory=dict)
     version: str = ""
+    kind: str = "static"
+    opts: dict = field(default_factory=dict)
+    rows: list = field(default_factory=list)      # 정적 말고 다른 해석의 수치 표 [항목, 값, 비고]
+    judge: tuple = ()                             # (판정 낱말, 까닭) — 비어 있으면 정적 안전율 판정
+    modes: list = field(default_factory=list)     # 고유 진동수 · 좌굴 모드 [{mode, frequency|load_factor, …}]
+    extra: dict = field(default_factory=dict)
+
+    @property
+    def label(self):
+        return ANALYSIS_BY_KEY.get(self.kind, ANALYSES[0])[1]
 
     @property
     def safety(self):
@@ -477,6 +549,8 @@ class FeaResult:
         return math.sqrt(sum((a + b) ** 2 for a, b in zip(self.applied, self.reaction))) / f
 
     def verdict(self):
+        if self.judge:
+            return tuple(self.judge)
         s = self.safety
         if s >= 2.0:
             return "안전", f"최대 von Mises {self.max_vm:,.1f} MPa 는 항복 {self.yield_mpa:,.0f} MPa 의 1/{s:.1f} — 여유 있음"
@@ -487,18 +561,46 @@ class FeaResult:
         return "항복 초과", f"최대 응력이 항복 강도의 {1 / s:.1f} 배 — 두께 · 리브 · 지지를 바꿔야 함"
 
 
-def analyze(step_path: str, body: str, *, material: str, force: tuple, clamp: list, load: list,
+def _stress_judge(max_vm, yield_mpa, what="최대 응력"):
+    s = yield_mpa / max_vm if max_vm > 0 else float("inf")
+    if s >= 2.0:
+        return "안전", f"{what} {max_vm:,.1f} MPa — 항복 {yield_mpa:,.0f} MPa 의 1/{s:.1f}"
+    if s >= 1.2:
+        return "주의", f"{what} {max_vm:,.1f} MPa — 안전율 {s:.2f}"
+    if s >= 1.0:
+        return "위험", f"{what} {max_vm:,.1f} MPa — 항복에 가깝다 (안전율 {s:.2f})"
+    return "항복 초과", f"{what} {max_vm:,.1f} MPa 가 항복 {yield_mpa:,.0f} MPa 의 {1 / s:.1f} 배"
+
+
+def _val(d, key):
+    v = (d.get(key) or {}) if isinstance(d, dict) else {}
+    return float(v.get("value", 0.0) or 0.0), int(v.get("node", 0) or 0)
+
+
+def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0), clamp: list = (), load: list = (),
             size: float, order: str = "quadratic", e_mpa: float = 0.0, nu: float = 0.0, density: float = 0.0,
-            yield_mpa: float = 0.0, cli: str = "", progress=None, pictures=True) -> FeaResult:
-    """정적 강도 해석 한 번. clamp · load: FaceInfo 또는 면 이름 목록. force: 하중 벡터 (N, 합력)."""
+            yield_mpa: float = 0.0, cli: str = "", progress=None, pictures=True, partial=None,
+            kind: str = "static", opts: dict | None = None, bbox=None) -> FeaResult:
+    """해석 한 번 — kind 로 종류를 고른다 (ANALYSES). clamp · load: FaceInfo 또는 면 이름 목록. force: 하중 벡터 (N, 합력).
+
+    흐름: STEP 열기 → 메시 → 재질 (탄성 · 항복 · 열 · 소성) → 집합 · 단면 · 구속 → 종류별 하중 · 단계 · 풀기 → 수치 (partial) → 그림.
+    """
+    o = dict(DEFAULTS)
+    o.update(opts or {})
+    _, label, _, use_load, use_clamp, use_force = ANALYSIS_BY_KEY.get(kind, ANALYSES[0])
     e0, nu0, d0, ys0 = elastic(material)
     e_mpa, nu, density, yield_mpa = e_mpa or e0, nu or nu0, density or d0, yield_mpa or ys0
+    cond, cp, alpha = thermal(material)
     clamp_names = [f.name if isinstance(f, FaceInfo) else str(f) for f in clamp]
     load_names = [f.name if isinstance(f, FaceInfo) else str(f) for f in load]
-    if not clamp_names or not load_names:
-        raise FieldCraftError("구속 면과 하중 면을 하나씩 이상 고르세요.")
+    if use_clamp and not clamp_names:
+        raise FieldCraftError("구속 면을 하나 이상 고르세요.")
+    if use_load and not load_names:
+        raise FieldCraftError("하중 면 (또는 뜨거운 면) 을 하나 이상 고르세요." if kind in ("heat", "thermal") else "하중 면을 하나 이상 고르세요.")
     if set(clamp_names) & set(load_names):
         raise FieldCraftError("구속 면과 하중 면이 겹칩니다.")
+    if use_force and not any(force):
+        raise FieldCraftError("하중이 0 입니다.")
 
     def say(msg):
         if progress:
@@ -510,106 +612,456 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple, clamp: li
         say("FieldCraft 로 STEP 여는 중…")
         fc.execute("model.units", {"system": "mm-t-s-N-MPa"})
         fc.execute("geometry.open", {"path": os.path.abspath(step_path), "model": "new"})
-        say(f"2 차 사면체 메시 만드는 중 (크기 {size:g} mm)…")
+        if bbox is None:
+            bbox = _bbox(fc, body)
+        if kind == "impact" and order == "quadratic":
+            order = "linear"                                   # 명시적 동해석은 1 차 요소 (2 차는 시간 증분이 너무 작다)
+        say(f"{'2 차' if order == 'quadratic' else '1 차'} 사면체 메시 만드는 중 (크기 {size:g} mm)…")
         m = fc.execute("mesh.tet.generate", {"body": body, "order": order, "size": float(size)}, timeout=TIMEOUT_SEC)
         mb = (m.get("bodies") or [{}])[0]
         times["mesh"] = time.time() - t
         t = time.time()
         fc.execute("model.material.create", {"name": material, "elastic": {"type": "isotropic", "young": e_mpa, "poisson": nu},
-                                             "density": density})
+                                             "density": density,
+                                             "thermal": {"conductivity": cond, "specific_heat": cp, "expansion": alpha,
+                                                         "reference_temperature": float(o["t_amb"])}})
         try:
             fc.execute("model.material.strength", {"name": material, "yield": float(yield_mpa)})   # 안전율 등고선용
         except FieldCraftError:
             pass
+        hard = float(o["hardening"]) or e_mpa / 100.0
+        if kind in ("plastic", "impact"):
+            fc.execute("model.material.plasticity", {"name": material, "plastic": {
+                "type": "bilinear", "yield_stress": float(yield_mpa), "hardening_modulus": hard, "hardening": "isotropic"}})
         fc.execute("model.set.create", {"name": "All", "geometry": [{"body": body}]})
-        fc.execute("model.set.create", {"name": "Clamp", "geometry": [{"body": body, "face": n} for n in clamp_names]})
-        fc.execute("model.set.create", {"name": "Load", "geometry": [{"body": body, "face": n} for n in load_names]})
+        if clamp_names:
+            fc.execute("model.set.create", {"name": "Clamp", "geometry": [{"body": body, "face": n} for n in clamp_names]})
+        if load_names:
+            fc.execute("model.set.create", {"name": "Load", "geometry": [{"body": body, "face": n} for n in load_names]})
         fc.execute("model.section.create", {"name": "Solid", "set": "All", "material": material, "kind": {"type": "solid"}})
-        fc.execute("model.boundary_condition.create", {"name": "Fix", "type": "fixed", "target": {"set": "Clamp"}})
-        fc.execute("model.load.create", {"name": "F", "type": "force", "target": {"set": "Load"},
-                                         "vector": [float(x) for x in force], "distribution": "total"})
-        fc.execute("model.step.create", {"name": "Static", "procedure": {"type": "static"},
-                                         "boundary_conditions": ["Fix"], "loads": ["F"]})
-        chk = fc.execute("model.check")
-        warnings = [d.get("message", "") for d in chk.get("diagnostics", [])]
-        if chk.get("errors"):
-            raise FieldCraftError("모델 검사 오류: " + "; ".join(warnings))
-        say("정적 해석 푸는 중…")
-        s = fc.execute("solve.static", {"step": "Static"}, timeout=TIMEOUT_SEC)
-        times["solve"] = time.time() - t
-        warnings += [str(w) for w in s.get("warnings", [])]
+        bcs, loads = [], []
+        if clamp_names and kind != "heat":
+            fc.execute("model.boundary_condition.create", {"name": "Fix", "type": "fixed", "target": {"set": "Clamp"}})
+            bcs.append("Fix")
+        if use_force:
+            fc.execute("model.load.create", {"name": "F", "type": "force", "target": {"set": "Load"},
+                                             "vector": [float(x) for x in force], "distribution": "total"})
+            loads.append("F")
+        if kind in ("heat", "thermal"):
+            # 뜨거운 면: 온도 지정 (경계 조건), 식는 면 (구속 면): 대류로 열이 빠짐. film W/m²K → mW/mm²/K 는 ×1e-3
+            fc.execute("model.boundary_condition.create", {"name": "Hot", "type": "temperature", "target": {"set": "Load"},
+                                                           "value": float(o["t_hot"])})
+            bcs.append("Hot")
+            fc.execute("model.load.create", {"name": "Cool", "type": "convection", "set": "Clamp",
+                                             "film": float(o["film"]) * 1e-3, "sink": float(o["t_amb"])})
+            loads.append("Cool")
+
         res = FeaResult(body, int(mb.get("nodes", 0)), int(mb.get("elements", 0)), size, order, material, e_mpa, yield_mpa,
-                        tuple(force), clamp_names, load_names, warnings=warnings, times=times,
-                        version=str(fc.server.get("version", "")))
-        res.max_vm = float((s.get("max_von_mises") or {}).get("value", 0.0))
-        res.vm_node = int((s.get("max_von_mises") or {}).get("node", 0))
-        res.max_u = float((s.get("max_displacement") or {}).get("value", 0.0))
-        res.u_node = int((s.get("max_displacement") or {}).get("node", 0))
-        res.applied = tuple(s.get("applied_total") or ())
-        res.reaction = tuple(s.get("reaction_total") or ())
-        try:
-            rr = fc.execute("results.reactions", {"step": "Static"})
-            res.moment = tuple((rr.get("total") or {}).get("moment") or ())
-        except FieldCraftError:
-            pass
+                        tuple(force), clamp_names, load_names, times=times, version=str(fc.server.get("version", "")),
+                        kind=kind, opts=o)
         try:
             q = (mb.get("quality") or {}).get("mesh") or {}
             res.min_jacobian = float(q.get("min_scaled_jacobian", 0.0))
         except Exception:
             pass
-        # 최대 응력 · 변위 절점의 좌표 (CSV 로 — 절점 응답에는 좌표가 없다)
-        nodes = [n for n in (res.vm_node, res.u_node) if n]
-        if nodes:
+        fmag = math.sqrt(sum(float(a) ** 2 for a in force))
+        shots = []                                           # (그림 이름, show_results 인자, screenshot 인자, 먼저 할 명령)
+        step_name = "Static"
+
+        def make_step(name, procedure, **extra):
+            d = {"name": name, "procedure": procedure, "boundary_conditions": list(bcs), "loads": list(loads)}
+            d.update(extra)
+            fc.execute("model.step.create", d)
+
+        def check():
+            chk = fc.execute("model.check")
+            res.warnings += [d.get("message", "") for d in chk.get("diagnostics", [])]
+            if chk.get("errors"):
+                raise FieldCraftError("모델 검사 오류: " + "; ".join(res.warnings))
+
+        def points_of(step, nodes):
+            nodes = [n for n in nodes if n]
+            if not nodes:
+                return {}
             fd, tmp = tempfile.mkstemp(suffix=".csv")
             os.close(fd)
             try:
-                fc.execute("results.export.csv", {"what": "probe", "path": tmp, "step": "Static", "nodes": nodes})
-                pts = _csv_points(tmp)
-                res.vm_point = pts.get(res.vm_node, ())
-                res.u_point = pts.get(res.u_node, ())
+                fc.execute("results.export.csv", {"what": "probe", "path": tmp, "step": step, "nodes": nodes})
+                return _csv_points(tmp)
             except FieldCraftError:
-                pass
+                return {}
             finally:
                 if os.path.exists(tmp):
                     os.remove(tmp)
-        if pictures:
+
+        def take_static(s, step):
+            res.max_vm, res.vm_node = _val(s, "max_von_mises")
+            res.max_u, res.u_node = _val(s, "max_displacement")
+            res.applied = tuple(s.get("applied_total") or ())
+            res.reaction = tuple(s.get("reaction_total") or ())
+            res.warnings += [str(w) for w in s.get("warnings", [])]
+            pts = points_of(step, (res.vm_node, res.u_node))
+            res.vm_point, res.u_point = pts.get(res.vm_node, ()), pts.get(res.u_node, ())
+
+        def stress_shots(step, deformed=True):
+            diag = math.dist(bbox[0], bbox[1]) if bbox else 100.0
+            out = [("응력 von Mises", {"step": step, "field": "von_mises", "deformed": deformed, "scale": "auto"}, {"view": "iso"}, None),
+                   ("응력 (뒤쪽)", {"step": step, "field": "von_mises", "deformed": deformed, "scale": "auto"},
+                    {"camera": {"yaw": 135, "pitch": 30, "fit": True}}, None),
+                   ("안전율 (항복 ÷ 응력)", {"step": step, "field": "safety_factor", "deformed": False, "range": {"min": 0.0, "max": 5.0}},
+                    {"view": "iso"}, None),
+                   ("변위 (과장)", {"step": step, "field": "displacement", "deformed": True, "scale": "auto"}, {"view": "iso"}, None)]
+            if res.vm_point:
+                out.append(("최대 응력 자리 확대", {"step": step, "field": "von_mises", "deformed": False},
+                            {"camera": {"yaw": -45, "pitch": 30, "target": list(res.vm_point), "distance": diag * 0.35}}, None))
+                out.append(("응력 단면 (최대 자리)", {"step": step, "field": "von_mises", "deformed": False},
+                            {"view": "iso", "section": f"y={res.vm_point[1]:.3f}"}, None))
+            return out
+
+        # ---------------- 종류별
+        if kind == "static":
+            make_step("Static", {"type": "static"})
+            check()
+            say("정적 해석 푸는 중…")
+            s = fc.execute("solve.static", {"step": "Static"}, timeout=TIMEOUT_SEC)
+            take_static(s, "Static")
+            try:
+                rr = fc.execute("results.reactions", {"step": "Static"})
+                res.moment = tuple((rr.get("total") or {}).get("moment") or ())
+            except FieldCraftError:
+                pass
+            shots = stress_shots("Static")
+
+        elif kind == "plastic":
+            step_name = "Plastic"
+            make_step(step_name, {"type": "nonlinear_static", "nonlinear_geometry": True, "initial_increment": 0.1,
+                                  "min_increment": 1e-4, "max_increment": 0.25, "max_increments": 60})
+            check()
+            say("비선형 (소성 · 대변형) 해석 푸는 중 — 하중을 조금씩 올리며…")
+            s = fc.execute("solve.nonlinear", {"step": step_name}, timeout=TIMEOUT_SEC)
+            take_static(s, step_name)
+            peeq, peeq_node = _val(s, "max_plastic_strain")
+            lf = float(s.get("load_factor", 1.0) or 0.0)
+            res.extra.update(peeq=peeq, peeq_node=peeq_node, load_factor=lf, iterations=int(s.get("iterations", 0) or 0),
+                             hardening=hard)
+            if lf < 0.999:
+                res.judge = ("붕괴", f"하중의 {lf * 100:.0f} % 에서 더 못 버팀 (수렴 안 됨) — 소성 붕괴 또는 큰 변형 불안정")
+            elif peeq <= 1e-6:
+                res.judge = ("탄성 범위", f"영구 변형 없음 — 최대 응력 {res.max_vm:,.1f} MPa (항복 {yield_mpa:,.0f} MPa 미만)")
+            elif peeq < 0.02:
+                res.judge = ("국부 소성", f"소성 변형률 최대 {peeq * 100:.2f} % — 모서리 · 구멍 가장자리만 조금 항복, 보통 허용")
+            elif peeq < 0.10:
+                res.judge = ("영구 변형", f"소성 변형률 최대 {peeq * 100:.1f} % — 하중을 빼도 변형이 남음 (최대 변위 {res.max_u:.2f} mm)")
+            else:
+                res.judge = ("파단 위험", f"소성 변형률 최대 {peeq * 100:.0f} % — 연신율 수준, 찢어질 수 있음")
+            res.rows = [
+                ["최대 von Mises 응력 (소성 뒤)", f"{res.max_vm:,.1f} MPa", f"절점 {res.vm_node} · 항복 {yield_mpa:,.0f} MPa, 경화 {hard:,.0f} MPa"],
+                ["최대 소성 변형률", f"{peeq * 100:.3f} %", f"절점 {peeq_node} · 0 이면 영구 변형 없음"],
+                ["최대 변위", f"{res.max_u:.3f} mm", f"절점 {res.u_node} · 큰 변형 포함"],
+                ["도달 하중 배수", f"{lf * 100:.0f} %", f"{fmag:,.1f} N 의 — 100 % 면 끝까지 버팀 · 뉴턴 반복 {res.extra['iterations']} 번"],
+                ["반력 합", "(" + ", ".join(f"{x:,.1f}" for x in res.reaction) + ") N" if res.reaction else "—", f"평형 오차 {res.balance_err * 100:.3f} %"],
+            ]
+            shots = stress_shots(step_name)                    # (0.11.0 에는 소성 변형률 등고선이 없다 — 수치로만)
+
+        elif kind == "frequency":
+            step_name = "Modes"
+            n = max(1, int(o["modes"]))
+            make_step(step_name, {"type": "frequency", "modes": n})
+            check()
+            say(f"고유 진동수 {n} 개 구하는 중…")
+            s = fc.execute("solve.frequency", {"step": step_name}, timeout=TIMEOUT_SEC)
+            res.warnings += [str(w) for w in s.get("warnings", [])]
+            res.modes = s.get("modes") or []
+            f1 = float(res.modes[0]["frequency"]) if res.modes else 0.0
+            ex = float(o["excite_hz"])
+            near = [m for m in res.modes if ex and abs(float(m["frequency"]) - ex) <= 0.2 * ex]
+            if not res.modes or f1 <= 0.5:
+                res.judge = ("구속 부족", "0 Hz 모드 — 부품이 통째로 움직일 수 있음, 구속 면을 더 고르세요")
+            elif near:
+                res.judge = ("공진 위험", f"가진 {ex:g} Hz 의 ±20 % 안에 {len(near)} 차 모드 ({near[0]['frequency']:.0f} Hz) — 두께 · 리브 · 지지로 띄우기")
+            elif ex:
+                res.judge = ("공진 피함", f"1 차 고유 진동수 {f1:,.0f} Hz, 가진 {ex:g} Hz 와 20 % 이상 떨어짐")
+            else:
+                res.judge = ("1 차 " + f"{f1:,.0f} Hz", "엔진 · 모터 · 노면 가진 주파수와 20 % 이상 떨어지면 공진 걱정 없음")
+            res.rows = []
+            for mo in res.modes:
+                fr = [x * 100 if x <= 1.0 else x for x in (mo.get("effective_mass_fraction") or [0, 0, 0])[:3]]
+                res.rows.append([f"{mo['mode']} 차 모드", f"{float(mo['frequency']):,.1f} Hz",
+                                 f"유효 질량 X {fr[0]:.0f} % · Y {fr[1]:.0f} % · Z {fr[2]:.0f} %"])
+            res.extra.update(f1=f1, total_mass=float(s.get("total_mass", 0.0) or 0.0))
+            res.rows.append(["질량", f"{res.extra['total_mass'] * 1000:.3f} kg", "밀도 × 부피"])
+            shots = [(f"{k} 차 모드 {float(mo['frequency']):,.0f} Hz", {"step": step_name, "mode": int(mo["mode"])}, {"view": "iso"}, None)
+                     for k, mo in enumerate(res.modes[:4], 1)]
+
+        elif kind == "buckle":
+            step_name = "Buckle"
+            n = max(1, min(int(o["modes"]), 6))
+            make_step(step_name, {"type": "buckle", "modes": n})
+            check()
+            say("좌굴 하중 배수 구하는 중…")
+            s = fc.execute("solve.buckle", {"step": step_name}, timeout=TIMEOUT_SEC)
+            res.warnings += [str(w) for w in s.get("warnings", [])]
+            res.modes = s.get("modes") or []
+            neg = ((s.get("buckling") or {}).get("negative") or [])
+            lam = [float(m["load_factor"]) for m in res.modes]
+            l1 = min([x for x in lam if x > 0], default=0.0)
+            res.extra.update(lambda1=l1, critical=l1 * fmag, negative=neg)
+            if not lam:
+                res.judge = ("모름", "좌굴 모드를 못 찾음 — 하중 방향이 압축이 아닐 수 있음")
+            elif l1 < 1.0:
+                res.judge = ("좌굴", f"임계 하중 {l1 * fmag:,.0f} N 이 건 하중 {fmag:,.0f} N 보다 작음 (배수 {l1:.2f}) — 꺾임")
+            elif l1 < 2.0:
+                res.judge = ("주의", f"임계 하중 {l1 * fmag:,.0f} N = 건 하중의 {l1:.2f} 배 — 초기 굽음 · 편심이 있으면 더 일찍 꺾임 (보통 2 ~ 3 배 여유)")
+            else:
+                res.judge = ("안전", f"임계 하중 {l1 * fmag:,.0f} N = 건 하중의 {l1:.1f} 배")
+            res.rows = [[f"{m['mode']} 차 좌굴", f"λ = {float(m['load_factor']):,.2f}",
+                         f"임계 하중 {float(m['load_factor']) * fmag:,.0f} N (≈ {float(m['load_factor']) * fmag / GRAVITY:,.0f} kgf)"] for m in res.modes]
+            res.rows.append(["건 하중", f"{fmag:,.1f} N", "벡터 (" + ", ".join(f"{x:g}" for x in force) + ")"])
+            if neg:
+                res.rows.append(["음수 배수", ", ".join(f"{float(x):.2f}" for x in neg[:3]), "하중을 반대로 걸 때의 좌굴"])
+            shots = [(f"{k} 차 좌굴 모드 (λ {float(mo['load_factor']):,.1f})", {"step": step_name, "mode": int(mo["mode"])}, {"view": "iso"}, None)
+                     for k, mo in enumerate(res.modes[:3], 1)]
+
+        elif kind == "harmonic":
+            step_name = "Shake"
+            make_step(step_name, {"type": "harmonic", "start_hz": float(o["start_hz"]), "stop_hz": float(o["stop_hz"]),
+                                  "points": max(2, int(o["points"])), "spacing": "log", "damping": {"structural": float(o["damping"])}})
+            check()
+            say(f"조화 응답 {int(o['points'])} 점 훑는 중 ({o['start_hz']:g} ~ {o['stop_hz']:g} Hz)…")
+            s = fc.execute("solve.harmonic", {"step": step_name}, timeout=TIMEOUT_SEC)
+            res.warnings += [str(w) for w in s.get("warnings", [])]
+            pk = s.get("peak") or {}
+            freqs = s.get("frequencies") or []
+            amp, fpk, node = float(pk.get("amplitude", 0.0) or 0.0), float(pk.get("frequency", 0.0) or 0.0), int(pk.get("node", 0) or 0)
+            res.max_u, res.u_node = amp, node
+            res.extra.update(peak_hz=fpk, peak_amp=amp, n_freq=len(freqs))
+            # 정적 처짐과 견줘 동적 증폭을 본다
+            make_step("StaticRef", {"type": "static"})
+            s0 = fc.execute("solve.static", {"step": "StaticRef"}, timeout=TIMEOUT_SEC)
+            u0, _ = _val(s0, "max_displacement")
+            q = amp / u0 if u0 > 0 else 0.0
+            res.extra["static_u"] = u0
+            res.extra["amplification"] = q
+            if q >= 5:
+                res.judge = ("공진", f"{fpk:,.0f} Hz 에서 진폭 {amp:.3f} mm — 정적 처짐의 {q:.0f} 배 (감쇠 η {o['damping']:g})")
+            elif q >= 2:
+                res.judge = ("증폭", f"{fpk:,.0f} Hz 에서 진폭 {amp:.3f} mm — 정적 처짐의 {q:.1f} 배")
+            else:
+                res.judge = ("잔잔함", f"가장 큰 진폭 {amp:.3f} mm ({fpk:,.0f} Hz) — 정적 처짐 {u0:.3f} mm 수준")
+            res.rows = [
+                ["가장 큰 진폭", f"{amp:.4f} mm", f"{fpk:,.1f} Hz · 절점 {node}"],
+                ["정적 처짐 (같은 하중)", f"{u0:.4f} mm", f"동적 증폭 {q:.1f} 배"],
+                ["훑은 범위", f"{o['start_hz']:g} ~ {o['stop_hz']:g} Hz", f"{len(freqs)} 점 (로그 간격) · 구조 감쇠 η {o['damping']:g}"],
+                ["가진력", f"{fmag:,.1f} N", "F cos(ωt) 로 하중 면에"],
+            ]
+            try:                                               # 봉우리 주파수의 프레임으로 그림
+                k = min(range(len(freqs)), key=lambda i: abs(freqs[i] - fpk)) if freqs else 0
+                shots = [(f"진폭 — {fpk:,.0f} Hz (봉우리)", {"step": step_name, "field": "amplitude", "deformed": True, "scale": "auto"},
+                          {"view": "iso"}, ("results.frame", {"step": step_name, "frame": k}))]
+            except Exception:
+                shots = []
+
+        elif kind == "psd":
+            step_name = "Modes"
+            n = max(3, int(o["modes"]) if int(o["modes"]) > 6 else 10)
+            make_step(step_name, {"type": "frequency", "modes": n})
+            check()
+            say(f"고유 진동수 {n} 개 먼저 구하는 중…")
+            s = fc.execute("solve.frequency", {"step": step_name}, timeout=TIMEOUT_SEC)
+            res.warnings += [str(w) for w in s.get("warnings", [])]
+            res.modes = s.get("modes") or []
+            d = tuple(force) if any(force) else (0.0, 0.0, 1.0)
+            g2 = float(o["psd_g2hz"]) * G_MM * G_MM                      # g²/Hz → (mm/s²)²/Hz
+            say("랜덤 진동 (PSD) 모드 중첩 중…")
+            p = fc.execute("solve.psd", {"step": step_name, "direction": [float(x) for x in d], "damping": float(o["damping"]),
+                                         "psd": [[float(o["psd_lo"]), g2], [float(o["psd_hi"]), g2]], "max_modes": n}, timeout=TIMEOUT_SEC)
+            res.warnings += [str(w) for w in p.get("warnings", [])]
+            vm3, vm_node = _val(p, "max_von_mises_3sigma")
+            u3, u_node = _val(p, "max_displacement_3sigma")
+            vm1, _ = _val(p, "max_von_mises_1sigma")
+            grms = float(p.get("input_rms_acceleration", 0.0) or 0.0) / G_MM
+            res.max_vm, res.vm_node, res.max_u, res.u_node = vm3, vm_node, u3, u_node
+            res.extra.update(grms=grms, vm1=vm1, modes_used=int(p.get("modes_used", 0) or 0))
+            res.judge = _stress_judge(vm3, yield_mpa, "3σ von Mises")
+            f1 = float(res.modes[0]["frequency"]) if res.modes else 0.0
+            res.rows = [
+                ["3σ von Mises 응력", f"{vm3:,.2f} MPa", f"절점 {vm_node} · 1σ {vm1:,.2f} MPa · 항복 {yield_mpa:,.0f} MPa → 안전율 {res.safety:.2f}"],
+                ["3σ 상대 변위", f"{u3:.4f} mm", f"절점 {u_node}"],
+                ["입력", f"{o['psd_g2hz']:g} g²/Hz, {o['psd_lo']:g} ~ {o['psd_hi']:g} Hz", f"실효 가속도 {grms:.2f} g rms · 방향 ({', '.join(f'{x:g}' for x in d)})"],
+                ["감쇠 · 모드", f"ζ {o['damping']:g} · {res.extra['modes_used']} 개 씀", f"1 차 고유 진동수 {f1:,.0f} Hz"],
+            ]
+            shots = [(f"1 차 모드 {f1:,.0f} Hz", {"step": step_name, "mode": 1}, {"view": "iso"}, None)]
+
+        elif kind == "heat":
+            step_name = "Heat"
+            make_step(step_name, {"type": "heat_transfer"})
+            check()
+            say("열전도 (정상 상태) 푸는 중…")
+            s = fc.execute("solve.heat", {"step": step_name}, timeout=TIMEOUT_SEC)
+            res.warnings += [str(w) for w in s.get("warnings", []) if "is not active" not in str(w)]
+            tmax, tmax_node = _val(s, "max_temperature")
+            tmin, tmin_node = _val(s, "min_temperature")
+            flow = abs(float(s.get("heat_removed", 0.0) or 0.0)) / 1000.0            # mW → W
+            res.extra.update(tmax=tmax, tmin=tmin, flow_w=flow)
+            res.judge = (f"{tmin:,.0f} ~ {tmax:,.0f} °C", f"식는 면 쪽이 {tmin:,.1f} °C — 열 {flow:,.1f} W 가 대류로 빠짐 (h {o['film']:g} W/m²K)")
+            res.rows = [
+                ["최고 온도", f"{tmax:,.1f} °C", f"절점 {tmax_node} · 뜨거운 면 지정 {o['t_hot']:g} °C"],
+                ["최저 온도", f"{tmin:,.1f} °C", f"절점 {tmin_node} · 주변 {o['t_amb']:g} °C"],
+                ["온도 차", f"{tmax - tmin:,.1f} °C", "부품 안에서"],
+                ["빠지는 열", f"{flow:,.2f} W", f"식는 면 대류 h {o['film']:g} W/m²K"],
+                ["열전도율", f"{cond:g} W/m·K", f"{material} 대표값"],
+            ]
+            shots = [("온도 분포", {"step": step_name, "field": "temperature"}, {"view": "iso"}, None),       # 열 단계엔 변위가 없다 (deformed 금지)
+                     ("온도 (뒤쪽)", {"step": step_name, "field": "temperature"}, {"camera": {"yaw": 135, "pitch": 30, "fit": True}}, None)]
+
+        elif kind == "thermal":
+            step_name = "Thermo"
+            make_step(step_name, {"type": "coupled_temperature_displacement"})
+            check()
+            say("열 + 구조 (열응력) 푸는 중…")
+            s = fc.execute("solve.static", {"step": step_name}, timeout=TIMEOUT_SEC)
+            take_static(s, step_name)
+            tmax, _ = _val(s, "max_temperature")
+            res.extra.update(tmax=tmax, alpha=alpha)
+            res.judge = _stress_judge(res.max_vm, yield_mpa, "열응력 최대")
+            res.rows = [
+                ["최대 von Mises 열응력", f"{res.max_vm:,.1f} MPa", f"절점 {res.vm_node} · 항복 {yield_mpa:,.0f} MPa → 안전율 {res.safety:.2f}"],
+                ["최대 열변형 (변위)", f"{res.max_u:.3f} mm", f"절점 {res.u_node}"],
+                ["온도", f"{o['t_amb']:g} → {tmax:,.0f} °C", f"뜨거운 면 {o['t_hot']:g} °C · 식는 면 대류 h {o['film']:g} W/m²K"],
+                ["선팽창 계수", f"{alpha * 1e6:.0f} ×10⁻⁶ /K", f"{material} 대표값 — 구속이 팽창을 막을수록 응력이 큼"],
+            ]
+            shots = stress_shots(step_name) + [("온도 분포", {"step": step_name, "field": "temperature", "deformed": False}, {"view": "iso"}, None)]
+
+        elif kind == "transient":
+            step_name = "Dyn"
+            end, inc = float(o["end_ms"]) / 1000.0, max(float(o["inc_ms"]) / 1000.0, 1e-6)
+            make_step(step_name, {"type": "implicit_dynamic", "end_time": end, "increment": inc, "damping": {"beta": float(o["beta"])}})
+            check()
+            say(f"과도 응답 {int(round(end / inc))} 증분 푸는 중 ({o['end_ms']:g} ms)…")
+            s = fc.execute("solve.implicit_dynamic", {"step": step_name}, timeout=TIMEOUT_SEC)
+            res.warnings += [str(w) for w in s.get("warnings", [])]
+            res.max_u, res.u_node = _val(s, "max_displacement")
+            en = s.get("energy") or {}
+            make_step("StaticRef", {"type": "static"})
+            s0 = fc.execute("solve.static", {"step": "StaticRef"}, timeout=TIMEOUT_SEC)
+            u0, _ = _val(s0, "max_displacement")
+            vm0, _ = _val(s0, "max_von_mises")
+            q = res.max_u / u0 if u0 > 0 else 0.0
+            res.max_vm = vm0 * q                                   # 동적 증폭을 곱한 응력 어림 (선형)
+            res.extra.update(static_u=u0, static_vm=vm0, amplification=q, energy=en, increments=int(s.get("increments", 0) or 0))
+            word, why = _stress_judge(res.max_vm, yield_mpa, "동적 최대 응력 (어림)")
+            res.judge = (word, f"동적 증폭 {q:.2f} 배 — {why}")
+            res.rows = [
+                ["최대 변위 (시간 중)", f"{res.max_u:.4f} mm", f"절점 {res.u_node} · 정적 {u0:.4f} mm → 증폭 {q:.2f} 배 (갑자기 걸면 이론상 2 배까지)"],
+                ["동적 최대 응력 (어림)", f"{res.max_vm:,.1f} MPa", f"정적 {vm0:,.1f} MPa × 증폭 · 안전율 {res.safety:.2f}"],
+                ["시간 · 증분", f"{o['end_ms']:g} ms · {o['inc_ms']:g} ms", f"{res.extra['increments']} 증분 · 강성 감쇠 β {o['beta']:g} s"],
+                ["에너지", f"외부 {float(en.get('external', 0) or 0):.3g} · 운동 {float(en.get('kinetic', 0) or 0):.3g} mJ", f"감쇠 소산 {float(en.get('viscous', 0) or 0):.3g} mJ"],
+            ]
+            shots = [("변위 (마지막 순간)", {"step": step_name, "field": "displacement", "deformed": True, "scale": "auto"}, {"view": "iso"}, None)]
+
+        elif kind == "impact":
+            step_name = "Drop"
+            h = float(o["drop_mm"])
+            v = math.sqrt(2.0 * G_MM * max(h, 0.0))
+            zmin = bbox[0][2] if bbox else 0.0
+            # 안정 증분 ≈ 요소 최소 길이 ÷ 음속. 판 두께 크기의 보통 요소는 건드리지 않고 (목표 = 그보다 조금 작게)
+            # 납작한 sliver 요소만 질량을 보태 증분을 맞춘다 — 그래야 몇 분 안에 끝난다 (더해진 질량은 응답에 적힌다).
+            c = math.sqrt(e_mpa / density) if density > 0 else 5.1e6
+            tref = float(o["thickness"]) or min(size, 2.0)
+            target = 0.4 * min(tref, size) / c
+            make_step(step_name, {"type": "explicit_dynamic", "end_time": float(o["impact_ms"]) / 1000.0,
+                                  "initial_velocities": [{"set": "All", "velocity": [0.0, 0.0, -v]}],
+                                  "rigid_walls": [{"set": "All", "point": [0.0, 0.0, zmin - 0.01], "normal": [0.0, 0.0, 1.0]}],
+                                  "mass_scaling": {"target_increment": target}})
+            check()
+            say(f"낙하 충격 (명시적 동해석) 푸는 중 — {h:g} mm → {v / 1000:.2f} m/s, {o['impact_ms']:g} ms…")
+            s = fc.execute("solve.explicit", {"step": step_name}, timeout=TIMEOUT_SEC)
+            s.pop("history", None)
+            res.warnings += [str(w) for w in s.get("warnings", [])]
+            # 명시적 해석 응답에는 최대값이 없다 — 마지막 프레임의 등고선 범위 · 시간 기록의 벽 반력에서 읽는다
+            res.max_vm, res.vm_node = _frame_max(fc, step_name, "von_mises")
+            res.max_u, res.u_node = _frame_max(fc, step_name, "displacement")
+            peeq, peeq_node = 0.0, 0                           # 0.11.0: 소성 변형률 등고선 없음 → 에너지로 어림 (소성 일 > 0 이면 영구 변형)
+            en = s.get("energy") or {}
+            plastic_e = float(en.get("plastic", 0.0) or 0.0)
+            res.extra["plastic_energy"] = plastic_e
+            peak = 0.0
+            try:
+                hist = fc.execute("solve.history", {"step": step_name, "every": 1})
+                peak = max((abs(float(f[2])) for f in hist.get("constraint_force") or [] if len(f) == 3), default=0.0)
+            except (FieldCraftError, ValueError, TypeError):
+                pass
+            ms = s.get("mass_scaling") or {}
+            added = float(ms.get("fraction", 0.0) or 0.0) * 100
+            res.extra.update(v=v, peeq=peeq, peak_force=peak, increments=int(s.get("increments", 0) or 0), added_mass_pct=added,
+                             target_increment=target)
+            if added > 20:
+                res.warnings.append(f"질량 조정으로 질량이 {added:.0f} % 늘었음 — 메시를 더 고르게 (두께 2 배 크기) 하면 줄어든다")
+            kin0 = 0.5 * float(s.get("total_mass", 0.0) or 0.0) * v * v
+            if kin0 > 0 and plastic_e > 0.2 * kin0:
+                res.judge = ("영구 변형", f"낙하 에너지의 {plastic_e / kin0 * 100:.0f} % 가 소성 일로 — 찌그러짐이 남음")
+            elif plastic_e > 0:
+                res.judge = ("국부 소성", f"낙하 에너지의 {plastic_e / kin0 * 100:.1f} % 만 소성 일 — 모서리 자국 수준")
+            elif res.max_vm >= yield_mpa:
+                res.judge = ("항복 언저리", f"최대 응력 {res.max_vm:,.1f} MPa 가 항복 {yield_mpa:,.0f} MPa 에 닿음 — 소성 변형률은 아직 0 (자국 안 남을 정도)")
+            else:
+                res.judge = ("탄성 (튕김)", f"최대 응력 {res.max_vm:,.1f} MPa — 항복 {yield_mpa:,.0f} MPa 미만, 영구 변형 없음")
+            res.rows = [
+                ["낙하", f"{h:g} mm → {v / 1000:.2f} m/s", "바닥: 부품 가장 낮은 점 아래의 강체 평면 (−Z 로 떨어짐)"],
+                ["최대 von Mises 응력", f"{res.max_vm:,.1f} MPa", f"절점 {res.vm_node}"],
+                ["소성 일", f"{plastic_e:,.1f} mJ", f"낙하 운동 에너지 {kin0:,.1f} mJ 의 {plastic_e / kin0 * 100 if kin0 else 0:.1f} % — 0 이면 영구 변형 없음"],
+                ["최대 변위", f"{res.max_u:.3f} mm", f"절점 {res.u_node}"],
+                ["풀이", f"{res.extra['increments']:,} 증분 · {o['impact_ms']:g} ms", f"1 차 요소 중앙 차분 · 증분 {target * 1e6:.2f} µs 로 질량 조정 "
+                 f"(+{added:.1f} %) — 마지막 순간 값 (정밀 충돌 해석 아님)"],
+            ]
+            if peak:
+                res.rows.insert(1, ["바닥 최대 반력", f"{peak:,.0f} N", "강체 벽"])
+            shots = [("응력 von Mises (마지막 순간)", {"step": step_name, "field": "von_mises", "deformed": True, "scale": "auto"}, {"view": "iso"}, None),
+                     ("변위 (마지막 순간)", {"step": step_name, "field": "displacement", "deformed": True, "scale": "auto"}, {"view": "iso"}, None)]
+        else:
+            raise FieldCraftError(f"모르는 해석 종류: {kind}")
+
+        times["solve"] = time.time() - t
+        if partial:
+            partial(res)                                     # 수치는 먼저 — 그림은 (윈도우에서 렌더링이 느리거나 안 될 수 있어) 뒤에
+        if pictures and shots:
             t = time.time()
-            say("결과 그림 만드는 중…")
             try:
                 fc.execute("view.style", {"style": "shaded"})            # 요소 선을 빼야 색이 보인다
             except FieldCraftError:
                 pass
-            bbox = _bbox(fc, body)
-            diag = math.dist(bbox[0], bbox[1]) if bbox else 100.0
-            shots = [
-                ("응력 von Mises", {"field": "von_mises", "deformed": True, "scale": "auto"}, {"view": "iso"}),
-                ("응력 (뒤쪽)", {"field": "von_mises", "deformed": True, "scale": "auto"},
-                 {"camera": {"yaw": 135, "pitch": 30, "fit": True}}),
-                ("안전율 (항복 ÷ 응력)", {"field": "safety_factor", "deformed": False, "range": {"min": 0.0, "max": 5.0}},
-                 {"view": "iso"}),
-                ("변위 (과장)", {"field": "displacement", "deformed": True, "scale": "auto"}, {"view": "iso"}),
-            ]
-            if res.vm_point:
-                shots.append(("최대 응력 자리 확대", {"field": "von_mises", "deformed": False},
-                              {"camera": {"yaw": -45, "pitch": 30, "target": list(res.vm_point), "distance": diag * 0.35}}))
-            for name, show, cam in shots:
+            for k, (name, show, cam, pre) in enumerate(shots):
+                say(f"결과 그림 만드는 중… {k + 1}/{len(shots)}")
                 try:
-                    err, j, _ = fc.tool("show_results", dict(step="Static", **show))
+                    if pre:
+                        fc.execute(pre[0], pre[1])
+                    err, j, _ = fc.tool("show_results", show)
                     if err:
                         res.warnings.append(f"그림 {name}: {j}")
                         continue
-                    res.images[name] = fc.screenshot(width=1000, height=680, **cam)
+                    res.images[name] = fc.screenshot(width=1000, height=680, timeout=PICTURE_SEC, **cam)
+                    if partial:
+                        partial(res)
                 except FieldCraftError as e:
                     res.warnings.append(f"그림 {name}: {e}")
-            if res.vm_point:
-                try:                                                # 최대 응력 자리를 지나는 단면
-                    fc.tool("show_results", {"step": "Static", "field": "von_mises", "deformed": False})
-                    res.images["응력 단면 (최대 자리)"] = fc.screenshot(width=1000, height=680, view="iso",
-                                                                     section=f"y={res.vm_point[1]:.3f}")
-                except FieldCraftError as e:
-                    res.warnings.append(f"그림 단면: {e}")
+                    if "응답하지 않았습니다" in str(e) or "끝났습니다" in str(e):
+                        res.warnings.append("그림 찍기가 멈춰 나머지 그림은 건너뜀 — 수치는 모두 나왔습니다")
+                        break
             times["pictures"] = time.time() - t
     return res
+
+
+def _frame_max(fc, step, fld):
+    """(명시적 · 과도 단계) 마지막 프레임에서 한 등고선 값의 최대 → (값, 절점)."""
+    try:
+        err, j, _ = fc.tool("show_results", {"step": step, "field": fld, "deformed": False})
+        if err:
+            return 0.0, 0
+        r = fc.execute("results.frame", {"step": step})
+        mx = ((r.get("contour") or {}).get("range") or {}).get("max") or {}
+        return float(mx.get("value", 0.0) or 0.0), int(mx.get("node", 0) or 0)
+    except (FieldCraftError, ValueError, TypeError):
+        return 0.0, 0
 
 
 def _bbox(fc, body):
