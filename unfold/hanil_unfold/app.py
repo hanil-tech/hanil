@@ -37,8 +37,11 @@ APP_NAME = company.PRODUCT          # 판 (전체 / 전개 전용) 에 따라
 CAD_GLOB = "*.CATPart *.CATProduct *.sldprt *.sldasm *.ipt *.iam *.prt *.x_t *.x_b *.sat *.jt"
 MESH_GLOB = ("*.stl *.obj *.ply *.glb *.gltf *.3mf *.off *.amf *.3ds *.dae *.x3d *.wrl *.vrml *.iv *.3dxml "
              "*.blend *.fbx *.usd *.usda *.usdc *.usdz")
-OPEN_FILTER = (f"도면 (*.stp *.step *.igs *.iges *.brep *.dxf *.dwg {MESH_GLOB} {CAD_GLOB});;3D 도면 (*.stp *.step *.igs *.iges *.brep);;"
+SERP_GLOB = "*.3dm *.skp *.serp"
+OPEN_FILTER = (f"도면 (*.stp *.step *.igs *.iges *.brep *.dxf *.dwg {MESH_GLOB} {CAD_GLOB} {SERP_GLOB});;"
+               "3D 도면 (*.stp *.step *.igs *.iges *.brep);;"
                f"메시 · Blender ({MESH_GLOB});;"
+               f"Rhino · SketchUp · ModraUp — Serpentine3D 로 열기 ({SERP_GLOB});;"
                f"CAD 고유 형식 — STEP 으로 바꿔 열기 ({CAD_GLOB});;"
                "2D 도면 — 블랭크 (*.dxf *.dwg);;STEP (*.stp *.step);;모든 파일 (*.*)")
 
@@ -717,6 +720,9 @@ class MainWindow(QMainWindow):
         cadconvert.USER_COMMAND = self.settings.value("cad_converter_cmd", "") or ""
         from . import blenderbridge
         blenderbridge.USER_BLENDER = self.settings.value("blender_exe", "") or ""
+        from . import fieldcraftbridge, serpbridge
+        fieldcraftbridge.USER_CLI = self.settings.value("fieldcraft_cli", "") or ""
+        serpbridge.USER_SERP = self.settings.value("serp3d_exe", "") or ""
         if not edition.unfold_only():
             from . import calibration, flcdata
             calibration.load(self.history.calib)    # 실적 보정 계수 (전체판)
@@ -893,6 +899,13 @@ class MainWindow(QMainWindow):
         self.act_quote = QAction("견적", self, shortcut="Ctrl+E", triggered=self.show_quote)
         self.act_quote.setToolTip("도면(3D)으로 공정수·재료비·가공비·부자재를 계산해 견적서 초안 (엑셀·PDF)")
         self.act_die = QAction("금형 검토", self, shortcut="Ctrl+K", triggered=self.show_die)
+        self.act_fea = QAction("강도 해석", self, shortcut="Ctrl+Shift+M", triggered=self.show_fea)
+        self.act_fea.setToolTip("지금 부품에 하중을 걸어 응력 · 처짐 · 안전율을 유한요소로 푼다 (오픈소스 FieldCraft 로, 이 PC 에서) — "
+                                "구멍 · 바닥 면 고정, 하중 면 · 크기 · 방향을 골라 실행. 그림: von Mises · 변위 · 안전율 · 단면")
+        self.act_fieldcraft = QAction("FieldCraft 위치 설정 (강도 해석)", self, triggered=self.pick_fieldcraft)
+        self.act_fieldcraft.setToolTip("강도 해석은 무료 오픈소스 FieldCraft (fieldcraft-cli.exe) 로 푼다 — 보통은 저절로 찾고, 못 찾을 때만 고르면 됨")
+        self.act_serp = QAction("Serpentine3D 위치 설정 (Rhino · SketchUp 열기)", self, triggered=self.pick_serp)
+        self.act_serp.setToolTip("Rhino .3dm · SketchUp .skp (ModraUp 포함) 는 이 PC 의 Serpentine3D (오픈소스) 로 STEP 을 만들어 연다")
         self.act_sim = QAction("성형 해석", self, shortcut="Ctrl+M", triggered=self.show_formsim)
         self.act_sim.setToolTip("제품 3D 위에 성형성 존(파단·위험·얇아짐·주름)·두께·변형률, 성형 한계도, "
                                 "절곡 균열·스프링백, 프레스 하중 — 엑셀·PDF")
@@ -1001,6 +1014,7 @@ class MainWindow(QMainWindow):
         ("BOM", "같은 부품끼리 묶은 부품표(다단계 BOM), 도면 PDF 와 맞춘 AI BOM"),
         ("금형", "하중·클리어런스·스프링백·설계 규칙, 자동 공정 설계, 금형 공정도"),
         ("견적", "아이템 대장 → 원가·견적서 → 생산 견적 (설비 부하·인원·일정) · 원가계산서 · 금형 견적서"),
+        ("해석", "강도 해석 (하중 → 응력 · 처짐 · 안전율, FieldCraft 유한요소) · 제품 성형 해석 (성형성 · 두께 · 스프링백) · 검사 성적서"),
         ("품질", "성형 해석, 수주 후 양산 승인 문서 초안 — 공정 흐름도 · PFMEA · 관리계획서"),
         ("기록", "전개 기록, 견적·금형 기록 — 찾기·메모·엑셀로 내보내기"),
         ("설정·도움말", "그래픽 가속, 도움말·바뀐 것"),
@@ -1016,16 +1030,20 @@ class MainWindow(QMainWindow):
             "금형": [self.act_part_pkg, self.act_sim, self.act_die, self.act_process, self.act_die_cost],
             "견적": [self.act_laser, self.act_items, self.act_part_pkg, self.act_package, self.act_quote, self.act_prod, self.act_costsheet,
                    self.act_die_cost, self.act_doc_log],
+            "해석": [self.act_fea, self.act_sim, self.act_die, self.act_inspect, self.act_fieldcraft],
             "품질": [self.act_sim, self.act_quality, self.act_inspect],
             "기록": [self.act_history, self.act_doc_log, self.act_items, self.act_calib],
-            "설정·도움말": [self.act_help, self.act_cad_conv, self.act_blender, self.act_dwg_conv, self.act_update, self.act_about],
+            "설정·도움말": [self.act_help, self.act_cad_conv, self.act_blender, self.act_serp, self.act_fieldcraft, self.act_dwg_conv,
+                       self.act_update, self.act_about],
         }
         if edition.unfold_only():                    # 전개 전용판: 전개에 쓰는 것만
             groups = {
                 "파일": [self.act_open, self.act_batch, self.act_zip],
                 "전개": [self.act_save, self.act_pdf, self.act_xlsx, self.act_laser, self.act_assy],
+                "해석": [self.act_fea, self.act_fieldcraft],
                 "기록": [self.act_history],
-                "설정·도움말": [self.act_help, self.act_cad_conv, self.act_blender, self.act_dwg_conv, self.act_update, self.act_about],
+                "설정·도움말": [self.act_help, self.act_cad_conv, self.act_blender, self.act_serp, self.act_fieldcraft, self.act_dwg_conv,
+                           self.act_update, self.act_about],
             }
         self.ribbon = QTabWidget()
         self.ribbon.setDocumentMode(True)
@@ -1038,6 +1056,8 @@ class MainWindow(QMainWindow):
                 continue
             if edition.unfold_only():
                 hint = hint.replace(" · 제품 성형 해석", "")
+                if name == "해석":
+                    hint = "강도 해석 — 부품에 하중을 걸어 응력 · 처짐 · 안전율 (오픈소스 FieldCraft 유한요소, 이 PC 에서)"
             bar = QToolBar()
             bar.setToolButtonStyle(Qt.ToolButtonTextOnly)
             for act in groups[name]:
@@ -1134,6 +1154,7 @@ class MainWindow(QMainWindow):
         self.act_die.setEnabled(self.result is not None)
         self.act_sim.setEnabled(self.result is not None)
         self.act_inspect.setEnabled(self.result is not None)
+        self.act_fea.setEnabled(self.model is not None)
         self.act_die_cost.setEnabled(self.result is not None)
         self.act_quote.setEnabled(self.model is not None)
         self.act_package.setEnabled(self.model is not None)
@@ -1282,12 +1303,17 @@ class MainWindow(QMainWindow):
         if worker.error is not None:
             kind, msg = worker.error
             if kind == "unsupported":
-                blender = os.path.splitext(path)[1].lower() in loader.BLENDER_EXTENSIONS
-                box = QMessageBox(QMessageBox.Information, "Blender 가 필요합니다" if blender else "STEP 으로 저장해 주세요", msg, parent=self)
-                pick = box.addButton("Blender 위치 고르기…" if blender else "CAD 변환기 설정…", QMessageBox.ActionRole)
+                ext = os.path.splitext(path)[1].lower()
+                blender = ext in loader.BLENDER_EXTENSIONS
+                serp = ext in loader.SERP_EXTENSIONS
+                title = "Blender 가 필요합니다" if blender else "Serpentine3D 가 필요합니다" if serp else "STEP 으로 저장해 주세요"
+                box = QMessageBox(QMessageBox.Information, title, msg, parent=self)
+                pick = box.addButton("Blender 위치 고르기…" if blender else "Serpentine3D 위치 고르기…" if serp else "CAD 변환기 설정…",
+                                     QMessageBox.ActionRole)
                 box.addButton(QMessageBox.Close)
                 box.exec()
-                if box.clickedButton() is pick and (self.pick_blender() if blender else self.pick_cad_converter()):
+                picker = self.pick_blender if blender else self.pick_serp if serp else self.pick_cad_converter
+                if box.clickedButton() is pick and picker():
                     return self._load_with_progress(path, sheet_thickness)
             else:
                 QMessageBox.warning(self, "열기 실패", msg)
@@ -1591,6 +1617,44 @@ class MainWindow(QMainWindow):
                 QApplication.restoreOverrideCursor()
             if dlg.exec() != REANALYZE:          # FLC 를 바꾸면 다시 해석해 다시 연다
                 break
+
+    def show_fea(self):
+        """강도 해석 창 (지금 부품) — FieldCraft 유한요소."""
+        from .fea_dialog import FeaDialog
+        solid = self.current_solid()
+        if solid is None:
+            QMessageBox.information(self, "강도 해석", "먼저 3D 파일을 여세요.")
+            return
+        idx = max(self.solid_box.currentIndex(), 0)
+        name = self.model.names[idx] if self.model and self.model.names else ""
+        t = self.result.thickness if self.result is not None else (0.0 if self.t_auto.isChecked() else self.t_spin.value())
+        dlg = FeaDialog(solid, self.bend_panel.settings(), name, t, self, cli=self.settings.value("fieldcraft_cli", "") or "",
+                        source_path=self.model.path if self.model else "")
+        dlg.exec()
+
+    def pick_fieldcraft(self):
+        from . import fieldcraftbridge
+        start = self.settings.value("fieldcraft_cli", "") or fieldcraftbridge.find_cli() or "C:/Program Files"
+        exe, _ = QFileDialog.getOpenFileName(self, "FieldCraft 명령줄 (fieldcraft-cli.exe)", start,
+                                             "FieldCraft (fieldcraft-cli*);;모든 파일 (*)")
+        if exe:
+            found = fieldcraftbridge.find_cli(exe)
+            if not found:
+                QMessageBox.warning(self, "FieldCraft", "fieldcraft-cli 를 찾지 못했습니다.\n\n" + fieldcraftbridge.INSTALL_HINT)
+                return False
+            self.settings.setValue("fieldcraft_cli", found)
+            fieldcraftbridge.USER_CLI = found
+        return bool(exe)
+
+    def pick_serp(self):
+        from . import serpbridge
+        start = self.settings.value("serp3d_exe", "") or serpbridge.find_serp()[0] or "C:/Program Files/Serpentine3D"
+        exe, _ = QFileDialog.getOpenFileName(self, "Serpentine3D 실행 파일 (serp3d.exe 또는 serp3d-batch)", start,
+                                             "Serpentine3D (serp3d*);;모든 파일 (*)")
+        if exe:
+            self.settings.setValue("serp3d_exe", exe)
+            serpbridge.USER_SERP = exe
+        return bool(exe)
 
     def show_inspection(self):
         """검사 성적서 창 (지금 부품)."""

@@ -54,9 +54,10 @@ CONVERT_GUIDE = """\
 
 from .blenderbridge import BLENDER_EXTENSIONS  # noqa: E402
 from .meshload import MESH_EXTENSIONS  # noqa: E402
+from .serpbridge import SERP_EXTENSIONS  # noqa: E402
 
 SUPPORTED_EXTENSIONS = ((".stp", ".step", ".igs", ".iges", ".brep", ".brp", ".dxf", ".dwg")
-                        + MESH_EXTENSIONS + BLENDER_EXTENSIONS)
+                        + MESH_EXTENSIONS + BLENDER_EXTENSIONS + SERP_EXTENSIONS)
 FLAT_EXTENSIONS = (".dxf", ".dwg")          # 2D 도면 → 블랭크 평판 (dxf2d)
 
 
@@ -196,6 +197,17 @@ def load(path: str, use_cache: bool = True, flat: dict | None = None,
         m = load(obj, use_cache=use_cache, sheet_thickness=sheet_thickness, progress=progress)
         m.path = path
         m.converted_from = obj
+        return m
+    if ext in SERP_EXTENSIONS:
+        # Rhino · SketchUp (ModraUp 포함) · Serpentine3D: 이 PC 의 Serpentine3D (오픈소스 NURBS 모델러) 로 STEP 을 만들어 연다
+        from . import serpbridge
+        try:
+            step = serpbridge.to_step(path, progress=progress)
+        except serpbridge.SerpError as e:
+            raise UnsupportedFormat(f"{os.path.basename(path)} 은(는) Serpentine3D 로 여는 형식입니다 (Rhino · SketchUp).\n\n{e}") from e
+        m = load(step, use_cache=use_cache, sheet_thickness=sheet_thickness, progress=progress)
+        m.path = path
+        m.converted_from = step
         return m
     if (ext in _CONVERT_HELP or cadconvert.is_cad(path)) and not (ext in MESH_EXTENSIONS and _native_mesh_ok(path)):
         # (.3dxml 에 삼각형 표현이 들어 있으면 위에서 자체 파서로 읽힌다)

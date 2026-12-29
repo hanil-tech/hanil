@@ -25,6 +25,7 @@
 | NX (`.prt`) | STEP 으로 저장 후 | 파일 → 내보내기 → **STEP** |
 | CATIA (`.CATPart`) | STEP 으로 저장 후 | File → Save As → **stp** |
 | AutoCAD 3D (`.dwg`) | STEP 으로 저장 후 | 3D 솔리드를 STEP 으로 내보내기 |
+| Rhino (`.3dm`) · SketchUp (`.skp`) · Serpentine3D (`.serp`) | 이 PC 의 **Serpentine3D** 로 자동 변환 (1.68.0) | 오픈소스 [Serpentine3D](https://github.com/chisomobanzi/Serpentine3D) 를 깔면 STEP 을 만들어 연다. ModraUp 모델은 `.skp` 로 저장해 열기 |
 
 > **다른 CAD 에서 변환한 STEP** (예: HOOPS Exchange 로 만든 파일)은 평면과 절곡 R 까지 모두 자유곡면(B-스플라인)으로
 > 저장된 경우가 많습니다. 열 때 면마다 실제 모양(평면·원통·원뿔)을 알아내 되돌리므로, 판금 부품은 그대로 정확 전개되고
@@ -38,6 +39,29 @@ STEP 은 세 CAD 모두 기본으로 지원하고, 판금 형상이 그대로 �
 
 > 고유 형식을 바로 열려면 CAD Exchanger, HOOPS Exchange 같은 **유료 변환 라이브러리**를 사야 합니다.
 > 필요하시면 붙일 수 있는 구조로 만들어 두었습니다 (`hanil_unfold/loader.py`).
+
+## 강도 해석 — 하중을 걸어 응력 · 처짐 · 안전율 (1.68.0)
+
+[해석 → 강도 해석] 은 지금 보는 부품을 **유한요소 (FEM)** 로 푼다. 재질 (E · ν · 항복은 절곡 재질표와 같은 값), 하중 (N, kgf 환산 표시) 과
+방향, 구속 면 (볼트 구멍 · 바닥 · 용접 면) 과 하중 면을 고르고 [해석 실행]. 면은 FieldCraft 번호와 중심 좌표 · 넓이로 나오고, 구멍 (한 바퀴
+도는 원통면) 과 절곡 R 은 따로 표시한다. 자동 고름: 구멍이 있으면 구멍 고정, 없으면 가장 낮은 수평 면 (바닥) 고정 · 가장 높은 수평 면에 하중.
+
+결과: **최대 von Mises 응력** (절점 · 좌표), **최대 변위**, **안전율 = 항복 ÷ 최대 응력** (2 이상 안전 · 1.2 ~ 2 주의 · 1 미만 항복 초과),
+**반력 합 = 하중 합** (평형 검증), 반력 모멘트, 메시 (요소 · 절점 · 최소 야코비), 시간. 그림 탭: 응력 (von Mises, 과장 변형) · 뒤쪽 ·
+안전율 · 변위 · 최대 응력 자리 확대 · 최대 응력 자리를 지나는 단면. [그림 · 보고서 저장] 은 PNG 와 txt 를 폴더에 쓴다.
+
+풀이 엔진은 오픈소스 **[FieldCraft](https://github.com/tangency-labs/fieldcraft)** (Rust, MIT / Apache-2.0) — 이 PC 에서 `fieldcraft-cli mcp`
+를 화면 없이 띄워 JSON-RPC 로 조종한다 (AI · 인터넷 · 계정 없음). 순서는 FieldCraft 의 모델링 · 메싱 체크리스트 (`fieldcraft-modelling`,
+`fieldcraft-meshing` 스킬) 대로: 단위 mm-t-s-N-MPa → STEP 열기 → **2 차 사면체 tet10** (굽힘 응력에 1 차 tet4 는 너무 뻣뻣함; 메시 크기
+기본 = 대각선/40 과 1.5 t 중 큰 값) → 재질 (E · ν · 밀도 · 항복) → 세트 · 솔리드 섹션 → 고정 구속 → 합력 분배 하중 → 정적 스텝 →
+model.check → solve.static → results.reactions (평형) → 좌표 CSV → 그림. 쟁반 100 × 80 × 30 t1.6 (54,000 요소) 이 보통 PC 에서 약 40 초.
+
+FieldCraft 가 없으면 창에 설치 안내가 뜬다: [releases](https://github.com/tangency-labs/fieldcraft/releases/latest) 에서
+`fieldcraft-<버전>-windows-x64.zip` (0.11 이상) 을 받아 풀고 [FieldCraft 위치] 에서 `fieldcraft-cli.exe` 를 고른다 (PATH · `FIELDCRAFT_CLI`
+환경 변수 · Program Files 도 저절로 찾음). 전개 전용판에도 [해석 → 강도 해석] 이 있다.
+
+> 선형 탄성 · 소변형 · 완전 고정 구속이므로 큰 변형 · 접촉 · 소성은 다루지 않는다. 구멍 가장자리나 급한 모서리의 응력 집중은 메시를
+> 줄여 (크기 ↓) 수렴을 확인하고, 용접 · 피로는 따로 본다.
 
 ## 부품 한 번에 분석 (1.28.0)
 
@@ -696,6 +720,7 @@ SolidCraft 의 reference tests 처럼, 손으로 계산한 정답 (해석식) �
 | BOM | BOM | Ctrl+B |
 | 금형 | 성형 해석 · 금형 검토 · 금형 공정 (자동 공정 설계·공정도) · **금형비 계산** | Ctrl+M · Ctrl+K · Ctrl+J · Ctrl+Shift+K |
 | 견적 | **아이템 대장** · 전체 분석 · 견적 · **생산 견적** · **원가계산서** · 금형비 계산 · 견적·금형 기록 | Ctrl+I · Ctrl+E · Ctrl+Shift+K |
+| 해석 | **강도 해석** (FieldCraft 유한요소) · 성형 해석 · 금형 검토 · 검사 성적서 · [FieldCraft 위치 설정] | Ctrl+Shift+M · Ctrl+M · Ctrl+K · Ctrl+Shift+I |
 | 품질 | 성형 해석 · **품질 문서** (공정 흐름도 · PFMEA · 관리계획서) | Ctrl+M |
 | 기록 | 전개 기록 · 견적·금형 기록 · [전개 기록 남기기] | Ctrl+H |
 | 설정·도움말 | 도움말 · **프로그램 정보** (제작사) · [그래픽 가속] | |
@@ -1347,6 +1372,7 @@ Windows [앱 및 기능]·DXF 의 NOTE 글씨·PDF/엑셀 보고서·전개 기�
 
 | 버전 | 바뀐 것 |
 |---|---|
+| 1.68.0 | 새 분류 [해석] — 강도 해석 (오픈소스 FieldCraft 유한요소: 하중 → 응력 · 처짐 · 안전율 그림) · 성형 해석 · 검사; Rhino .3dm · SketchUp .skp (ModraUp) 를 Serpentine3D 로 열기 |
 | 1.67.0 | 원가계산서를 현대·기아 외주원가 구조 (투입 중량 · 스크랩 회수율 · 재료관리비 · ET율 · 가공비 기준 관리비·이윤 · 금형 5 만 개 상각 · 원재료 연동) 로; 예정가격 구조 선택 |
 | 1.66.1 | 금형 몸체 강판/주물을 크기 기준 (OEM 금형 표준 · 교재) 으로 판정하고 근거 표시; 캐빈 NOB PIPE 를 열다 죽던 것 고침 |
 | 1.66.0 | 금형 견적을 문헌 시간 모델 (Boothroyd·Dewhurst·Knight 3판 · Zenger · Suchy) 로 — 공정별 제작 시간 × 임률; DAE · X3D · WRL · IV · AMF · 3DS · 3DXML · USDA · ASCII FBX 를 Blender 없이 바로 열기 |
