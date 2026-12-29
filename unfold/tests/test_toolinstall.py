@@ -75,3 +75,8 @@ def test_setup_iss_has_download_tasks():
     iss = open(os.path.join(os.path.dirname(__file__), "..", "packaging", "setup.iss"), encoding="utf-8").read()
     assert 'Name: "fieldcraft"' in iss and 'Name: "serp3d"' in iss and "CreateDownloadPage" in iss
     assert "tools\\fieldcraft" in iss and "/VERYSILENT" in iss
+
+
+def test_setup_iss_oda_optional():
+    iss = open(os.path.join(os.path.dirname(__file__), "..", "packaging", "setup.iss"), encoding="utf-8").read()
+    assert "#ifdef OdaSetup" in iss and 'Name: "oda"' in iss and "ODAFileConverter-Setup.exe" in iss

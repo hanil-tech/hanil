@@ -13,6 +13,13 @@
 #define FieldCraftZip "fieldcraft-" + FieldCraftVer + "-windows-x64.zip"
 #define FieldCraftUrl "https://github.com/tangency-labs/fieldcraft/releases/download/v" + FieldCraftVer + "/" + FieldCraftZip
 #define SerpUrl "https://github.com/chisomobanzi/Serpentine3D/releases/latest/download/Serpentine3D-Setup-x86_64.exe"
+; ODA File Converter (DWG 열기): 회사가 받아 둔 윈도우 설치 파일을 vendor\ 에 두면 (빌드가 unfold-tools 릴리스에서 내려받음)
+; 설치 파일 안에 같이 넣어 설치한다. 없으면 이 항목은 빠진다.
+#ifndef OdaSetup
+  #if FileExists(AddBackslash(SourcePath) + "..\vendor\ODAFileConverter-Setup.exe")
+    #define OdaSetup "..\vendor\ODAFileConverter-Setup.exe"
+  #endif
+#endif
 #ifdef Lite
   #define AppTitle "한일 판금 전개 (전개 전용)"
   #define AppExe "HanilUnfoldLite"
@@ -59,10 +66,16 @@ Name: "desktopicon"; Description: "바탕화면에 아이콘 만들기"; Flags: 
 Name: "assoc"; Description: "STEP 파일(.stp, .step)을 마우스 오른쪽 [연결 프로그램] 에 추가"; Flags: checkedonce
 Name: "fieldcraft"; Description: "FieldCraft {#FieldCraftVer} 도 같이 받아 설치 — 강도 해석 (유한요소), 약 330 MB, 오픈소스"; GroupDescription: "같이 받을 프로그램 (인터넷으로 받음 · 나중에 프로그램 안 [설치 · 설정 안내] 에서도 가능):"; Flags: unchecked
 Name: "serp3d"; Description: "Serpentine3D 도 같이 받아 설치 — Rhino .3dm · SketchUp .skp 열기, 약 125 MB, 오픈소스"; GroupDescription: "같이 받을 프로그램 (인터넷으로 받음 · 나중에 프로그램 안 [설치 · 설정 안내] 에서도 가능):"; Flags: unchecked
+#ifdef OdaSetup
+Name: "oda"; Description: "ODA File Converter 설치 — AutoCAD DWG 열기 (설치 파일에 들어 있음, 인터넷 불필요)"; GroupDescription: "같이 설치할 프로그램:"; Flags: checkedonce
+#endif
 
 [Files]
 Source: "..\dist\{#AppExe}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\NOTICE.txt"; DestDir: "{app}"; Flags: ignoreversion
+#ifdef OdaSetup
+Source: "{#OdaSetup}"; DestDir: "{tmp}"; DestName: "ODAFileConverter-Setup.exe"; Flags: deleteafterinstall; Tasks: oda
+#endif
 
 [Icons]
 Name: "{group}\{#AppTitle}"; Filename: "{app}\{#AppExe}.exe"
@@ -79,6 +92,10 @@ Root: HKA; Subkey: "Software\Classes\.step\OpenWithList\{#AppExe}.exe"; Flags: u
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""$d='{localappdata}\HanilUnfold\tools'; New-Item -ItemType Directory -Force -Path $d | Out-Null; $t=Join-Path $d 'fc_new'; if (Test-Path $t) {{ Remove-Item -Recurse -Force $t }}; Expand-Archive -LiteralPath '{tmp}\{#FieldCraftZip}' -DestinationPath $t -Force; $in=Get-ChildItem $t | Select-Object -First 1; $dst=Join-Path $d 'fieldcraft'; if (Test-Path $dst) {{ Remove-Item -Recurse -Force $dst }}; Move-Item $in.FullName $dst; Remove-Item -Recurse -Force $t"""; StatusMsg: "FieldCraft 푸는 중…"; Flags: runhidden waituntilterminated; Tasks: fieldcraft; Check: FileExists(ExpandConstant('{tmp}\{#FieldCraftZip}'))
 ; Serpentine3D: 그 설치 프로그램을 조용히 (내 계정에)
 Filename: "{tmp}\Serpentine3D-Setup-x86_64.exe"; Parameters: "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /CURRENTUSER"; StatusMsg: "Serpentine3D 설치 중…"; Flags: waituntilterminated; Tasks: serp3d; Check: FileExists(ExpandConstant('{tmp}\Serpentine3D-Setup-x86_64.exe'))
+#ifdef OdaSetup
+; ODA 설치 프로그램 — 조용히 (/S: NSIS, /VERYSILENT: Inno, /quiet: MSI 꼴 — 자기 것만 읽고 나머지는 무시한다)
+Filename: "{tmp}\ODAFileConverter-Setup.exe"; Parameters: "/S /VERYSILENT /NORESTART /SUPPRESSMSGBOXES /quiet /norestart"; StatusMsg: "ODA File Converter 설치 중…"; Flags: waituntilterminated; Tasks: oda
+#endif
 Filename: "{app}\{#AppExe}.exe"; Description: "지금 실행"; Flags: nowait postinstall skipifsilent
 
 [Code]
