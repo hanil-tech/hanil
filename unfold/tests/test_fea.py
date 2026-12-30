@@ -295,3 +295,12 @@ def test_pick_element_and_sizes():
     assert fb.pick_element(big, 1.6, 20.0, "heat") == "solid" and fb.pick_element(big, 1.6, 20.0, "impact") == "solid"
     assert fb.default_size_for(big, 1.6, "shell") == 37.8 and fb.default_size_for(small, 1.6, "shell") == 3.0
     assert fb.default_size_for(small, 1.6, "solid") == fb.default_size(small, 1.6)
+
+
+def test_suggest_grating_cover_top_plate_is_load():
+    """큰 수평 면이 맨 위 (윗판) 뿐이고 아래는 작은 리브 밑면들 → 리브 밑 구속, 윗판 하중."""
+    top = fb.FaceInfo("F1:face:170", (497, 195, 50), area=318135, normal=(0, 0, 1))
+    ribs = [fb.FaceInfo(f"F1:face:{i}", (50 + i * 40, 195, 0), area=2000, normal=(0, 0, -1)) for i in range(10)]
+    sides = [fb.FaceInfo("F1:face:2", (3, 195, 22), area=17490, normal=(-1, 0, 0))]
+    clamp, load = fb.suggest([top] + ribs + sides, ((0, 0, 0), (995, 390, 50)))
+    assert set(f.name for f in clamp) == set(f.name for f in ribs) and load == [top]

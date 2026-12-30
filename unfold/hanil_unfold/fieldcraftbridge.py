@@ -280,11 +280,22 @@ class FaceInfo:
     bend: bool = False         # 절곡 R (부분 원통면)
 
     @property
+    def facing(self):
+        """면이 향한 쪽 — 위 · 아래 · 옆 (+X/−X/+Y/−Y)."""
+        nx, ny, nz = self.normal
+        if abs(nz) > 0.7:
+            return "위" if nz > 0 else "아래"
+        if abs(nx) >= abs(ny):
+            return "옆 +X" if nx > 0 else "옆 −X"
+        return "옆 +Y" if ny > 0 else "옆 −Y"
+
+    @property
     def label(self):
         kind = "구멍" if self.hole else "절곡 R" if self.bend else "면"
         n = self.name.split(":")[-1]
+        side = "" if self.hole or self.bend or not any(self.normal) else f" · {self.facing}"
         return (f"{kind} {n} — 중심 ({self.point[0]:.0f}, {self.point[1]:.0f}, {self.point[2]:.0f})"
-                + (f" · {self.area:,.0f} mm²" if self.area else ""))
+                + (f" · {self.area:,.0f} mm²" if self.area else "") + side)
 
 
 def inspect(step_path: str, cli: str = "", occ_shape=None, progress=None) -> tuple:
@@ -425,6 +436,11 @@ def suggest(faces: list, bbox=None):
     pool = horiz or big
     clamp = holes if holes else ([min(pool, key=lambda f: f.point[2])] if pool else [])
     height = (bbox[1][2] - bbox[0][2]) if bbox else 0.0
+    if not holes and clamp and height > 0 and clamp[0].point[2] > bbox[0][2] + 0.5 * height:
+        # 큰 수평 면이 맨 위에만 있는 부품 (그레이팅 덮개: 윗판 아래로 리브) — 윗판은 짐을 받는 쪽이니 구속은 가장 낮은 작은 면들 (리브 밑)
+        low = [f for f in flats if abs(f.normal[2]) > 0.7 and f.point[2] < bbox[0][2] + max(0.05 * height, 0.5)]
+        if low:
+            clamp = sorted(low, key=lambda f: -f.area)[:40]
     zc = [f.point[2] for f in clamp]
     # 하중: 구속 면과 같은 판의 반대쪽 (높이가 거의 같은 면 — 눌러 봐야 판 두께만 눌림) 은 빼고, 가장 높은 수평 면들 (테두리 · 플랜지).
     # 같은 높이 (0.5 mm 안) 에 여러 면이 있으면 모두 — 쟁반 테두리처럼 여러 조각일 때.

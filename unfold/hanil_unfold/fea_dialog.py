@@ -13,7 +13,7 @@ import time
 
 from PySide6.QtCore import QBuffer, QByteArray, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QMovie, QPixmap
-from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
+from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLineEdit,
                                QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QTabWidget,
                                QTextEdit, QVBoxLayout, QWidget)
 
@@ -175,6 +175,11 @@ class FeaDialog(QDialog):
             form.addRow(label, self.opt[key])
         left.addLayout(form)
 
+        self.face_find = QLineEdit()
+        self.face_find.setPlaceholderText("면 찾기 — 번호 · '위' '아래' '옆' · 구멍 · 절곡 (목록은 넓은 면부터)")
+        self.face_find.setClearButtonEnabled(True)
+        self.face_find.textChanged.connect(self._filter_faces)
+        left.addWidget(self.face_find)
         self.load_box = QGroupBox("하중 면 (힘을 받는 면 — 여러 개 가능)")
         lb = QVBoxLayout(self.load_box)
         self.load_list = QListWidget()
@@ -428,16 +433,27 @@ class FeaDialog(QDialog):
     def _inspected(self, r):
         self.body, self.faces, self.bbox = r
         self._element_changed()
+        biggest = max((f.area for f in self.faces), default=0.0)
         for lst in (self.load_list, self.clamp_list):
             lst.clear()
-            for f in self.faces:
-                it = QListWidgetItem(f.label)
+            for f in sorted(self.faces, key=lambda f: -f.area):          # 넓은 면부터 — 1,000 면 부품에서 윗판 · 바닥이 맨 위에
+                it = QListWidgetItem(f.label + (" · 가장 넓음" if f.area == biggest and biggest else ""))
                 it.setData(Qt.UserRole, f.name)
                 lst.addItem(it)
+        self._filter_faces()
         self._auto_pick()
         self.run_btn.setEnabled(True)
         self.status.setText(f"면 {len(self.faces)} 개 (구멍 {sum(1 for f in self.faces if f.hole)} 개). 메시 크기 어림 "
                             f"{self.size.value():g} mm")
+
+    def _filter_faces(self):
+        """찾기 글로 두 목록을 거른다 (고른 것은 늘 보임)."""
+        words = [w for w in self.face_find.text().lower().split() if w]
+        for lst in (self.load_list, self.clamp_list):
+            for i in range(lst.count()):
+                it = lst.item(i)
+                text = it.text().lower()
+                it.setHidden(bool(words) and not it.isSelected() and not all(w in text for w in words))
 
     def _auto_pick(self):
         clamp, load = fb.suggest(self.faces, self.bbox)
