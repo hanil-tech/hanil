@@ -439,8 +439,13 @@ def suggest(faces: list, bbox=None):
     if not holes and clamp and height > 0 and clamp[0].point[2] > bbox[0][2] + 0.5 * height:
         # 큰 수평 면이 맨 위에만 있는 부품 (그레이팅 덮개: 윗판 아래로 리브) — 윗판은 짐을 받는 쪽이니 구속은 가장 낮은 작은 면들 (리브 밑)
         low = [f for f in flats if abs(f.normal[2]) > 0.7 and f.point[2] < bbox[0][2] + max(0.05 * height, 0.5)]
-        if low:
-            clamp = sorted(low, key=lambda f: -f.area)[:40]
+        # 덮개는 틀 위에 가장자리로 얹히므로 — 테두리 가까운 (평면 크기의 8 % 안) 밑면만 받친다. 없으면 밑면 모두
+        lx, ly = bbox[1][0] - bbox[0][0], bbox[1][1] - bbox[0][1]
+        edge = max(0.08 * max(lx, ly), 30.0)
+        rim = [f for f in low if f.point[0] < bbox[0][0] + edge or f.point[0] > bbox[1][0] - edge
+               or f.point[1] < bbox[0][1] + edge or f.point[1] > bbox[1][1] - edge]
+        if rim or low:
+            clamp = sorted(rim or low, key=lambda f: -f.area)[:40]
     zc = [f.point[2] for f in clamp]
     # 하중: 구속 면과 같은 판의 반대쪽 (높이가 거의 같은 면 — 눌러 봐야 판 두께만 눌림) 은 빼고, 가장 높은 수평 면들 (테두리 · 플랜지).
     # 같은 높이 (0.5 mm 안) 에 여러 면이 있으면 모두 — 쟁반 테두리처럼 여러 조각일 때.
@@ -919,8 +924,14 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0
         def stress_shots(step, deformed=True):
             diag = math.dist(bbox[0], bbox[1]) if bbox else 100.0
             out = [("응력 von Mises", {"step": step, "field": "von_mises", "deformed": deformed, "scale": "auto"}, {"view": "iso"}, None),
+                   # 처짐 등고선 — 변형 없이 띠 9 개, 판을 내려다보는 각도 (판 전체에 퍼진 처짐 모양이 한눈에)
+                   ("처짐 (등고선)", {"step": step, "field": "displacement", "deformed": False}, {"camera": {"yaw": -35, "pitch": 40, "fit": True}},
+                    ("view.isolate", {"items": [{"kind": "body", "name": body}]}),          # 하중 · 구속 기호 없이 판만
+                    ("results.contour", {"step": step, "field": "displacement", "bands": 9})),
+                   ("응력 (등고선)", {"step": step, "field": "von_mises", "deformed": False}, {"camera": {"yaw": -35, "pitch": 40, "fit": True}},
+                    None, ("results.contour", {"step": step, "field": "von_mises", "bands": 9})),
                    ("응력 (뒤쪽)", {"step": step, "field": "von_mises", "deformed": deformed, "scale": "auto"},
-                    {"camera": {"yaw": 135, "pitch": 30, "fit": True}}, None),
+                    {"camera": {"yaw": 135, "pitch": 30, "fit": True}}, ("view.show_all", {})),
                    ("안전율 (항복 ÷ 응력)", {"step": step, "field": "safety_factor", "deformed": False, "range": {"min": 0.0, "max": 5.0}},
                     {"view": "iso"}, None),
                    ("변위 (과장)", {"step": step, "field": "displacement", "deformed": True, "scale": "auto"}, {"view": "iso"}, None)]
@@ -1278,7 +1289,9 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0
                 fc.execute("view.style", {"style": "shaded"})            # 요소 선을 빼야 색이 보인다
             except FieldCraftError:
                 pass
-            for k, (name, show, cam, pre) in enumerate(shots):
+            for k, shot in enumerate(shots):
+                name, show, cam, pre = shot[:4]
+                post = shot[4] if len(shot) > 4 else None                 # show_results 뒤에 할 명령 (등고선 띠 수 등)
                 say(f"결과 그림 만드는 중… {k + 1}/{len(shots)}")
                 try:
                     if pre:
@@ -1287,6 +1300,11 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0
                     if err:
                         res.warnings.append(f"그림 {name}: {j}")
                         continue
+                    if post:
+                        try:
+                            fc.execute(post[0], post[1])
+                        except FieldCraftError as e:
+                            res.warnings.append(f"그림 {name} 등고선: {e}")
                     res.images[name] = fc.screenshot(width=1000, height=680, timeout=PICTURE_SEC, **cam)
                     if partial:
                         partial(res)
