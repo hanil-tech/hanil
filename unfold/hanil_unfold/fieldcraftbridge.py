@@ -489,8 +489,10 @@ def pick_element(bbox, thickness: float, size: float, kind: str = "static") -> s
 
 def default_size_for(bbox, thickness: float, element: str) -> float:
     """쉘은 두께와 무관하게 대각선의 1/80 (3 ~ 40 mm — 삼각 판 요소는 싸서 촘촘히), 솔리드는 default_size."""
+    diag = math.dist(bbox[0], bbox[1]) if bbox else 100.0
+    if element == "grid":
+        return round(max(4.0, 1.2 * (thickness or 1.0), min(20.0, diag / 70.0)), 1)      # 셀: 두께의 1.2 배 ~ 대각선/70
     if element == "shell":
-        diag = math.dist(bbox[0], bbox[1]) if bbox else 100.0
         return round(min(40.0, max(3.0, diag / 80.0)), 1)
     return default_size(bbox, thickness)
 
@@ -781,8 +783,9 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0
             if element != "grid":
                 warnings.append(f"면이 {n_body_faces:,} 개로 많아 (슬롯 · 리브가 많은 부품) 중립면 · 사면체 대신 격자 (finite cell) 로 풀었다")
             element = "grid"
-            diag0 = math.dist(bbox[0], bbox[1]) if bbox else 100.0
-            size = max(8.0, float(size), round(diag0 / 70.0, 1))   # 995 × 390 덮개에서 셀 13.4 는 강성 한계 초과, 15 는 2 분
+            # 셀 크기: 고른 메시 크기를 따르되 판 두께의 1.2 배 아래로는 안 내려간다 (5 mm 바 그레이팅은 6 mm 셀이 정밀, 15 mm 셀은 거칠다).
+            # 강성 한계에 걸리면 아래에서 1.4 배씩 키워 다시 한다 (995 × 390 덮개: 13.4 → 18.8)
+            size = max(4.0, 1.2 * float(thickness or 0.0), float(size))
             mb = {}
         elif element == "shell" and n_body_faces > MIDSURFACE_MAX_FACES:
             warnings.append(f"면이 {n_body_faces:,} 개로 많아 (슬롯 · 리브가 많은 부품) 중립면을 건너뛰고 사면체 (한계 올림) 로 풀었다 — 오래 걸린다")
