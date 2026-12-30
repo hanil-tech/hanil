@@ -211,3 +211,75 @@ def test_dialog_kind_switch_shows_fields():
     app.processEvents()
     assert not dlg.load_box.isEnabled() and not dlg.clamp_box.isEnabled() and dlg.order.currentIndex() == 1
     assert "낙하 충격" in dlg.run_btn.text()
+
+
+def _fake_result(kind="static", vm=100.0, u=0.5, name="b"):
+    r = fb.FeaResult(name, 1000, 500, 2.0, "quadratic", "SPCC", 205000, 210, (0, 0, -500), ["F6"], ["F1", "F13"], max_vm=vm, max_u=u,
+                     applied=(0, 0, -500), reaction=(0, 0, 500), times={"mesh": 3, "solve": 2}, version="0.11.0", kind=kind)
+    import struct, zlib
+    def png(w=4, h=3):   # 아주 작은 진짜 PNG
+        raw = b"".join(b"\x00" + b"\xff\x00\x00" * w for _ in range(h))
+        def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+        return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+    r.images = {"응력 von Mises": png(), "변위 (과장)": png()}
+    return r
+
+
+def test_report_rows_compare_and_store(tmp_path, monkeypatch):
+    """수치 표 · 두 결과 비교 (숫자 차이 · %) · 보관함 저장 · 읽기."""
+    from hanil_unfold import fea_report as fr
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    a, b = _fake_result(vm=100.0, u=0.5), _fake_result(vm=80.0, u=0.4)
+    rows = fr.result_rows(a)
+    assert rows[0][0] == "판정" and rows[0][1] == "안전" and any(r[0].startswith("최대 von Mises") for r in rows)
+    cmp = {r[0]: r for r in fr.compare_rows(a, b)}
+    assert cmp["최대 von Mises 응력"][3].startswith("-20") and "(-20.0 %)" in cmp["최대 von Mises 응력"][3]
+    assert cmp["판정"][3] == "같음"
+    assert fr.first_number("1,715.7 Hz") == 1715.7 and fr.first_number("—") is None
+    p = fr.store_save(a, "쟁반", 1.6)
+    assert os.path.exists(p)
+    ents = fr.store_entries()
+    assert ents and ents[0]["name"] == "쟁반" and "정적 강도" in ents[0]["label"] and "t1.6" in ents[0]["label"]
+    r2, name, th, _ = fr.store_load(p)
+    assert name == "쟁반" and th == 1.6 and r2.max_vm == 100.0 and r2.images["응력 von Mises"][:4] == b"\x89PNG" and r2.verdict() == a.verdict()
+    for _ in range(3):
+        fr.store_save(b, "x", 2.0, keep=2)
+    assert len(fr.store_list_files()) == 2
+    # 다른 종류끼리도 비교된다 (항목 이름이 다르면 '—')
+    f = _fake_result(kind="frequency")
+    f.rows = [["1 차 모드", "1,715.7 Hz", ""]]
+    f.judge = ("1 차 1,716 Hz", "")
+    cmp2 = {r[0]: r for r in fr.compare_rows(a, f)}
+    assert cmp2["1 차 모드"][1] == "—" and cmp2["1 차 모드"][2] == "1,715.7 Hz"
+
+
+def test_report_pdf_docx(tmp_path):
+    """PDF 와 Word 문서가 실제로 만들어진다 (그림 포함)."""
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from hanil_unfold import fea_report as fr
+    a, b = _fake_result(vm=100.0), _fake_result(vm=150.0)
+    pdf = fr.save_pdf(a, str(tmp_path / "a.pdf"), "쟁반")
+    assert os.path.getsize(pdf) > 2000 and open(pdf, "rb").read(5) == b"%PDF-"
+    cp = fr.save_compare_pdf(a, b, str(tmp_path / "c.pdf"), "A", "B")
+    assert os.path.getsize(cp) > 2000
+    docx = pytest.importorskip("docx")
+    d = fr.save_docx(a, str(tmp_path / "a.docx"), "쟁반")
+    doc = docx.Document(d)
+    text = "\n".join(p.text for p in doc.paragraphs)
+    assert "정적 강도 해석 보고서" in text and len(doc.inline_shapes) == 2 and doc.tables
+    cd = fr.save_compare_docx(a, b, str(tmp_path / "c.docx"), "A", "B")
+    assert docx.Document(cd).tables
+
+
+def test_gif_from_pngs_and_store_movies(tmp_path, monkeypatch):
+    """PNG 몇 장 → 반복 GIF, 보관함에 동영상도 같이 저장 · 복원."""
+    from hanil_unfold import fea_report as fr
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    a = _fake_result()
+    gif = fb._gif(list(a.images.values()) * 3)
+    assert gif[:6] in (b"GIF89a", b"GIF87a") and len(gif) > 50
+    a.movies = {"변형 흔들기 (응력)": gif}
+    p = fr.store_save(a, "쟁반", 1.6)
+    r2, *_ = fr.store_load(p)
+    assert r2.movies["변형 흔들기 (응력)"] == gif

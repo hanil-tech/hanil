@@ -523,6 +523,7 @@ class FeaResult:
     min_jacobian: float = 0.0
     warnings: list = field(default_factory=list)
     images: dict = field(default_factory=dict)   # 이름 → PNG bytes
+    movies: dict = field(default_factory=dict)   # 이름 → GIF bytes (변형 흔들기 · 모드 진동 · 시간 프레임)
     times: dict = field(default_factory=dict)
     version: str = ""
     kind: str = "static"
@@ -580,7 +581,7 @@ def _val(d, key):
 def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0), clamp: list = (), load: list = (),
             size: float, order: str = "quadratic", e_mpa: float = 0.0, nu: float = 0.0, density: float = 0.0,
             yield_mpa: float = 0.0, cli: str = "", progress=None, pictures=True, partial=None,
-            kind: str = "static", opts: dict | None = None, bbox=None) -> FeaResult:
+            kind: str = "static", opts: dict | None = None, bbox=None, movies=True) -> FeaResult:
     """해석 한 번 — kind 로 종류를 고른다 (ANALYSES). clamp · load: FaceInfo 또는 면 이름 목록. force: 하중 벡터 (N, 합력).
 
     흐름: STEP 열기 → 메시 → 재질 (탄성 · 항복 · 열 · 소성) → 집합 · 단면 · 구속 → 종류별 하중 · 단계 · 풀기 → 수치 (partial) → 그림.
@@ -743,7 +744,7 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0
             peeq, peeq_node = _val(s, "max_plastic_strain")
             lf = float(s.get("load_factor", 1.0) or 0.0)
             res.extra.update(peeq=peeq, peeq_node=peeq_node, load_factor=lf, iterations=int(s.get("iterations", 0) or 0),
-                             hardening=hard)
+                             hardening=hard, frames=list(s.get("frames") or []))
             if lf < 0.999:
                 res.judge = ("붕괴", f"하중의 {lf * 100:.0f} % 에서 더 못 버팀 (수렴 안 됨) — 소성 붕괴 또는 큰 변형 불안정")
             elif peeq <= 1e-6:
@@ -948,7 +949,8 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0
             vm0, _ = _val(s0, "max_von_mises")
             q = res.max_u / u0 if u0 > 0 else 0.0
             res.max_vm = vm0 * q                                   # 동적 증폭을 곱한 응력 어림 (선형)
-            res.extra.update(static_u=u0, static_vm=vm0, amplification=q, energy=en, increments=int(s.get("increments", 0) or 0))
+            res.extra.update(static_u=u0, static_vm=vm0, amplification=q, energy=en, increments=int(s.get("increments", 0) or 0),
+                             frames=int(s.get("frames", 0) or 0))
             word, why = _stress_judge(res.max_vm, yield_mpa, "동적 최대 응력 (어림)")
             res.judge = (word, f"동적 증폭 {q:.2f} 배 — {why}")
             res.rows = [
@@ -994,7 +996,7 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0
             ms = s.get("mass_scaling") or {}
             added = float(ms.get("fraction", 0.0) or 0.0) * 100
             res.extra.update(v=v, peeq=peeq, peak_force=peak, increments=int(s.get("increments", 0) or 0), added_mass_pct=added,
-                             target_increment=target)
+                             target_increment=target, frames=int(s.get("frames", 0) or 0))
             if added > 20:
                 res.warnings.append(f"질량 조정으로 질량이 {added:.0f} % 늘었음 — 메시를 더 고르게 (두께 2 배 크기) 하면 줄어든다")
             kin0 = 0.5 * float(s.get("total_mass", 0.0) or 0.0) * v * v
@@ -1048,7 +1050,98 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0
                         res.warnings.append("그림 찍기가 멈춰 나머지 그림은 건너뜀 — 수치는 모두 나왔습니다")
                         break
             times["pictures"] = time.time() - t
+        if pictures and movies:
+            t = time.time()
+            try:
+                _movies(fc, res, step_name, bbox, say)
+            except FieldCraftError as e:
+                res.warnings.append(f"동영상: {e}")
+            times["movie"] = time.time() - t
+            if partial and res.movies:
+                partial(res)
     return res
+
+
+MOVIE_SIZE = (720, 480)
+MOVIE_FRAMES = 14
+
+
+def _gif(frames: list, duration_ms=110) -> bytes:
+    """PNG bytes 목록 → 반복 GIF (Pillow)."""
+    import io
+
+    from PIL import Image
+    ims = [Image.open(io.BytesIO(b)).convert("RGB").convert("P", palette=Image.ADAPTIVE, colors=128) for b in frames]
+    out = io.BytesIO()
+    ims[0].save(out, format="GIF", save_all=True, append_images=ims[1:], duration=duration_ms, loop=0, optimize=False)
+    return out.getvalue()
+
+
+def _movies(fc, res: FeaResult, step: str, bbox, say):
+    """해석 종류별 짧은 동영상 (GIF) 을 res.movies 에 넣는다.
+
+    변형 흔들기: results.deformed 의 배율을 0 → 최대 → 0 으로 (최대 = 가장 큰 변위가 모델의 1/10 로 보이는 배율).
+    모드: 1 차 (· 2 차) 모드를 같은 식으로 흔든다. 시간 해석 (과도 · 낙하 · 소성 증분 · 조화 주파수) 은 프레임을 차례로.
+    """
+    diag = math.dist(bbox[0], bbox[1]) if bbox else 100.0
+    n = MOVIE_FRAMES
+    swing = [0.5 - 0.5 * math.cos(2 * math.pi * k / n) for k in range(n)]      # 0 → 1 → 0 부드럽게
+
+    def shot():
+        return fc.screenshot(width=MOVIE_SIZE[0], height=MOVIE_SIZE[1], view="iso", timeout=PICTURE_SEC)
+
+    def sweep(name, show, max_disp):
+        if max_disp <= 0:
+            return
+        auto = 0.1 * diag / max_disp
+        err, j, _ = fc.tool("show_results", show)
+        if err:
+            return
+        frames = []
+        for k, a in enumerate(swing):
+            say(f"동영상 만드는 중… {name} {k + 1}/{n}")
+            fc.execute("results.deformed", {"step": step, "show": True, "scale": auto * a})
+            frames.append(shot())
+        res.movies[name] = _gif(frames)
+
+    def frames_movie(name, show, idx, pre_key="frame"):
+        err, j, _ = fc.tool("show_results", show)
+        if err:
+            return
+        frames = []
+        for k, i in enumerate(idx):
+            say(f"동영상 만드는 중… {name} {k + 1}/{len(idx)}")
+            fc.execute("results.frame", {"step": step, pre_key: i})
+            frames.append(shot())
+        if len(frames) >= 2:
+            res.movies[name] = _gif(frames, 160)
+
+    kind = res.kind
+    if kind in ("static", "thermal"):
+        sweep("변형 흔들기 (응력)", {"step": step, "field": "von_mises", "deformed": True}, res.max_u)
+    elif kind == "plastic":
+        fr = res.extra.get("frames") or []
+        if len(fr) >= 3:
+            frames_movie("하중 올리기 (증분별 응력)", {"step": step, "field": "von_mises", "deformed": True}, list(range(len(fr))))
+        else:
+            sweep("변형 흔들기 (응력)", {"step": step, "field": "von_mises", "deformed": True}, res.max_u)
+    elif kind in ("frequency", "buckle", "psd"):
+        for k, mo in enumerate(res.modes[:2], 1):
+            r = fc.execute("results.modes", {"step": step, "mode": int(mo["mode"])})
+            mx = float((((r.get("contour") or {}).get("range") or {}).get("max") or {}).get("value", 0.0) or 0.0)
+            what = f"{float(mo.get('frequency', 0)):,.0f} Hz" if "frequency" in mo else f"λ {float(mo.get('load_factor', 0)):,.1f}"
+            sweep(f"{k} 차 모드 진동 ({what})", {"step": step, "mode": int(mo["mode"])}, mx)
+    elif kind == "harmonic":
+        nf = int(res.extra.get("n_freq", 0))
+        if nf >= 2:
+            idx = sorted(set(round(i * (nf - 1) / min(nf - 1, 15)) for i in range(min(nf, 16))))
+            frames_movie("주파수 훑기 (진폭)", {"step": step, "field": "amplitude", "deformed": True}, idx)
+    elif kind in ("transient", "impact"):
+        nf = int(res.extra.get("frames", 0))
+        if nf >= 2:
+            idx = sorted(set(round(i * (nf - 1) / min(nf - 1, 20)) for i in range(min(nf, 21))))
+            frames_movie("시간 흐름 (변위)" if kind == "transient" else "충돌 순간들 (응력)",
+                         {"step": step, "field": "displacement" if kind == "transient" else "von_mises", "deformed": True}, idx)
 
 
 def _frame_max(fc, step, fld):

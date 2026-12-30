@@ -11,13 +11,14 @@ import tempfile
 
 import time
 
-from PySide6.QtCore import Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QPixmap
+from PySide6.QtCore import QBuffer, QByteArray, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QMovie, QPixmap
 from PySide6.QtWidgets import (QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
                                QLabel, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea, QTabWidget,
                                QTextEdit, QVBoxLayout, QWidget)
 
 from . import bendcalc as bc
+from . import fea_report as fr
 from . import fieldcraftbridge as fb
 from .die_dialog import _table
 from .setup_guide import CONTACT_EMAIL
@@ -190,11 +191,27 @@ class FeaDialog(QDialog):
         self.auto_btn = QPushButton("면 자동 고름")
         self.auto_btn.clicked.connect(self._auto_pick)
         btns.addWidget(self.auto_btn)
-        self.save_btn = QPushButton("그림 · 보고서 저장")
+        self.save_btn = QPushButton("문서 저장 (PDF · Word · 그림)")
         self.save_btn.setEnabled(False)
         self.save_btn.clicked.connect(self._save)
         btns.addWidget(self.save_btn)
         left.addLayout(btns)
+        cmp_box = QGroupBox("두 결과 비교 — 지금 결과 (A) 와 보관함의 결과 (B)")
+        cl = QHBoxLayout(cmp_box)
+        self.cmp_pick = QComboBox()
+        self.cmp_pick.setToolTip("해석이 끝날 때마다 결과가 보관함 (%LOCALAPPDATA%\\HanilUnfold\\fea_results) 에 남는다 — 다른 부품 · 두께 · 재질 · "
+                                 "해석 종류와도 비교할 수 있다")
+        cl.addWidget(self.cmp_pick, 1)
+        self.cmp_btn = QPushButton("비교")
+        self.cmp_btn.clicked.connect(self._compare)
+        cl.addWidget(self.cmp_btn)
+        self.cmp_save_btn = QPushButton("비교 문서 저장")
+        self.cmp_save_btn.setEnabled(False)
+        self.cmp_save_btn.clicked.connect(self._save_compare)
+        cl.addWidget(self.cmp_save_btn)
+        left.addWidget(cmp_box)
+        self.cmp_with = None                           # (FeaResult, 이름) — 비교 대상 B
+        self._refresh_store()
         self.status = QLabel("")
         self.status.setWordWrap(True)
         left.addWidget(self.status)
@@ -221,6 +238,12 @@ class FeaDialog(QDialog):
         self._kind_changed()
 
     # 해석 종류별로 쓰는 칸 · 면 그룹 제목 · 설명
+    OPT_LABELS = {
+        "hardening": "경화 계수 (MPa)", "modes": "모드 수", "excite_hz": "가진 주파수 (Hz)", "start_hz": "시작 주파수 (Hz)",
+        "stop_hz": "끝 주파수 (Hz)", "points": "주파수 점 수", "damping": "감쇠", "psd_g2hz": "PSD 세기 (g²/Hz)", "psd_lo": "PSD 시작 (Hz)",
+        "psd_hi": "PSD 끝 (Hz)", "t_hot": "뜨거운 면 온도 (°C)", "t_amb": "주변 온도 (°C)", "film": "대류 계수 (W/m²K)", "end_ms": "시간 (ms)",
+        "inc_ms": "증분 (ms)", "beta": "감쇠 β (s)", "drop_mm": "낙하 높이 (mm)", "impact_ms": "해석 시간 (ms)",
+    }
     KIND_FIELDS = {
         "static": [], "plastic": ["hardening"], "frequency": ["modes", "excite_hz"], "buckle": ["modes"],
         "harmonic": ["start_hz", "stop_hz", "points", "damping"], "psd": ["psd_g2hz", "psd_lo", "psd_hi", "damping", "modes"],
@@ -492,6 +515,13 @@ class FeaDialog(QDialog):
     def _show(self, res: fb.FeaResult):
         self._fill(res)
         self.tabs.setCurrentIndex(0)
+        try:
+            fr.store_save(res, self.part_name or "부품", self.thickness)
+            self._refresh_store()
+        except OSError:
+            pass
+        if self.cmp_with:
+            self._show_compare()
         t = sum(res.times.values())
         self.status.setText(f"끝 — 절점 {res.nodes:,} · 요소 {res.elements:,} · 메시 {res.times.get('mesh', 0):.0f} s · "
                             f"풀기 {res.times.get('solve', 0):.0f} s (모두 {t:.0f} s)"
@@ -519,47 +549,32 @@ class FeaDialog(QDialog):
             sa.setWidget(lab)
             sa.setWidgetResizable(True)
             self.tabs.addTab(sa, name)
+        for name, gif in res.movies.items():
+            self.tabs.addTab(self._movie_widget(gif), "▶ " + name)
         self.tabs.addTab(self._numbers(res), "수치")
         self.note.setHtml(self._about())
 
+    def _movie_widget(self, gif: bytes):
+        """GIF 를 되풀이 재생하는 라벨 (QMovie)."""
+        lab = QLabel()
+        lab.setAlignment(Qt.AlignCenter)
+        buf = QBuffer(lab)
+        buf.setData(QByteArray(gif))
+        buf.open(QBuffer.ReadOnly)
+        mv = QMovie(buf, b"gif", lab)
+        mv.setCacheMode(QMovie.CacheAll)
+        lab.setMovie(mv)
+        lab._movie, lab._buf = mv, buf
+        mv.start()
+        sa = QScrollArea()
+        sa.setWidget(lab)
+        sa.setWidgetResizable(True)
+        return sa
+
     def _numbers(self, res: fb.FeaResult):
-        def pt(p):
-            return f"({p[0]:.1f}, {p[1]:.1f}, {p[2]:.1f})" if p else "—"
-        fmag = math.sqrt(sum(a * a for a in res.force))
-        word, _ = res.verdict()
-        common = [
-            ["재질", f"{res.material}", f"E {res.e_mpa / 1000:,.0f} GPa · 항복 {res.yield_mpa:,.0f} MPa"],
-            ["면", f"{'뜨거운' if res.kind in ('heat', 'thermal') else '하중'} {len(res.load)} 개 · 구속 {len(res.clamp)} 개",
-             ", ".join(res.load[:4]) + (" …" if len(res.load) > 4 else "")],
-            ["메시", f"{res.elements:,} 요소 · {res.nodes:,} 절점", f"{res.size:g} mm · {'2 차 tet10' if res.order == 'quadratic' else '1 차 tet4'}"
-             + (f" · 최소 야코비 {res.min_jacobian:.2f}" if res.min_jacobian else "")],
-            ["시간", " · ".join(f"{k} {v:.0f} s" for k, v in res.times.items()), ""],
-        ]
-        if res.rows:
-            rows = [["판정", word, res.verdict()[1]]] + list(res.rows) + common
-            colors = [VERDICT_COLOR.get(word)] + [None] * (len(rows) - 1)
-            w = QWidget()
-            lay = QVBoxLayout(w)
-            lay.addWidget(_table(["항목", "값", "비고"], rows, colors))
-            if res.warnings:
-                lab = QLabel("경고: " + " / ".join(res.warnings))
-                lab.setWordWrap(True)
-                lab.setStyleSheet("color:#a06000")
-                lay.addWidget(lab)
-            return w
-        rows = [
-            ["최대 von Mises 응력", f"{res.max_vm:,.1f} MPa", f"절점 {res.vm_node} {pt(res.vm_point)}"],
-            ["재질 항복 강도", f"{res.yield_mpa:,.0f} MPa", f"{res.material} · E {res.e_mpa / 1000:,.0f} GPa"],
-            ["안전율 (항복 ÷ 최대 응력)", f"{res.safety:.2f}", word],
-            ["최대 변위 (처짐)", f"{res.max_u:.3f} mm", f"절점 {res.u_node} {pt(res.u_point)}"],
-            ["하중 (합력)", f"{fmag:,.1f} N  (≈ {fmag / GRAVITY:,.1f} kgf)", f"벡터 {pt(res.force)} · 면 {len(res.load)} 개"],
-            ["반력 합 (구속 면)", pt(res.reaction) + " N", f"평형 오차 {res.balance_err * 100:.3f} % · 면 {len(res.clamp)} 개"],
-            ["반력 모멘트", pt(res.moment) + " N·mm" if res.moment else "—", "원점 기준"],
-            ["메시", f"{res.elements:,} 요소 · {res.nodes:,} 절점", f"{res.size:g} mm · {'2 차 tet10' if res.order == 'quadratic' else '1 차 tet4'}"
-             + (f" · 최소 야코비 {res.min_jacobian:.2f}" if res.min_jacobian else "")],
-            ["시간", " · ".join(f"{k} {v:.0f} s" for k, v in res.times.items()), ""],
-        ]
-        colors = [None, None, VERDICT_COLOR.get(word), None, None, None, None, None, None]
+        rows = fr.result_rows(res)
+        word = rows[0][1]
+        colors = [VERDICT_COLOR.get(word)] + [None] * (len(rows) - 1)
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.addWidget(_table(["항목", "값", "비고"], rows, colors))
@@ -570,6 +585,100 @@ class FeaDialog(QDialog):
             lay.addWidget(lab)
         return w
 
+    # ---- 비교
+
+    def _refresh_store(self):
+        self.cmp_pick.clear()
+        try:
+            self.entries = fr.store_entries()
+        except OSError:
+            self.entries = []
+        for e in self.entries:
+            self.cmp_pick.addItem(e["label"], e["path"])
+        self.cmp_btn.setEnabled(bool(self.entries))
+        if not self.entries:
+            self.cmp_pick.addItem("(보관함이 비어 있음 — 해석을 한 번 하면 쌓인다)")
+
+    def _compare(self):
+        if not self.res:
+            QMessageBox.information(self, "비교", "먼저 지금 부품의 해석을 끝내세요 (A).")
+            return
+        path = self.cmp_pick.currentData()
+        if not path:
+            return
+        try:
+            other, name, th, _ = fr.store_load(path)
+        except (OSError, ValueError, TypeError) as e:
+            QMessageBox.warning(self, "비교", f"보관함 결과를 읽지 못했습니다: {e}")
+            return
+        self.cmp_with = (other, name or "B")
+        self._show_compare()
+
+    def _show_compare(self):
+        a, (b, name_b) = self.res, self.cmp_with
+        name_a = self.part_name or "지금 부품"
+        for i in range(self.tabs.count()):
+            if self.tabs.tabText(i) == "비교":
+                self.tabs.removeTab(i)
+                break
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        head = QLabel(f"<b>A</b> {name_a} — {a.label} · {a.material} &nbsp;&nbsp; <b>B</b> {name_b} — {b.label} · {b.material}")
+        head.setWordWrap(True)
+        lay.addWidget(head)
+        rows = fr.compare_rows(a, b)
+        colors = []
+        for k, va, vb, diff in rows:
+            colors.append(QColor(200, 60, 60) if (k == "판정" and va != vb) else None)
+        lay.addWidget(_table(["항목", "A", "B", "차이 (B − A)"], rows, colors))
+        pairs = fr.paired_images(a, b)
+        if pairs:
+            sa = QScrollArea()
+            sa.setWidgetResizable(True)
+            inner = QWidget()
+            il = QVBoxLayout(inner)
+            for title, (pa, pb) in pairs.items():
+                il.addWidget(QLabel(f"<b>{title}</b> — 왼쪽 A · 오른쪽 B"))
+                row = QHBoxLayout()
+                for png in (pa, pb):
+                    lab = QLabel("—")
+                    if png:
+                        pm = QPixmap()
+                        pm.loadFromData(png, "PNG")
+                        lab.setPixmap(pm.scaledToWidth(330, Qt.SmoothTransformation))
+                    lab.setAlignment(Qt.AlignCenter)
+                    row.addWidget(lab)
+                il.addLayout(row)
+            sa.setWidget(inner)
+            lay.addWidget(sa, 1)
+        self.tabs.addTab(w, "비교")
+        self.tabs.setCurrentWidget(w)
+        self.cmp_save_btn.setEnabled(True)
+
+    def _save_compare(self):
+        if not (self.res and self.cmp_with):
+            return
+        d = QFileDialog.getExistingDirectory(self, "비교 문서를 저장할 폴더")
+        if not d:
+            return
+        b, name_b = self.cmp_with
+        name_a = self.part_name or "부품"
+        base = "".join(c if c.isalnum() else "_" for c in f"비교_{name_a}_vs_{name_b}").strip("_")[:80]
+        made = []
+        try:
+            made.append(fr.save_compare_pdf(self.res, b, os.path.join(d, base + ".pdf"), name_a, name_b))
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "비교 문서", f"PDF 를 만들지 못했습니다: {e}")
+        try:
+            made.append(fr.save_compare_docx(self.res, b, os.path.join(d, base + ".docx"), name_a, name_b))
+        except ImportError:
+            pass
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "비교 문서", f"Word 문서를 만들지 못했습니다: {e}")
+        with open(os.path.join(d, base + ".txt"), "w", encoding="utf-8") as f:
+            f.write(fr.compare_text(self.res, b, name_a, name_b))
+        QDesktopServices.openUrl(QUrl.fromLocalFile(d))
+
     # ---- 저장
 
     def _save(self):
@@ -578,13 +687,27 @@ class FeaDialog(QDialog):
         d = QFileDialog.getExistingDirectory(self, "그림 · 보고서를 저장할 폴더")
         if not d:
             return
-        base = (self.part_name or "부품").replace("/", "_")
+        base = "".join(c if c.isalnum() else "_" for c in (self.part_name or "부품")).strip("_")[:60]
         for i, (name, png) in enumerate(self.res.images.items(), 1):
             safe = "".join(c if c.isalnum() else "_" for c in name).strip("_")
             with open(os.path.join(d, f"{base}_{self.res.label}_{i}_{safe}.png"), "wb") as f:
                 f.write(png)
+        for name, gif in self.res.movies.items():
+            safe = "".join(c if c.isalnum() else "_" for c in name).strip("_")
+            with open(os.path.join(d, f"{base}_{self.res.label}_동영상_{safe}.gif"), "wb") as f:
+                f.write(gif)
         with open(os.path.join(d, f"{base}_{self.res.label}.txt"), "w", encoding="utf-8") as f:
             f.write(report_text(self.res, self.part_name))
+        try:
+            fr.save_pdf(self.res, os.path.join(d, f"{base}_{self.res.label}.pdf"), self.part_name)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "문서 저장", f"PDF 를 만들지 못했습니다: {e}")
+        try:
+            fr.save_docx(self.res, os.path.join(d, f"{base}_{self.res.label}.docx"), self.part_name)
+        except ImportError:
+            pass                                       # python-docx 가 없으면 PDF 만
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "문서 저장", f"Word 문서를 만들지 못했습니다: {e}")
         QDesktopServices.openUrl(QUrl.fromLocalFile(d))
 
     def closeEvent(self, e):

@@ -4,7 +4,7 @@ import glob
 import os
 import sysconfig
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 SITE = sysconfig.get_paths()["purelib"]
 HERE = os.path.abspath(SPECPATH)
@@ -53,7 +53,7 @@ a = Analysis(
     [os.path.join(HERE, "launcher.py")],
     pathex=[ROOT],
     binaries=binaries,
-    datas=[(os.path.join(ROOT, "hanil_unfold", "icon.ico"), "hanil_unfold"),
+    datas=collect_data_files("docx") + [(os.path.join(ROOT, "hanil_unfold", "icon.ico"), "hanil_unfold"),
            (os.path.join(ROOT, "hanil_unfold", "logo.png"), "hanil_unfold"),
            (os.path.join(ROOT, "hanil_unfold", "logo_white.png"), "hanil_unfold"),
            # OCP 는 시작할 때 vtk.libs 폴더를 DLL 경로에 넣는데, 폴더가 없으면 오류가 난다.
@@ -62,7 +62,7 @@ a = Analysis(
     hiddenimports=(["win32com.client", "pythoncom", "pywintypes"] + collect_submodules("OCP") + collect_submodules("scipy._external")
                    + collect_submodules("scipy.sparse") + collect_submodules("scipy.spatial")
                    + collect_submodules("scipy.ndimage") + collect_submodules("scipy.fft")
-                   + ["ezdxf", "numpy", "numpy.fft", "numpy.linalg", "openpyxl", "PIL"]),
+                   + ["ezdxf", "numpy", "numpy.fft", "numpy.linalg", "openpyxl", "PIL", "docx"] + collect_submodules("docx")),
     runtime_hooks=[os.path.join(HERE, "rthook_dlls.py")],
     excludes=["tkinter", "matplotlib", "vtk", "vtkmodules", "PySide6.QtWebEngineCore", "PySide6.Qt3DCore",
               "PySide6.QtQuick", "PySide6.QtQml", "PySide6.QtMultimedia"],
