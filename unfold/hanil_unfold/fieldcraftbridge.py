@@ -447,6 +447,94 @@ def default_size(bbox, thickness: float) -> float:
     return round(min(20.0, max(1.0, diag / 40.0, (thickness or 1.0) * 1.5)), 1)
 
 
+SOLID_ONLY = ("heat", "thermal", "impact")                  # 쉘로 풀지 않는 종류 (열전도 · 열응력 · 명시적 낙하)
+SHELL_KIND = "tri3"                                          # quad4 는 작은 절곡 R 위에서 뒤틀려 (warped) 풀이가 거부된다
+
+
+def pick_element(bbox, thickness: float, size: float, kind: str = "static") -> str:
+    """자동 고름: 열 · 낙하는 솔리드. 요소가 판 두께의 2.5 배보다 크거나 (사면체가 두께를 못 나눔) 부품이 800 mm 를 넘으면 쉘."""
+    if kind in SOLID_ONLY:
+        return "solid"
+    diag = math.dist(bbox[0], bbox[1]) if bbox else 100.0
+    if thickness and size > 2.5 * thickness:
+        return "shell"
+    if diag > 800.0:
+        return "shell"
+    return "solid"
+
+
+def default_size_for(bbox, thickness: float, element: str) -> float:
+    """쉘은 두께와 무관하게 대각선의 1/80 (3 ~ 40 mm — 삼각 판 요소는 싸서 촘촘히), 솔리드는 default_size."""
+    if element == "shell":
+        diag = math.dist(bbox[0], bbox[1]) if bbox else 100.0
+        return round(min(40.0, max(3.0, diag / 80.0)), 1)
+    return default_size(bbox, thickness)
+
+
+def _face_points(fc, body: str, names: list, known: dict | None = None) -> dict:
+    """면 이름 → 중심점. known (FaceInfo 에서 온 것) 에 없는 것만 FieldCraft 에 묻는다 (중립면을 만들기 전에 불러야 한다)."""
+    pts = dict(known or {})
+    ask = [n for n in names if n not in pts]
+    if ask:
+        err, j, _ = fc.tool("batch", {"commands": [{"command": "geometry.centre", "params": {"geometry": [{"body": body, "face": n}]}} for n in ask]})
+        rs = (j or {}).get("results", []) if not err else []
+        for k, n in enumerate(ask):
+            r = rs[k] if k < len(rs) else {}
+            r = r.get("result", r) if isinstance(r, dict) else {}
+            if r.get("point"):
+                pts[n] = tuple(r["point"])
+    return pts
+
+
+def _midsurface(fc, body: str, thickness: float, names: list, points: dict):
+    """솔리드 → 중립면 (geometry.midsurface). → (중립면 몸체, {솔리드 면 이름: [geometry 항목]}, 두께, 경고).
+
+    벽 (두 면이 마주 보는 판) 의 면은 중립면의 면 `mid:a&b` 로, 판의 얇은 끝 (rim, 절곡 끝 · 플랜지 끝) 은 중립면의 가장자리 (edge) 로 간다
+    — 중심이 가장 가까운 변 (거리 < 두께 × 2 + 1 mm).
+    """
+    args = {"name": "Mid", "body": body}
+    if thickness:
+        args["max_thickness"] = float(thickness) * 1.6 + 0.5
+    m = fc.execute("geometry.midsurface", args, timeout=QUICK_SEC)
+    mid = m["body"]
+    wall = {}
+    for sh in m.get("sheets", []):
+        for f in sh.get("faces", []):
+            wall.setdefault(sh["a"], []).append(f)
+            wall.setdefault(sh["b"], []).append(f)
+    ths = [float(t.get("thickness", 0)) for t in m.get("thicknesses", []) if t.get("thickness")]
+    th = max(ths) if ths else float(thickness or 1.0)
+    warn = []
+    if len(set(round(t, 2) for t in ths)) > 1:
+        warn.append(f"두께가 여러 가지 ({', '.join(f'{t:g}' for t in sorted(set(round(t, 2) for t in ths)))} mm) — 가장 두꺼운 {th:g} mm 로 풀었다")
+    geom = {}
+    rims = [n for n in names if n not in wall]
+    if rims:
+        bd = next((b for b in fc.execute("geometry.bodies") if b.get("name") == mid), {})
+        edges = bd.get("edges", [])
+        cents = []
+        for i in range(0, len(edges), 50):
+            chunk = edges[i:i + 50]
+            err, j, _ = fc.tool("batch", {"commands": [{"command": "geometry.centre", "params": {"geometry": [{"body": mid, "edge": e["name"]}]}}
+                                                        for e in chunk]})
+            rs = (j or {}).get("results", []) if not err else []
+            for k, e in enumerate(chunk):
+                r = rs[k] if k < len(rs) else {}
+                r = r.get("result", r) if isinstance(r, dict) else {}
+                cents.append((e["name"], tuple(r.get("point") or ()), float(e.get("length", 0) or 0)))
+        for n in rims:
+            c = tuple(points.get(n) or ())
+            best = min(((math.dist(c, ec), en) for en, ec, _ in cents if ec and c), default=None)
+            if best and best[0] <= th * 2 + 1.0:
+                geom[n] = [{"body": mid, "edge": best[1]}]
+            else:
+                warn.append(f"면 {n} 은 중립면에 짝이 없어 (벽도 끝도 아님) 빠졌다")
+    for n in names:
+        if n in wall:
+            geom[n] = [{"body": mid, "face": f} for f in wall[n]]
+    return mid, geom, th, warn
+
+
 # ---------------------------------------------------------------- 해석
 
 # ---------------------------------------------------------------- 해석 종류
@@ -524,6 +612,8 @@ class FeaResult:
     warnings: list = field(default_factory=list)
     images: dict = field(default_factory=dict)   # 이름 → PNG bytes
     movies: dict = field(default_factory=dict)   # 이름 → GIF bytes (변형 흔들기 · 모드 진동 · 시간 프레임)
+    element: str = "solid"                        # solid (사면체) | shell (중립면 쉘 quad4)
+    thickness: float = 0.0                        # 쉘 두께 (mm)
     times: dict = field(default_factory=dict)
     version: str = ""
     kind: str = "static"
@@ -581,8 +671,12 @@ def _val(d, key):
 def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0), clamp: list = (), load: list = (),
             size: float, order: str = "quadratic", e_mpa: float = 0.0, nu: float = 0.0, density: float = 0.0,
             yield_mpa: float = 0.0, cli: str = "", progress=None, pictures=True, partial=None,
-            kind: str = "static", opts: dict | None = None, bbox=None, movies=True) -> FeaResult:
+            kind: str = "static", opts: dict | None = None, bbox=None, movies=True, element: str = "auto",
+            thickness: float = 0.0) -> FeaResult:
     """해석 한 번 — kind 로 종류를 고른다 (ANALYSES). clamp · load: FaceInfo 또는 면 이름 목록. force: 하중 벡터 (N, 합력).
+
+    element: "solid" (2 차 사면체 — 작은 부품, 가장 정확), "shell" (중립면 + 쉘 quad4 — 얇고 큰 판금, 수십 배 빠름),
+    "auto" (pick_element 로 고름). 사면체 메시가 한계 (Steiner 점) 로 실패하면 쉘로 다시 한다.
 
     흐름: STEP 열기 → 메시 → 재질 (탄성 · 항복 · 열 · 소성) → 집합 · 단면 · 구속 → 종류별 하중 · 단계 · 풀기 → 수치 (partial) → 그림.
     """
@@ -617,10 +711,45 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0
             bbox = _bbox(fc, body)
         if kind == "impact" and order == "quadratic":
             order = "linear"                                   # 명시적 동해석은 1 차 요소 (2 차는 시간 증분이 너무 작다)
-        say(f"{'2 차' if order == 'quadratic' else '1 차'} 사면체 메시 만드는 중 (크기 {size:g} mm)…")
-        m = fc.execute("mesh.tet.generate", {"body": body, "order": order, "size": float(size)}, timeout=TIMEOUT_SEC)
-        mb = (m.get("bodies") or [{}])[0]
+        if element == "auto":
+            element = pick_element(bbox, thickness, size, kind)
+        if element == "shell" and kind in SOLID_ONLY:
+            element = "solid"
+        warnings = []
+        part_body = body                                     # 결과에 적을 원래 몸체 이름
+        face_geom = None
+        sh_thick = 0.0
+        if element == "solid":
+            say(f"{'2 차' if order == 'quadratic' else '1 차'} 사면체 메시 만드는 중 (크기 {size:g} mm)…")
+            try:
+                m = fc.execute("mesh.tet.generate", {"body": body, "order": order, "size": float(size)}, timeout=TIMEOUT_SEC)
+            except FieldCraftError as e:
+                if "limit reached" not in str(e) and "Steiner" not in str(e) or kind in SOLID_ONLY:
+                    raise FieldCraftError(f"{e}\n\n→ 메시 크기를 키우거나 (지금 {size:g} mm), 얇고 큰 판금이면 [요소] 를 '쉘' 로 바꿔 보세요.") from e
+                warnings.append(f"사면체 메시가 한계에 걸려 (얇은 판에 비해 요소가 너무 큼) 중립면 쉘로 풀었다 — {str(e)[:120]}")
+                element = "shell"
+        if element == "shell":
+            say("중립면 (판 두께의 가운데 면) 만드는 중…")
+            pts = _face_points(fc, body, clamp_names + load_names,
+                               {f.name: f.point for f in list(clamp) + list(load) if isinstance(f, FaceInfo)})
+            mid_body, face_geom, sh_thick, mid_warn = _midsurface(fc, body, thickness, clamp_names + load_names, pts)
+            warnings += mid_warn
+            say(f"쉘 (tri3) 메시 만드는 중 (크기 {size:g} mm)…")
+            m = fc.execute("mesh.shell", {"size": float(size), "kind": SHELL_KIND, "body": mid_body}, timeout=TIMEOUT_SEC)
+            mb = {"nodes": m.get("nodes", 0), "elements": m.get("elements", 0)}
+            body = mid_body
+            order = "linear"
+        else:
+            mb = (m.get("bodies") or [{}])[0]
         times["mesh"] = time.time() - t
+
+        def gitems(names):
+            if face_geom is None:
+                return [{"body": body, "face": n} for n in names]
+            out = []
+            for n in names:
+                out += face_geom.get(n, [])
+            return out
         t = time.time()
         fc.execute("model.material.create", {"name": material, "elastic": {"type": "isotropic", "young": e_mpa, "poisson": nu},
                                              "density": density,
@@ -636,10 +765,14 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0
                 "type": "bilinear", "yield_stress": float(yield_mpa), "hardening_modulus": hard, "hardening": "isotropic"}})
         fc.execute("model.set.create", {"name": "All", "geometry": [{"body": body}]})
         if clamp_names:
-            fc.execute("model.set.create", {"name": "Clamp", "geometry": [{"body": body, "face": n} for n in clamp_names]})
+            fc.execute("model.set.create", {"name": "Clamp", "geometry": gitems(clamp_names)})
         if load_names:
-            fc.execute("model.set.create", {"name": "Load", "geometry": [{"body": body, "face": n} for n in load_names]})
-        fc.execute("model.section.create", {"name": "Solid", "set": "All", "material": material, "kind": {"type": "solid"}})
+            fc.execute("model.set.create", {"name": "Load", "geometry": gitems(load_names)})
+        if element == "shell":
+            fc.execute("model.section.create", {"name": "Shell", "set": "All", "material": material,
+                                                "kind": {"type": "shell", "thickness": float(sh_thick)}})
+        else:
+            fc.execute("model.section.create", {"name": "Solid", "set": "All", "material": material, "kind": {"type": "solid"}})
         bcs, loads = [], []
         if clamp_names and kind != "heat":
             fc.execute("model.boundary_condition.create", {"name": "Fix", "type": "fixed", "target": {"set": "Clamp"}})
@@ -657,9 +790,10 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0
                                              "film": float(o["film"]) * 1e-3, "sink": float(o["t_amb"])})
             loads.append("Cool")
 
-        res = FeaResult(body, int(mb.get("nodes", 0)), int(mb.get("elements", 0)), size, order, material, e_mpa, yield_mpa,
+        res = FeaResult(part_body, int(mb.get("nodes", 0)), int(mb.get("elements", 0)), size, order, material, e_mpa, yield_mpa,
                         tuple(force), clamp_names, load_names, times=times, version=str(fc.server.get("version", "")),
-                        kind=kind, opts=o)
+                        kind=kind, opts=o, element=element, thickness=float(sh_thick))
+        res.warnings += warnings
         try:
             q = (mb.get("quality") or {}).get("mesh") or {}
             res.min_jacobian = float(q.get("min_scaled_jacobian", 0.0))

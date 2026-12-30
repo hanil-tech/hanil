@@ -119,11 +119,19 @@ class FeaDialog(QDialog):
             self.direction.addItem(label)
         form.addRow("방향", self.direction)
         self.size = QDoubleSpinBox()
-        self.size.setRange(0.3, 50.0)
+        self.size.setRange(0.3, 100.0)
         self.size.setDecimals(1)
         self.size.setSuffix(" mm")
         self.size.setToolTip("사면체 요소 크기 — 작을수록 정확하지만 오래 걸린다 (두께의 1 ~ 2 배 권장)")
         form.addRow("메시 크기", self.size)
+        self.element = QComboBox()
+        self.element.addItem("자동 — 작은 부품은 솔리드, 얇고 큰 판금은 쉘", "auto")
+        self.element.addItem("솔리드 — 사면체 (두께를 요소로 나눔, 가장 정확, 작은 부품)", "solid")
+        self.element.addItem("쉘 — 중립면 + 판 요소 (얇고 큰 판금, 수십 배 빠름)", "shell")
+        self.element.setToolTip("쉘: 판 두께의 가운데 면을 만들어 삼각 판 요소 (tri3) 로 푼다 — 1 m 넘는 패널 · 두께에 비해 큰 부품에 적합. "
+                                "열전도 · 열응력 · 낙하 충격은 늘 솔리드. 사면체 메시가 한계에 걸리면 쉘로 자동 전환.")
+        self.element.currentIndexChanged.connect(self._element_changed)
+        form.addRow("모델", self.element)
         self.order = QComboBox()
         self.order.addItems(["2 차 (tet10, 권장 — 굽힘에 정확)", "1 차 (tet4, 빠른 어림)"])
         form.addRow("요소", self.order)
@@ -418,7 +426,7 @@ class FeaDialog(QDialog):
 
     def _inspected(self, r):
         self.body, self.faces, self.bbox = r
-        self.size.setValue(fb.default_size(self.bbox, self.thickness))
+        self._element_changed()
         for lst in (self.load_list, self.clamp_list):
             lst.clear()
             for f in self.faces:
@@ -438,6 +446,18 @@ class FeaDialog(QDialog):
             for i in range(lst.count()):
                 it = lst.item(i)
                 it.setSelected(it.data(Qt.UserRole) in names)
+
+    def _element_changed(self):
+        """모델 (자동 · 솔리드 · 쉘) 에 맞는 메시 크기 어림과 요소 차수 칸."""
+        if not self.bbox:
+            return
+        el = self.element.currentData()
+        if el == "auto":
+            el = fb.pick_element(self.bbox, self.thickness, fb.default_size(self.bbox, self.thickness), self.kind.currentData() or "static")
+        self.size.setValue(fb.default_size_for(self.bbox, self.thickness, el))
+        self.order.setEnabled(el != "shell")
+        self.size.setToolTip("쉘 요소 크기 — 판 위의 삼각 요소 한 변 (대각선의 1/80 어림)" if el == "shell"
+                             else "사면체 요소 크기 — 작을수록 정확하지만 오래 걸린다 (두께의 1 ~ 2 배 권장)")
 
     def _picked(self, lst):
         return [it.data(Qt.UserRole) for it in lst.selectedItems()]
@@ -477,7 +497,7 @@ class FeaDialog(QDialog):
         opts["thickness"] = self.thickness
         kw = dict(material=self.mat.currentData(), force=force, clamp=clamp, load=load, size=self.size.value(),
                   order="quadratic" if self.order.currentIndex() == 0 else "linear", cli=self.cli, kind=key, opts=opts,
-                  bbox=self.bbox)
+                  bbox=self.bbox, element=self.element.currentData(), thickness=self.thickness)
         step, body = self.step, self.body
         self.run_btn.setEnabled(False)
         self.verdict.setStyleSheet("")

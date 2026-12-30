@@ -37,7 +37,9 @@ def result_rows(res: fb.FeaResult) -> list:
         ["재질", f"{res.material}", f"E {res.e_mpa / 1000:,.0f} GPa · 항복 {res.yield_mpa:,.0f} MPa"],
         ["면", f"{'뜨거운' if res.kind in ('heat', 'thermal') else '하중'} {len(res.load)} 개 · 구속 {len(res.clamp)} 개",
          ", ".join(res.load[:4]) + (" …" if len(res.load) > 4 else "")],
-        ["메시", f"{res.elements:,} 요소 · {res.nodes:,} 절점", f"{res.size:g} mm · {'2 차 tet10' if res.order == 'quadratic' else '1 차 tet4'}"
+        ["메시", f"{res.elements:,} 요소 · {res.nodes:,} 절점",
+         f"{res.size:g} mm · " + (f"쉘 tri3 (중립면, 두께 {res.thickness:g} mm)" if res.element == "shell" else
+                                 ('2 차 tet10' if res.order == 'quadratic' else '1 차 tet4'))
          + (f" · 최소 야코비 {res.min_jacobian:.2f}" if res.min_jacobian else "")],
         ["시간", " · ".join(f"{k} {v:.0f} s" for k, v in res.times.items()), ""],
     ]

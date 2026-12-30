@@ -283,3 +283,15 @@ def test_gif_from_pngs_and_store_movies(tmp_path, monkeypatch):
     p = fr.store_save(a, "쟁반", 1.6)
     r2, *_ = fr.store_load(p)
     assert r2.movies["변형 흔들기 (응력)"] == gif
+
+
+def test_pick_element_and_sizes():
+    """자동 고름: 작은 부품 솔리드, 두께에 비해 큰 요소 · 큰 부품은 쉘, 열 · 낙하는 늘 솔리드."""
+    small = ((0, 0, 0), (100, 80, 30))
+    big = ((0, 0, 0), (3000, 390, 50))
+    assert fb.pick_element(small, 1.6, 3.6) == "solid"
+    assert fb.pick_element(small, 1.6, 20.0) == "shell"
+    assert fb.pick_element(big, 1.6, 20.0) == "shell"
+    assert fb.pick_element(big, 1.6, 20.0, "heat") == "solid" and fb.pick_element(big, 1.6, 20.0, "impact") == "solid"
+    assert fb.default_size_for(big, 1.6, "shell") == 37.8 and fb.default_size_for(small, 1.6, "shell") == 3.0
+    assert fb.default_size_for(small, 1.6, "solid") == fb.default_size(small, 1.6)
