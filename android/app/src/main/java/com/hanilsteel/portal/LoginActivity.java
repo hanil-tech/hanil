@@ -133,6 +133,7 @@ public class LoginActivity extends BaseActivity {
 
     void bio() {
         say("");
+        bioRetried = false;
         //  방금 잠금 덮개에서 지문으로 확인했으면 다시 묻지 않는다
         if (BioLock.recent()) {
             try {
@@ -188,9 +189,39 @@ public class LoginActivity extends BaseActivity {
             if (bioBtn != null) bioBtn.setEnabled(true);
             go.setEnabled(true);
             go.setText("로그인");
-            say(e.getMessage());
+            //  지문 로그인 중 연결이 잠깐 끊긴 것 — 한 번 저절로 다시
+            if (viaBio && retryBio()) return true;
+            say(e.getMessage() + (viaBio ? "\n잠시 뒤 「🔐 지문 · 화면 잠금으로 로그인」을 다시 눌러 주세요." : ""));
             return true;
         });
+    }
+
+    boolean bioRetried;
+
+    /** 지문 로그인이 잠깐 안 됐을 때 — 2초 뒤 한 번만 같은 정보로 다시 */
+    boolean retryBio() {
+        if (bioRetried || pendId == null || pendPw == null || pendPw.isEmpty()) return false;
+        bioRetried = true;
+        final String u = pendId, p = pendPw;
+        say("포털이 잠깐 답하지 않아 다시 해 보는 중…");
+        go.setEnabled(false);
+        if (bioBtn != null) bioBtn.setEnabled(false);
+        go.postDelayed(() -> {
+            if (isFinishing()) return;
+            viaBio = true;
+            login(u, p, true);
+        }, 2000);
+        return true;
+    }
+
+    /** 포털이 「비밀번호가 틀렸다」고 한 것인가(이때만 잠가 둔 정보를 지운다) */
+    static boolean wrongPw(String r) {
+        return r != null && (r.contains("비밀번호가 올바르지") || r.contains("비밀번호가 맞지") || r.contains("비밀번호가 틀"));
+    }
+
+    /** 잠깐 안 된 것인가(포털 오류 · 응답 없음) — 다시 해 볼 만한 것 */
+    static boolean passing(String r) {
+        return r != null && (r.startsWith("로그인하지 못했습니다 (5") || r.contains("연결") || r.contains("시간"));
     }
 
     /** 로그인이 끝까지 됐을 때 — 지문 로그인용으로 잠가 두거나(체크) 지운다 */
@@ -244,12 +275,22 @@ public class LoginActivity extends BaseActivity {
             startActivity(new Intent(this, WebActivity.class).putExtra("embed", true).putExtra("path", r.substring(4)));
             ok();
         } else {
+            /*  🐞 2026-12-30 사용자 「지문 로그인할 때 가끔씩 로그인이 안 되고 지문 로그인 하라고 나와」
+             *   ⚠⚠ 예전엔 지문 로그인이 **어떤 까닭으로든** 실패하면 「비밀번호가 바뀌었다」고 보고 잠가 둔 정보를 지웠다 —
+             *     포털이 잠깐 안 받거나(500 · 502), 시도가 많아 잠시 잠기거나, 접속 위치 · 시간 제한, NAS 확인이 늦어도.
+             *     지워지면 지문 단추가 사라지고 첫 화면에 「지문 로그인 켜기」가 다시 떴다(가끔씩 그랬던 까닭).
+             *   ⭐ 포털이 **비밀번호가 틀렸다**고 할 때만 지운다. 잠깐 안 된 것은 한 번 저절로 다시 해 보고, 그래도 안 되면 까닭을 보이고 지문 단추를 그대로 둔다. */
             if (viaBio) {
-                //  저장한 비밀번호로 안 된다 = 비밀번호가 바뀌었다 → 지우고 새로 받는다
-                BioLogin.off(this);
-                viaBio = false;
-                if (bioBtn != null) bioBtn.setVisibility(View.GONE);
-                r = "비밀번호가 바뀐 것 같습니다 — 새 비밀번호로 한 번 로그인해 주세요.\n(" + r + ")";
+                if (wrongPw(r)) {
+                    BioLogin.off(this);
+                    viaBio = false;
+                    if (bioBtn != null) bioBtn.setVisibility(View.GONE);
+                    r = "비밀번호가 바뀐 것 같습니다 — 새 비밀번호로 한 번 로그인해 주세요.\n(" + r + ")";
+                } else if (passing(r) && retryBio()) {
+                    return;
+                } else {
+                    r = "지문 로그인이 이번에는 안 됐습니다 — " + r + "\n잠시 뒤 「🔐 지문 · 화면 잠금으로 로그인」을 다시 눌러 주세요.";
+                }
             }
             say(r);
             pw.setText("");
