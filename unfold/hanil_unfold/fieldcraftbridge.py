@@ -487,6 +487,35 @@ def pick_element(bbox, thickness: float, size: float, kind: str = "static") -> s
     return "solid"
 
 
+def grid_surface_help(msg: str) -> str:
+    """격자 (finite cell) 풀이가 '표면이 솔리드를 못 닫는다' 고 거절했을 때 — 어디가 문제인지와 고치는 법을 한국어로.
+    FieldCraft 는 부품 표면이 닫힌 한 겹이어야 셀 안팎을 가른다: 모서리 하나에 면 4 장 (두 몸체가 면·선으로 겹치거나 맞닿음),
+    꼭짓점에서 떨어진 두 겹이 만남 (바 끝이 점으로만 닿음) 이면 못 푼다."""
+    import re as _re
+    spots = _re.findall(r"at \(([-\d.]+), ([-\d.]+), ([-\d.]+)\) mm", msg)
+    m = _re.search(r"(\d+) defects", msg)
+    n = m.group(1) if m else "여러"
+    where = ""
+    if spots:
+        pts = [f"({float(x):g}, {float(y):g}, {float(z):g})" for x, y, z in spots[:3]]
+        where = "\n문제 자리 (mm, 처음 몇 곳): " + " · ".join(pts) + ("  …" if len(spots) > 3 else "")
+    why = []
+    if "shared by 4" in msg or "shared by 3" in msg:
+        why.append("모서리 하나에 면이 3 ~ 4 장 붙어 있음 — 부품 둘이 면끼리 포개지거나 (예: 바가 윗판을 뚫고 지나가며 옆면이 윗판 구멍 벽과 겹침) 선으로만 맞닿음")
+    if "separate sheets" in msg or "vertex joins" in msg:
+        why.append("꼭짓점 하나에서 떨어진 두 겹이 만남 — 바 끝이 다른 바에 점으로만 닿음 (갈매기바 끝 등)")
+    if not why:
+        why.append("부품 표면이 닫힌 한 겹이 아님 — 몸체가 겹치거나 점 · 선으로만 닿음")
+    return (f"격자 (finite cell) 풀이가 이 부품을 못 받음: 표면이 솔리드를 닫지 못함 (결함 {n} 곳).{where}\n"
+            f"원인: {' / '.join(why)}.\n\n"
+            "→ 고치는 법 (CAD 에서, 셋 중 하나):\n"
+            "  1) 겹치는 부품을 하나로 합치기 (Boolean 합집합) 한 뒤 STEP 으로 다시 내보내기\n"
+            "  2) 점 · 선으로만 닿는 부품은 0.5 ~ 1 mm 겹치게 늘리거나, 맞닿는 자리에서 0.5 mm 띄우기\n"
+            "  3) 윗판 · 덮개판을 뚫고 지나가는 바는 그 판 아래에서 끊기 (판 두께만큼 짧게)\n"
+            "그 뒤 [해석] 을 다시 실행. 부품 하나만 고르려면 [모델] 을 '솔리드' 로 바꾸고 메시를 키워 보는 방법도 있다.\n\n"
+            f"FieldCraft 원문: {msg[:400]}")
+
+
 def default_size_for(bbox, thickness: float, element: str) -> float:
     """쉘은 두께와 무관하게 대각선의 1/80 (3 ~ 40 mm — 삼각 판 요소는 싸서 촘촘히), 솔리드는 default_size."""
     diag = math.dist(bbox[0], bbox[1]) if bbox else 100.0
@@ -955,6 +984,8 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0
                                                          "max_factor_entries": 1000000000}, timeout=TIMEOUT_SEC)
                     break
                 except FieldCraftError as e:
+                    if "cannot bound a solid" in str(e) or "invalid boundary surface" in str(e):
+                        raise FieldCraftError(grid_surface_help(str(e))) from e
                     if "limit reached" not in str(e) or attempt == 3:
                         raise
                     res.warnings.append(f"셀 {size:g} mm 는 한계 초과 — 셀을 키움")

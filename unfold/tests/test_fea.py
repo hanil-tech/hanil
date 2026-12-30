@@ -305,3 +305,15 @@ def test_suggest_grating_cover_top_plate_is_load():
     clamp, load = fb.suggest([top] + ribs + sides, ((0, 0, 0), (995, 390, 50)))
     # 테두리 (8 % = 80 mm 안) 리브 밑면만 받친다: x=50 과 x=410 중 50 만 → 끝 리브
     assert [f.name for f in clamp] == ["F1:face:0"] and load == [top]
+
+
+def test_grid_surface_help_explains_defects_in_korean():
+    from hanil_unfold.fieldcraftbridge import grid_surface_help
+    msg = ("solve.static.grid: body `x`: its surface cannot bound a solid: invalid boundary surface: 48 defects; "
+           "edge 6038–6039 at (147.3, 233.615, 43.4) mm is shared by 4 triangles; edge 6064–6080 at (147.3, 185.462, 43.4) mm is shared by 4 triangles")
+    out = grid_surface_help(msg)
+    assert "결함 48 곳" in out and "(147.3, 233.615, 43.4)" in out
+    assert "면이 3 ~ 4 장" in out and "고치는 법" in out and "Boolean" in out
+    assert "FieldCraft 원문" in out
+    out2 = grid_surface_help("its surface cannot bound a solid: invalid boundary surface: 2 defects; vertex 12 at (1, 2, 3) mm joins separate sheets")
+    assert "점으로만 닿음" in out2
