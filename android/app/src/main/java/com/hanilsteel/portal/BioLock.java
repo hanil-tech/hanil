@@ -172,10 +172,22 @@ final class BioLock {
         for (Runnable r : todo) top.post(r);
     }
 
+    //  🐞 2026-12-30 — 지문 창이 떠 있는 동안 화면이 바뀌면(밝기/어두운 화면 전환 · 앱 전환으로 화면이 다시 만들어짐)
+    //   지문 창이 대답 없이 사라져 prompting 이 true 로 남았다 → 「지문으로 열기」를 눌러도 아무 일이 없었다.
+    //   ⭐ 지문 창을 띄운 화면이 바뀌었거나 40초가 지났으면 묻는 중이 아닌 것으로 본다.
+    static java.lang.ref.WeakReference<FragmentActivity> promptOwner;
+    static long promptAt;
+
     static void ask(FragmentActivity a, ViewGroup top) {
+        if (prompting) {
+            FragmentActivity o = promptOwner == null ? null : promptOwner.get();
+            if (o != a || o.isFinishing() || o.isDestroyed() || SystemClock.elapsedRealtime() - promptAt > 40_000) prompting = false;
+        }
         if (prompting || unlocked || a.isFinishing()) return;
         if (!a.getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return;
         prompting = true;
+        promptOwner = new java.lang.ref.WeakReference<>(a);
+        promptAt = SystemClock.elapsedRealtime();
         say(top, "");
         try {
             BiometricPrompt.PromptInfo info = new BiometricPrompt.PromptInfo.Builder()
