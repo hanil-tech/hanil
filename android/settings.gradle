@@ -1,0 +1,20 @@
+pluginManagement {
+    repositories {
+        google()
+        // Maven Central 이 「429 너무 많은 요청」을 줄 때가 있어 Google 의 같은 사본을 먼저 본다
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        // Maven Central 이 「429 너무 많은 요청」을 줄 때가 있어 Google 의 같은 사본을 먼저 본다
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
+        mavenCentral()
+    }
+}
+rootProject.name = "HanilPortal"
+include ':app'

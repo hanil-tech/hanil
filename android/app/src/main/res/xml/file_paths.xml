@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="camera" path="camera/" />
+    <cache-path name="update" path="update/" />
+    <!-- v2: 메일 첨부·도면 파일을 받아 폰의 다른 앱으로 열 때 -->
+    <cache-path name="files" path="files/" />
+</paths>

@@ -1,0 +1,20 @@
+{
+  "name": "hanil-pdf-reader",
+  "version": "1.7.0",
+  "updateNotes": "PDF 편집: 원래 그림 옮기기·크기·지우기·복사(홈 → 개체 편집), 복사한 글 붙여넣기, 오른쪽 단추 메뉴.",
+  "description": "한일 PDF 리더 — 설치 없이 브라우저에서 PDF 보기 + 여러 문서·폴더 검색",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@kfonts/nanum-gothic": "0.2.0",
+    "@pdf-lib/fontkit": "1.1.1",
+    "node-forge": "1.3.1",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "4.10.38"
+  },
+  "private": true,
+  "devDependencies": {
+    "esbuild": "0.24.0"
+  }
+}

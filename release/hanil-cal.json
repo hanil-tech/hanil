@@ -1,0 +1,7 @@
+{
+ "version": "1.7.1",
+ "file": "hanil-cal-v1.7.1.exe",
+ "size": 7744512,
+ "sha256": "b28f2fb52b77e13fdcea5b9ff037aadd66d2c6f1e891d61bdcec6b804771862d",
+ "notes": "자동 로그인 없앰 — 켤 때마다 로그인, 저장된 비밀번호·세션 삭제"
+}
