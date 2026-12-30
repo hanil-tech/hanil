@@ -448,6 +448,7 @@ def default_size(bbox, thickness: float) -> float:
 
 
 SOLID_ONLY = ("heat", "thermal", "impact")                  # 쉘로 풀지 않는 종류 (열전도 · 열응력 · 명시적 낙하)
+MID_SEC = 420                                                # 중립면 시간 제한 — 넘으면 사면체 (한계 올림) 로
 SHELL_KIND = "tri3"                                          # quad4 는 작은 절곡 R 위에서 뒤틀려 (warped) 풀이가 거부된다
 
 
@@ -495,8 +496,26 @@ def _midsurface(fc, body: str, thickness: float, names: list, points: dict):
     args = {"name": "Mid", "body": body}
     if thickness:
         args["max_thickness"] = float(thickness) * 1.6 + 0.5
-    m = fc.execute("geometry.midsurface", args, timeout=QUICK_SEC)
+    warn = []
+    try:                                                   # 먼저 벽 목록만 (빠름) — 또렷한 벽만 넘겨 결정이 필요한 벽에서 멈추지 않게
+        prop = fc.execute("geometry.midsurface.propose", dict(body=body, **({"max_thickness": args["max_thickness"]} if thickness else {})),
+                          timeout=QUICK_SEC)
+        clear = [{"a": w["a"], "b": w["b"]} for w in prop.get("walls", []) if w.get("clear")]
+        unclear = [w for w in prop.get("walls", []) if not w.get("clear")]
+        if clear and len(clear) < len(prop.get("walls", [])):
+            args["walls"] = clear
+            warn.append(f"결정이 필요한 벽 {len(unclear)} 개는 빼고 또렷한 벽 {len(clear)} 개로 중립면을 만들었다")
+        if not thickness and prop.get("max_thickness"):
+            args["max_thickness"] = float(prop["max_thickness"])
+    except FieldCraftError as e:
+        _log(f"midsurface.propose: {e}")
+    m = fc.execute("geometry.midsurface", args, timeout=MID_SEC)
     mid = m["body"]
+    unc = m.get("uncovered") or []
+    n_sheets = len(m.get("sheets") or [])
+    if unc and (len(unc) > 2 * max(n_sheets, 1) or len(unc) > 12):
+        fc.execute("geometry.midsurface.delete", {"name": "Mid"})
+        raise FieldCraftError(f"중립면이 부품을 다 덮지 못함 — 벽 {n_sheets} 개를 만들었지만 면 {len(unc)} 개가 벽이 아님 (복잡한 곡면 · 두께가 다른 곳)")
     wall = {}
     for sh in m.get("sheets", []):
         for f in sh.get("faces", []):
@@ -504,7 +523,6 @@ def _midsurface(fc, body: str, thickness: float, names: list, points: dict):
             wall.setdefault(sh["b"], []).append(f)
     ths = [float(t.get("thickness", 0)) for t in m.get("thicknesses", []) if t.get("thickness")]
     th = max(ths) if ths else float(thickness or 1.0)
-    warn = []
     if len(set(round(t, 2) for t in ths)) > 1:
         warn.append(f"두께가 여러 가지 ({', '.join(f'{t:g}' for t in sorted(set(round(t, 2) for t in ths)))} mm) — 가장 두꺼운 {th:g} mm 로 풀었다")
     geom = {}
@@ -732,13 +750,26 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0
             say("중립면 (판 두께의 가운데 면) 만드는 중…")
             pts = _face_points(fc, body, clamp_names + load_names,
                                {f.name: f.point for f in list(clamp) + list(load) if isinstance(f, FaceInfo)})
-            mid_body, face_geom, sh_thick, mid_warn = _midsurface(fc, body, thickness, clamp_names + load_names, pts)
-            warnings += mid_warn
-            say(f"쉘 (tri3) 메시 만드는 중 (크기 {size:g} mm)…")
-            m = fc.execute("mesh.shell", {"size": float(size), "kind": SHELL_KIND, "body": mid_body}, timeout=TIMEOUT_SEC)
-            mb = {"nodes": m.get("nodes", 0), "elements": m.get("elements", 0)}
-            body = mid_body
-            order = "linear"
+            try:
+                mid_body, face_geom, sh_thick, mid_warn = _midsurface(fc, body, thickness, clamp_names + load_names, pts)
+            except FieldCraftError as e:
+                # 중립면이 안 되는 부품 (벽 짝이 안 맞음 · 시간 초과) → 사면체로, 다만 한계를 올리고 테셀레이션을 거칠게
+                warnings.append(f"중립면을 만들지 못해 사면체로 풀었다 (한계 올림) — {str(e)[:160]}")
+                face_geom = None
+                element = "solid"
+                size = max(float(size), default_size(bbox, thickness))      # 쉘용 잔 크기 그대로면 사면체가 너무 많다
+                say(f"중립면 실패 → {'2 차' if order == 'quadratic' else '1 차'} 사면체 메시 (한계 올림, 크기 {size:g} mm)…")
+                m = fc.execute("mesh.tet.generate", {"body": body, "order": order, "size": float(size), "max_steiner": 2000000,
+                                                     "tolerance": max(0.05, float(size) / 10.0), "curvature_angle": 45},
+                               timeout=TIMEOUT_SEC)
+                mb = (m.get("bodies") or [{}])[0]
+            else:
+                warnings += mid_warn
+                say(f"쉘 (tri3) 메시 만드는 중 (크기 {size:g} mm)…")
+                m = fc.execute("mesh.shell", {"size": float(size), "kind": SHELL_KIND, "body": mid_body}, timeout=TIMEOUT_SEC)
+                mb = {"nodes": m.get("nodes", 0), "elements": m.get("elements", 0)}
+                body = mid_body
+                order = "linear"
         else:
             mb = (m.get("bodies") or [{}])[0]
         times["mesh"] = time.time() - t
@@ -764,10 +795,14 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0
             fc.execute("model.material.plasticity", {"name": material, "plastic": {
                 "type": "bilinear", "yield_stress": float(yield_mpa), "hardening_modulus": hard, "hardening": "isotropic"}})
         fc.execute("model.set.create", {"name": "All", "geometry": [{"body": body}]})
-        if clamp_names:
-            fc.execute("model.set.create", {"name": "Clamp", "geometry": gitems(clamp_names)})
-        if load_names:
-            fc.execute("model.set.create", {"name": "Load", "geometry": gitems(load_names)})
+        for set_name, names in (("Clamp", clamp_names), ("Load", load_names)):
+            if not names:
+                continue
+            g = gitems(names)
+            if not g:
+                raise FieldCraftError(f"{'구속' if set_name == 'Clamp' else '하중'} 면 ({', '.join(names[:4])}) 이 중립면에 옮겨지지 않았습니다 "
+                                      "(벽도 판 끝도 아닌 면) — [모델] 을 '솔리드' 로 바꾸거나 다른 면을 고르세요.")
+            fc.execute("model.set.create", {"name": set_name, "geometry": g})
         if element == "shell":
             fc.execute("model.section.create", {"name": "Shell", "set": "All", "material": material,
                                                 "kind": {"type": "shell", "thickness": float(sh_thick)}})
