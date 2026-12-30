@@ -447,7 +447,9 @@ def default_size(bbox, thickness: float) -> float:
     return round(min(20.0, max(1.0, diag / 40.0, (thickness or 1.0) * 1.5)), 1)
 
 
+MIDSURFACE_MAX_FACES = 300                                   # 이보다 면이 많으면 FieldCraft 중립면이 10 분 넘게 걸린다 (1,454 면 부품에서 확인)
 SOLID_ONLY = ("heat", "thermal", "impact")                  # 쉘로 풀지 않는 종류 (열전도 · 열응력 · 명시적 낙하)
+PROPOSE_SEC = 120                                            # 벽 목록 묻기 — 이것도 넘기면 중립면은 가망이 없다
 MID_SEC = 420                                                # 중립면 시간 제한 — 넘으면 사면체 (한계 올림) 로
 SHELL_KIND = "tri3"                                          # quad4 는 작은 절곡 R 위에서 뒤틀려 (warped) 풀이가 거부된다
 
@@ -499,7 +501,7 @@ def _midsurface(fc, body: str, thickness: float, names: list, points: dict):
     warn = []
     try:                                                   # 먼저 벽 목록만 (빠름) — 또렷한 벽만 넘겨 결정이 필요한 벽에서 멈추지 않게
         prop = fc.execute("geometry.midsurface.propose", dict(body=body, **({"max_thickness": args["max_thickness"]} if thickness else {})),
-                          timeout=QUICK_SEC)
+                          timeout=PROPOSE_SEC)
         clear = [{"a": w["a"], "b": w["b"]} for w in prop.get("walls", []) if w.get("clear")]
         unclear = [w for w in prop.get("walls", []) if not w.get("clear")]
         if clear and len(clear) < len(prop.get("walls", [])):
@@ -508,6 +510,8 @@ def _midsurface(fc, body: str, thickness: float, names: list, points: dict):
         if not thickness and prop.get("max_thickness"):
             args["max_thickness"] = float(prop["max_thickness"])
     except FieldCraftError as e:
+        if "응답하지 않았습니다" in str(e):
+            raise FieldCraftError("벽 목록을 묻는 데만 2 분이 넘음 (면이 너무 많은 부품)") from e
         _log(f"midsurface.propose: {e}")
     m = fc.execute("geometry.midsurface", args, timeout=MID_SEC)
     mid = m["body"]
@@ -630,7 +634,7 @@ class FeaResult:
     warnings: list = field(default_factory=list)
     images: dict = field(default_factory=dict)   # 이름 → PNG bytes
     movies: dict = field(default_factory=dict)   # 이름 → GIF bytes (변형 흔들기 · 모드 진동 · 시간 프레임)
-    element: str = "solid"                        # solid (사면체) | shell (중립면 쉘 quad4)
+    element: str = "solid"                        # solid (사면체) | shell (중립면 쉘 tri3) | grid (격자 finite cell, 메시 없이)
     thickness: float = 0.0                        # 쉘 두께 (mm)
     times: dict = field(default_factory=dict)
     version: str = ""
@@ -727,6 +731,11 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0
         fc.execute("geometry.open", {"path": os.path.abspath(step_path), "model": "new"})
         if bbox is None:
             bbox = _bbox(fc, body)
+        n_body_faces = 0
+        try:
+            n_body_faces = len(next((b.get("faces", []) for b in fc.execute("geometry.bodies") if b.get("name") == body), []))
+        except FieldCraftError:
+            pass
         if kind == "impact" and order == "quadratic":
             order = "linear"                                   # 명시적 동해석은 1 차 요소 (2 차는 시간 증분이 너무 작다)
         if element == "auto":
@@ -746,7 +755,24 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0
                     raise FieldCraftError(f"{e}\n\n→ 메시 크기를 키우거나 (지금 {size:g} mm), 얇고 큰 판금이면 [요소] 를 '쉘' 로 바꿔 보세요.") from e
                 warnings.append(f"사면체 메시가 한계에 걸려 (얇은 판에 비해 요소가 너무 큼) 중립면 쉘로 풀었다 — {str(e)[:120]}")
                 element = "shell"
-        if element == "shell":
+        if element in ("shell", "grid") and n_body_faces > MIDSURFACE_MAX_FACES and kind == "static" or element == "grid":
+            # 격자 (finite cell): 체적 메시 없이 부품 표면을 격자 셀에 묻어 푼다 — 슬롯 · 리브가 많아 사면체 · 중립면이 안 되는 부품 (정적만)
+            if element != "grid":
+                warnings.append(f"면이 {n_body_faces:,} 개로 많아 (슬롯 · 리브가 많은 부품) 중립면 · 사면체 대신 격자 (finite cell) 로 풀었다")
+            element = "grid"
+            diag0 = math.dist(bbox[0], bbox[1]) if bbox else 100.0
+            size = max(8.0, float(size), round(diag0 / 70.0, 1))   # 995 × 390 덮개에서 셀 13.4 는 강성 한계 초과, 15 는 2 분
+            mb = {}
+        elif element == "shell" and n_body_faces > MIDSURFACE_MAX_FACES:
+            warnings.append(f"면이 {n_body_faces:,} 개로 많아 (슬롯 · 리브가 많은 부품) 중립면을 건너뛰고 사면체 (한계 올림) 로 풀었다 — 오래 걸린다")
+            element = "solid"
+            order = "linear"                                 # 수십만 요소 — 2 차면 절점이 네 배라 풀기가 너무 무겁다
+            size = max(float(size), default_size(bbox, thickness))
+            say(f"1 차 사면체 메시 (한계 올림, 크기 {size:g} mm — 면이 많아 몇 분 걸림)…")
+            m = fc.execute("mesh.tet.generate", {"body": body, "order": order, "size": float(size), "max_steiner": 2000000,
+                                                 "tolerance": max(0.05, float(size) / 10.0), "curvature_angle": 45}, timeout=TIMEOUT_SEC)
+            mb = (m.get("bodies") or [{}])[0]
+        elif element == "shell":
             say("중립면 (판 두께의 가운데 면) 만드는 중…")
             pts = _face_points(fc, body, clamp_names + load_names,
                                {f.name: f.point for f in list(clamp) + list(load) if isinstance(f, FaceInfo)})
@@ -757,8 +783,9 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0
                 warnings.append(f"중립면을 만들지 못해 사면체로 풀었다 (한계 올림) — {str(e)[:160]}")
                 face_geom = None
                 element = "solid"
+                order = "linear"
                 size = max(float(size), default_size(bbox, thickness))      # 쉘용 잔 크기 그대로면 사면체가 너무 많다
-                say(f"중립면 실패 → {'2 차' if order == 'quadratic' else '1 차'} 사면체 메시 (한계 올림, 크기 {size:g} mm)…")
+                say(f"중립면 실패 → 1 차 사면체 메시 (한계 올림, 크기 {size:g} mm)…")
                 m = fc.execute("mesh.tet.generate", {"body": body, "order": order, "size": float(size), "max_steiner": 2000000,
                                                      "tolerance": max(0.05, float(size) / 10.0), "curvature_angle": 45},
                                timeout=TIMEOUT_SEC)
@@ -889,7 +916,41 @@ def analyze(step_path: str, body: str, *, material: str, force: tuple = (0, 0, 0
             return out
 
         # ---------------- 종류별
-        if kind == "static":
+        if kind == "static" and element == "grid":
+            make_step("Static", {"type": "static"})
+            for attempt in range(4):
+                say(f"격자 (finite cell) 정적 해석 푸는 중 — 셀 {size:g} mm · 2 차 (메시 없이, 몇 분)…")
+                try:
+                    s = fc.execute("solve.static.grid", {"step": "Static", "body": body, "cell_size": float(size), "degree": 2, "refine": 1,
+                                                         "max_factor_entries": 1000000000}, timeout=TIMEOUT_SEC)
+                    break
+                except FieldCraftError as e:
+                    if "limit reached" not in str(e) or attempt == 3:
+                        raise
+                    res.warnings.append(f"셀 {size:g} mm 는 한계 초과 — 셀을 키움")
+                    size = round(float(size) * 1.4, 1)
+            res.size = size
+            res.max_vm = float((s.get("max_von_mises") or {}).get("value", 0.0) or 0.0)
+            res.max_u = float((s.get("max_displacement") or {}).get("value", 0.0) or 0.0)
+            res.vm_point = tuple((s.get("max_von_mises") or {}).get("at") or ())
+            res.u_point = tuple((s.get("max_displacement") or {}).get("at") or ())
+            res.applied = tuple(s.get("applied_total") or ())
+            res.reaction = tuple(s.get("reaction_total") or ())
+            res.warnings += [str(w) for w in s.get("warnings", [])]
+            cells = s.get("cells") or {}
+            res.elements = int(cells.get("cut", 0) or 0) + int(cells.get("inside", 0) or 0)
+            res.nodes = int(s.get("dofs", 0) or 0) // 3
+            res.order = "quadratic"
+            try:
+                rr = fc.execute("results.reactions", {"step": "Static"})
+                res.moment = tuple((rr.get("total") or {}).get("moment") or ())
+                if not res.reaction:
+                    res.reaction = tuple((rr.get("total") or {}).get("force") or ())
+            except FieldCraftError:
+                pass
+            shots = [sh for sh in stress_shots("Static") if not sh[0].startswith("안전율")]   # 격자 풀이에는 안전율 등고선이 없다
+
+        elif kind == "static":
             make_step("Static", {"type": "static"})
             check()
             say("정적 해석 푸는 중…")

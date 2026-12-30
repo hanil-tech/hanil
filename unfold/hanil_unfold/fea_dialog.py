@@ -128,6 +128,7 @@ class FeaDialog(QDialog):
         self.element.addItem("자동 — 작은 부품은 솔리드, 얇고 큰 판금은 쉘", "auto")
         self.element.addItem("솔리드 — 사면체 (두께를 요소로 나눔, 가장 정확, 작은 부품)", "solid")
         self.element.addItem("쉘 — 중립면 + 판 요소 (얇고 큰 판금, 수십 배 빠름)", "shell")
+        self.element.addItem("격자 — 메시 없이 격자 셀로 (슬롯 · 리브가 많아 메시가 안 되는 부품, 정적만)", "grid")
         self.element.setToolTip("쉘: 판 두께의 가운데 면을 만들어 삼각 판 요소 (tri3) 로 푼다 — 1 m 넘는 패널 · 두께에 비해 큰 부품에 적합. "
                                 "열전도 · 열응력 · 낙하 충격은 늘 솔리드. 사면체 메시가 한계에 걸리면 쉘로 자동 전환.")
         self.element.currentIndexChanged.connect(self._element_changed)
@@ -455,7 +456,7 @@ class FeaDialog(QDialog):
         if el == "auto":
             el = fb.pick_element(self.bbox, self.thickness, fb.default_size(self.bbox, self.thickness), self.kind.currentData() or "static")
         self.size.setValue(fb.default_size_for(self.bbox, self.thickness, el))
-        self.order.setEnabled(el != "shell")
+        self.order.setEnabled(el not in ("shell", "grid"))
         self.size.setToolTip("쉘 요소 크기 — 판 위의 삼각 요소 한 변 (대각선의 1/80 어림)" if el == "shell"
                              else "사면체 요소 크기 — 작을수록 정확하지만 오래 걸린다 (두께의 1 ~ 2 배 권장)")
 
@@ -543,7 +544,8 @@ class FeaDialog(QDialog):
         if self.cmp_with:
             self._show_compare()
         t = sum(res.times.values())
-        self.status.setText(f"끝 — 절점 {res.nodes:,} · 요소 {res.elements:,} · 메시 {res.times.get('mesh', 0):.0f} s · "
+        self.status.setText("끝 — " + (f"격자 셀 {res.elements:,}" if res.element == "grid" else f"절점 {res.nodes:,} · 요소 {res.elements:,}")
+                            + f" · 메시 {res.times.get('mesh', 0):.0f} s · "
                             f"풀기 {res.times.get('solve', 0):.0f} s (모두 {t:.0f} s)"
                             + (" · 경고: " + " / ".join(res.warnings[:3]) if res.warnings else ""))
 
