@@ -74,18 +74,9 @@ type savedCookie struct {
 }
 
 func newCookieBox() *cookieBox {
-	b := &cookieBox{m: map[string]savedCookie{}}
-	if enc, err := os.ReadFile(sessionFile()); err == nil {
-		if raw, err := unprotect(enc); err == nil {
-			var list []savedCookie
-			if json.Unmarshal(raw, &list) == nil {
-				for _, c := range list {
-					b.m[c.Name] = c
-				}
-			}
-		}
-	}
-	return b
+	//  🔑 1.7.1~ 자동 로그인 없음 — 세션을 파일에서 읽지도 쓰지도 않는다(켤 때마다 로그인). 예전 파일은 지운다.
+	forgetSaved()
+	return &cookieBox{m: map[string]savedCookie{}}
 }
 
 func (b *cookieBox) set(cs []*http.Cookie) {
@@ -133,19 +124,5 @@ func (b *cookieBox) clear() {
 	_ = os.Remove(sessionFile())
 }
 
-func (b *cookieBox) save() {
-	b.mu.Lock()
-	list := make([]savedCookie, 0, len(b.m))
-	for _, c := range b.m {
-		list = append(list, c)
-	}
-	b.mu.Unlock()
-	raw, _ := json.Marshal(list)
-	enc, err := protect(raw)
-	if err != nil {
-		logf("세션 암호화 실패: %v", err)
-		return
-	}
-	_ = os.MkdirAll(profileDir(), 0o755)
-	_ = os.WriteFile(sessionFile(), enc, 0o600)
-}
+// 🔑 1.7.1~ 세션은 메모리에만 — 파일에 남기지 않는다(자동 로그인 없음)
+func (b *cookieBox) save() {}

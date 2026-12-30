@@ -230,14 +230,6 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, startPath, http.StatusFound)
 		return
 	}
-	//  🔑 포털 로그인 화면에서 보낸 로그인 — 성공하면 30일 자동 로그인으로 저장(autologin.go)
-	if p == "/login" && r.Method == http.MethodPost {
-		g.captureLogin(r)
-	}
-	//  🔑 세션 쿠키가 하나도 없는데 저장해 둔 로그인이 있으면 먼저 로그인해 둔다(PC 를 켠 아침 등)
-	if isAPI && g.box.empty() {
-		g.relogin(up)
-	}
 	g.proxy(up).ServeHTTP(w, r)
 }
 
@@ -599,7 +591,7 @@ func fixLocation(u *url.URL, up *url.URL) string {
 // 로그인 화면 아래에 붙이는 한 줄
 const loginNote = `<div style="position:fixed;left:0;right:0;bottom:0;background:#1b2a4a;color:#fff;` +
 	`font:14px/1.6 'Malgun Gothic',sans-serif;text-align:center;padding:9px">` +
-	`📅 <b>한일 바탕화면 달력 v` + VERSION + `</b> · 로그인하면 달력에 결재·알림이 나옵니다 · 「로그인 유지」를 켜 두세요` +
+	`📅 <b>한일 바탕화면 달력 v` + VERSION + `</b> · 로그인하면 달력에 결재·알림이 나옵니다 · 달력을 켤 때마다 로그인합니다` +
 	` · <a href="/cal" style="color:#9cc3f0">달력으로 돌아가기</a></div>`
 
 func htmlEsc(s string) string {

@@ -68,12 +68,12 @@ const ymd = (t) => t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, 
   ok((await pg.textContent('#nWait')) === '1', '결재할 문서 = 문서의 my_turn 이 참인 것만(1건) — waiting 이 아닌 칸에 와도 찾는다');
   //  포털이 센 수가 더 크면(문서를 다 못 찾아도) 숫자는 포털과 같게 + 결재함으로
   await fetch(P + '/__test/extra?n=2', { method: 'POST' });
-  await pg.click('#refBtn');
+  await pg.waitForSelector('#refBtn:not([disabled])'); await pg.click('#refBtn');
   await pg.waitForFunction(() => document.querySelector('#nWait').textContent === '3', null, { timeout: 8000 });
   ok((await pg.textContent('#lWait')).includes('포털 결재함에 2건 더'), '🔄 새로고침 · 포털이 센 결재 수(3)를 따른다 — 못 찾은 2건은 결재함으로');
   if (await pg.$('#alertDlg.on')) await pg.click('#aLater');
   await fetch(P + '/__test/extra?n=0', { method: 'POST' });
-  await pg.click('#refBtn');
+  await pg.waitForSelector('#refBtn:not([disabled])'); await pg.click('#refBtn');
   await pg.waitForFunction(() => document.querySelector('#nWait').textContent === '1', null, { timeout: 8000 });
   if (await pg.$('#alertDlg.on')) await pg.click('#aLater');
   ok((await pg.textContent('#lTodo')).includes('납기 지난 발주') && !(await pg.textContent('#lTodo')).includes('po_overdue'), '포털 할 일 이름을 우리말로');
@@ -412,27 +412,20 @@ const ymd = (t) => t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, 
   await pg.click('#setDlg .x').catch(() => {});
   await pg.screenshot({ path: path.join(SHOT, '6-full.png') });
 
-  //  🔑 30일 자동 로그인 — 포털 세션이 끝나도 저장해 둔 로그인으로 조용히 다시 들어간다
+  //  🔑 자동 로그인 없음(1.7.1~) — 포털 세션이 끝나면 저절로 다시 들어가지 않고 로그인하라고 한다
   let st = await (await fetch(G + '/__cal/state')).json();
-  ok(st.autoLoginUser === 'kim' && st.autoLoginDays === 30, '한 번 로그인하면 30일 자동 로그인이 켜진다 (' + st.autoLoginUser + ' · ' + st.autoLoginDays + '일)');
+  const alf = path.join(tmp, 'local', 'HanilCal', 'autologin.dat'), sesf = path.join(tmp, 'local', 'HanilCal', 'session.dat');
+  ok(!st.autoLoginUser && !fs.existsSync(alf) && !fs.existsSync(sesf), '로그인해도 비밀번호·세션을 파일에 남기지 않는다');
   await fetch(P + '/__test/expire', { method: 'POST' });
   const n0 = (await (await fetch(P + '/__test/logins')).json()).logins;
   r = await fetch(G + '/api/apprdoc/list');
   const n1 = (await (await fetch(P + '/__test/logins')).json()).logins;
-  ok(r.status === 200 && n1 === n0 + 1, '포털 세션이 끝나도 저절로 다시 로그인해 받는다 (' + r.status + ' · 로그인 ' + (n1 - n0) + '번)');
+  ok(r.status === 401 && n1 === n0, '포털 세션이 끝나면 저절로 다시 로그인하지 않는다 (' + r.status + ' · 로그인 ' + (n1 - n0) + '번)');
   await pg.evaluate(() => window.__cal.poll()); await sleep(1500);
-  ok(!(await pg.$('#banner.login')), '로그인 안내가 뜨지 않는다');
-  //  30일이 지나면 지운다 → 다시 로그인해야
-  const alf = path.join(tmp, 'local', 'HanilCal', 'autologin.dat');
-  const al = JSON.parse(fs.readFileSync(alf, 'utf8')); al.at = new Date(Date.now() - 31 * 86400000).toISOString(); fs.writeFileSync(alf, JSON.stringify(al));
-  await fetch(P + '/__test/expire', { method: 'POST' });
-  r = await fetch(G + '/api/apprdoc/list');
-  st = await (await fetch(G + '/__cal/state')).json();
-  ok(r.status === 401 && !st.autoLoginUser && !fs.existsSync(alf), '30일이 지나면 자동 로그인을 지우고 다시 로그인하게 한다');
-  //  다시 손으로 로그인 → 또 30일
+  ok(!!(await pg.$('#banner.login')) && !/30일/.test(await pg.textContent('#banner')), '로그인 안내가 뜬다: ' + (await pg.textContent('#banner')).trim().slice(0, 40));
   await pg.goto(G + '/'); await pg.fill('#u', 'kim'); await pg.fill('#p', '1234'); await pg.click('#go'); await pg.waitForURL(G + '/cal');
-  st = await (await fetch(G + '/__cal/state')).json();
-  ok(st.autoLoginUser === 'kim' && st.autoLoginDays === 30, '다시 로그인하면 또 30일');
+  r = await fetch(G + '/api/apprdoc/list');
+  ok(r.status === 200 && !fs.existsSync(alf), '다시 손으로 로그인하면 된다(저장은 안 함)');
   if (await pg.$('#alertDlg.on')) await pg.click('#aLater');
 
   //  📅 공용 일정 — 포털 달력 주소를 모두(+전체 보기) 읽어 합친다
@@ -623,15 +616,14 @@ const ymd = (t) => t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, 
   await pg.click('#quitBtn');
   await sleep(800);
   ok(gw.exitCode !== null || gw.signalCode !== null, '⏻ 끄기를 누르면 프로그램이 끝난다');
-  //  껐다 켜도 로그인이 이어진다(세션을 보관)
+  //  🔑 껐다 켜면 다시 로그인해야 한다 · 예전 판이 남긴 저장 로그인·세션 파일은 켤 때 지운다
   gw.kill(); await sleep(400);
+  fs.writeFileSync(alf, '{"u":"kim","p":"1234","at":"' + new Date().toISOString() + '"}'); fs.writeFileSync(sesf, '[]');
   run(BIN, ['--url=' + P, '--port=' + GP], { LOCALAPPDATA: path.join(tmp, 'local') });
   await waitUp(G + '/__cal/ping');
   r = await fetch(G + '/api/apprdoc/list');
-  ok(r.status === 200, '다시 켜도 로그인이 남아 있다');
-  await fetch(G + '/__cal/logout', { method: 'POST' });
-  r = await fetch(G + '/api/apprdoc/list');
-  ok(r.status === 401, '로그아웃하면 다시 로그인해야 한다');
+  ok(r.status === 401, '다시 켜면 로그인해야 한다(' + r.status + ')');
+  ok(!fs.existsSync(alf) && !fs.existsSync(sesf), '예전 판이 저장해 둔 비밀번호·세션 파일을 지운다');
   ok(errs.length === 0, '화면 스크립트 오류 없음 ' + errs.join(' | '));
   await br.close();
   console.log(`\n✅ ${pass} · ❌ ${fail}   (화면: ${SHOT})`);
